@@ -279,7 +279,13 @@ Pairing and revoking work from the machine itself, and from a device paired with
 ### 3. Use it
 
 On iPhone: Share → Add to Home Screen, then open it from the home screen (iOS only allows push
-notifications there). Tap 🔔 in the header (or More → This device → Notifications) to turn
+notifications there). iOS keeps the Home Screen app's sign-in apart from Safari's, so it opens on
+the pairing screen until it has a pairing of its own: in Safari tap **Pair the Home Screen app**
+(the Sessions tab's banner, or More → This device), Copy, add ptyro to the Home Screen, open it
+and tap **Paste link**. It's paired as `iphone-app` or `ipad-app`, so Safari stays signed in. From
+the computer instead: `ptyro pair --name iphone-app` (or `ipad-app`), copy its link onto the
+device (Universal Clipboard does it from a Mac) and paste it into the app; don't scan the code,
+which opens it in Safari. A name ending in `-app` prints the link without the scan prompt. Tap 🔔 in the header (or More → This device → Notifications) to turn
 notifications on; a test notification arrives. The 🔔 goes once they are on.
 
 - **The list.** Blocked agents are at the top, with Allow / Deny right on the card.

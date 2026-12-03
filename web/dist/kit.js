@@ -105,6 +105,10 @@ export const ui = {
     push: () => { },
     /// Forget this device's pairing.
     forget: () => { },
+    /// Make a link that pairs this iPhone's or iPad's Home Screen app (its own sign-in).
+    pairHomeScreen: () => { },
+    /// Whether that's offered here: Safari on an iPhone or iPad, not the Home Screen app.
+    homeScreenOffer: () => false,
 };
 export const views = new Map();
 // ── polling: data that changes without an event ─────────────────────────────────────────────
@@ -556,4 +560,19 @@ export function once(fn) {
             busy = false;
         }
     };
+}
+// ── pairing an iPhone's or iPad's Home Screen app ───────────────────────────────────────────
+/// The pairing code in what was pasted: a link from `ptyro pair` (`…/#pair=ptp_…`) or the bare
+/// code. Null when there is none.
+export function pairCodeIn(text) {
+    const m = text.trim().match(/[#&?]pair=([A-Za-z0-9_\-]+)/) ?? text.trim().match(/^(ptp_[A-Za-z0-9_\-]+)$/);
+    return m ? m[1] : null;
+}
+/// An iPhone or iPad, from its user agent. iPadOS calls itself a Mac; a Mac has no touch screen.
+export function isIos(ua, touchPoints) {
+    return /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && touchPoints > 1);
+}
+/// The name a Home Screen app is paired as: its own device, so pairing it never replaces Safari's.
+export function homeAppName(ua) {
+    return /iPhone|iPod/.test(ua) ? "iphone-app" : "ipad-app";
 }

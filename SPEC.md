@@ -5311,6 +5311,23 @@ embedded with `include_bytes!`, with no dependencies or third-party requests.
     `POST`s it to `/api/pair` and gets the token once. The code is then cleared; unclaimed, it
     is pruned after 10 minutes (`PTYRO_TEST_PAIRING_TTL_MS` shortens that for tests, never
     lengthens it). Either way the printed text is worthless afterwards.
+  - **iPhone and iPad: the Home Screen app is its own device** (2026-12-03). WebKit keeps a
+    Home Screen app's storage (localStorage, IndexedDB, cookies) apart from Safari's, by design
+    (WebKit bug 181849), so a token Safari claimed isn't there and the app opens on the pairing
+    screen. The one-time code can't carry over either (it's spent, and `start_url` is `/`); a
+    token in `start_url` would leak the credential the code exists to keep out of URLs (M2). So
+    the web app pairs it as a device of its own: in Safari on iOS (`isIos`: iPadOS's Mac user
+    agent with a touch screen counts), not standalone, the Sessions tab's banner (put off with
+    Not now, kept in `ptyro.homescreen.later`) and More → This device offer `pair.homescreen`, a
+    `DevicePair` for `iphone-app`/`ipad-app` (`homeAppName`, never Safari's name, so nothing is
+    replaced) with this device's scope, in a sheet with the steps and Copy; a device without full
+    scope is told to run `ptyro pair --name ipad-app` and copy (not scan) its link. The banner
+    goes once a link is copied (or Not now). A `ptyro pair` name ending in `-app` prints "copy
+    this link … paste it into the Home Screen app" instead of the scan prompt (scanning opens it
+    in Safari, which claims it). Opened standalone on iOS, the pairing
+    screen says why it's asking, and `pair.paste` reads the clipboard and claims the code in it
+    (`pairCodeIn`). `ptyro pair` prints the same advice under the link (and so does the TUI's
+    `remote.pair`, which runs it). Android's installed apps share Chrome's storage: no change there.
   - **Residual risk:** inside those 10 minutes the code is a credential; whoever claims it first
     gets the device. `ptyro pair` waits and prints who claimed it and from where (`devices`
     shows `unclaimed` until then), and in a ptyro pane it says the pane is recorded.
