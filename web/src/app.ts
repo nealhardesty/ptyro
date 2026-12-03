@@ -10,7 +10,7 @@ import { Term } from "./term.js";
 import { FEATURE, GIVE_UP_MS, Outbox, RESEND_MS, lostTitle } from "./outbox.js";
 import { autoFocus, hardKey, isMac, ownKeyboard, shellDigit, strayKey } from "./keys.js";
 import type { Focus } from "./keys.js";
-import { PressGate, actions, ago, badge, h, patch, sheet, statusWord, tipOf, ui, views } from "./kit.js";
+import { PressGate, actions, ago, badge, bar, h, homeAppName, isIos, pairCodeIn, patch, sheet, statusWord, tipOf, ui, views } from "./kit.js";
 import type { Child } from "./kit.js";
 import { can, data, loadAll, machineOf, onEvent, splitMachine } from "./data.js";
 import { moveMaybeSpotted, staleMaybeChanged } from "./projects.js";
@@ -36,6 +36,8 @@ const ACTIONS = {
   "host.load": "The load average of the computer ptyro runs on, over 1, 5 and 15 minutes: amber once every CPU is busy, red at twice that ([ui] load)",
   "notifications": "Notifications on this device (a test is sent)",
   "pair": "Pair this device with the link or QR code from `ptyro pair`",
+  "pair.paste": "Paste the link from `ptyro pair` (or from Safari's Pair the Home Screen app) and sign in with it",
+  "pair.homescreen": "Pair the Home Screen app: iPhone and iPad keep it signed in apart from Safari, so it needs its own pairing",
   "unpair": "Forget this device's pairing",
 } as const;
 const tip = actions(ACTIONS);
@@ -326,7 +328,7 @@ function listView(): HTMLElement {
   // On a wide screen, the CHATS section beside them (the TUI's sidebar has it under each workspace).
   const aside = chatsShown() ? chatsAside() : null;
   const shells = can("full") || inTab.some((s) => s.loose) ? shellsGroup(inTab, sessionCard, tab) : null;
-  return h("div", {}, head, tools, scopeStrip(tabs, tab), filter, all.length > 6 || query ? searchBar : null, h("main", { class: `list${aside ? " with-chats" : ""}`, title: tip("sessions") }, setupBanner(), shells, h("div", { class: "cards" }, ...body), aside));
+  return h("div", {}, head, tools, scopeStrip(tabs, tab), filter, all.length > 6 || query ? searchBar : null, h("main", { class: `list${aside ? " with-chats" : ""}`, title: tip("sessions") }, setupBanner(), homeScreenBanner(), shells, h("div", { class: "cards" }, ...body), aside));
 }
 
 /// The open session's page. Its compose box and terminal stay in the DOM across renders (updated
@@ -675,19 +677,83 @@ async function forget(): Promise<void> {
   location.reload();
 }
 
+/// An iPhone or iPad. Its Home Screen app keeps its own storage, apart from Safari's (WebKit's
+/// design): a token Safari got is not there, so that app needs a pairing of its own (SPEC §16.4).
+const ios = (): boolean => isIos(navigator.userAgent, navigator.maxTouchPoints ?? 0);
+/// Opened as an installed app (from the Home Screen), not in a browser tab.
+const standalone = (): boolean => (navigator as { standalone?: boolean }).standalone === true || matchMedia("(display-mode: standalone)").matches;
+
 function pairView(): HTMLElement {
-  const input = h("input", { placeholder: "Paste the link from `ptyro pair`", autocomplete: "off", title: tip("pair") });
+  const input = h("input", { placeholder: "Paste the link from `ptyro pair`", autocomplete: "off", title: tip("pair") }) as HTMLInputElement;
+  const signIn = (text: string): void => {
+    const code = pairCodeIn(text);
+    if (code) void claim(code);
+    else { pairNote = "That isn't a pairing link: it looks like https://…/#pair=ptp_…"; render(); }
+  };
+  const paste = async (): Promise<void> => {
+    try {
+      const text = await navigator.clipboard.readText();
+      input.value = text;
+      signIn(text);
+    } catch {
+      pairNote = "Couldn't read the clipboard: paste the link into the box instead.";
+      render();
+    }
+  };
+  const homeApp = ios() && standalone();
   return h("main", { class: "center pair" },
     h("img", { src: "/icon.svg", width: 72, height: 72, alt: "" }),
     h("h1", {}, "ptyro"),
-    h("p", {}, "Run ", h("code", {}, "ptyro pair"), " on your computer and scan the QR code with this device."),
+    homeApp
+      ? h("p", {}, "This Home Screen app keeps its own sign-in, apart from Safari's, so it needs its own pairing. In ptyro in Safari tap ", h("b", {}, "Pair the Home Screen app"), " (or run ", h("code", {}, "ptyro pair"), " on your computer), copy the link, and paste it here.")
+      : h("p", {}, "Run ", h("code", {}, "ptyro pair"), " on your computer and scan the QR code with this device."),
+    typeof navigator.clipboard?.readText === "function" ? h("button", { class: homeApp ? "primary" : "", title: tip("pair.paste"), onclick: () => void paste() }, "Paste link") : null,
     input,
-    h("button", { onclick: () => {
-      const m = input.value.match(/pair=([A-Za-z0-9_\-]+)/) ?? input.value.match(/^(ptp_[A-Za-z0-9_\-]+)$/);
-      if (m) void claim(m[1]);
-    } }, "Sign in"),
+    h("button", { onclick: () => signIn(input.value) }, "Sign in"),
     pairNote ? h("p", {}, pairNote) : null,
   );
+}
+
+/// In Safari on an iPhone or iPad: a link that pairs the Home Screen app as its own device
+/// (`iphone-app`/`ipad-app`, with this device's scope), to copy and paste into that app.
+async function pairHomeScreen(): Promise<void> {
+  const name = homeAppName(navigator.userAgent);
+  const steps = (first: string): HTMLElement => h("ol", { class: "intro" },
+    h("li", {}, first),
+    h("li", {}, "In Safari: Share → Add to Home Screen (skip this if ptyro is there already)."),
+    h("li", {}, "Open ptyro from the Home Screen and tap ", h("b", {}, "Paste link"), "."));
+  const why = h("p", { class: "intro" }, "iPhone and iPad keep an app on the Home Screen signed in apart from Safari, so it needs a pairing of its own.");
+  if (conn.scope !== "full") {
+    const s = sheet("Pair the Home Screen app", [why,
+      h("p", { class: "intro" }, "This device can't make pairing links (it isn't paired with full access), so make one on your computer:"),
+      steps(`Run \`ptyro pair --name ${name}\` on your computer and copy the link it prints (on a Mac it's on this device's clipboard too).`)],
+    [h("button", { class: "primary", onclick: () => s.close() }, "Done")]);
+    return;
+  }
+  let r: any;
+  try { r = await conn.request({ t: "device_pair", name, scope: conn.scope }); } catch (e) { toast(`Couldn't make a link: ${(e as Error).message || e}`); return; }
+  const link = `${location.origin}/#pair=${r.code}`;
+  const minutes = Math.max(1, Math.round((r.expires_ms - Date.now()) / 60000));
+  const s = sheet("Pair the Home Screen app", [why,
+    steps("Tap Copy."),
+    h("p", { class: "intro" }, `It's paired as ${name}, with the same access as this device. The link works once, for ${minutes} minutes.`),
+    r.replaces ? h("p", { class: "intro" }, `It replaces the earlier ${name} when it's used.`) : null,
+    h("pre", { class: "block" }, link),
+  ], [
+    h("button", { class: "primary", onclick: () => void navigator.clipboard?.writeText(link).then(() => toast("Copied: now add ptyro to the Home Screen and open it"), () => toast("Couldn't copy: select the link and copy it")) }, "Copy"),
+    h("button", { onclick: () => s.close() }, "Done"),
+  ]);
+}
+
+/// The Sessions tab's offer, in Safari on an iPhone or iPad, until it's used or put off.
+function homeScreenBanner(): HTMLElement | null {
+  if (!ios() || standalone() || store.get("ptyro.homescreen.later") === "1") return null;
+  return h("div", { class: "banner setup-banner", title: tip("pair.homescreen") },
+    h("b", {}, "Adding ptyro to your Home Screen? "),
+    "That app keeps its own sign-in, apart from Safari's: pair it first, and it opens signed in. (Notifications on iPhone and iPad need it.)",
+    bar(
+      h("button", { class: "primary", onclick: () => { store.set("ptyro.homescreen.later", "1"); render(); void pairHomeScreen(); } }, "Pair the Home Screen app"),
+      h("button", { class: "small", onclick: () => { store.set("ptyro.homescreen.later", "1"); render(); } }, "Not now")));
 }
 
 // ── push notifications ──────────────────────────────────────────────────────────────────────
@@ -840,6 +906,8 @@ ui.fail = (text) => { if (!offerSetup(text)) toast(text); };
 ui.header = header;
 ui.push = () => void enablePush();
 ui.forget = () => { void forget(); };
+ui.pairHomeScreen = () => { void pairHomeScreen(); };
+ui.homeScreenOffer = () => ios() && !standalone();
 
 // SHELLS' Alt+1…9 and Alt+0 (keys.ts `shellDigit`): shell N, from anywhere, the terminal too:
 // taken here, before the terminal's own keydown, so the program never sees it (as in the TUI).

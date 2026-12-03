@@ -11,7 +11,7 @@ globalThis.localStorage = { getItem: () => { throw new Error("blocked"); }, setI
 globalThis.location = { origin: "http://x", hash: "" };
 globalThis.WebSocket = class { static OPEN = 1; readyState = 1; send() {} close() {} };
 
-const { safeDecode, webHref, once, Cache, slugify, statusWord, withFix, NAME_HINT } = await import("../dist/kit.js");
+const { safeDecode, webHref, once, Cache, slugify, statusWord, withFix, NAME_HINT, pairCodeIn, isIos, homeAppName } = await import("../dist/kit.js");
 const { conn, store, token } = await import("../dist/conn.js");
 
 // A malformed escape in a route is kept as typed instead of throwing.
@@ -190,5 +190,20 @@ store.set("k", "v");
   now += HELD_MS;
   assert.equal(g.hold(), false, "held too long: draws");
 }
+// Pairing an iPhone's or iPad's Home Screen app: the code in a pasted link, which device it is,
+// and the name it's paired as (never Safari's own, so pairing it never signs Safari out).
+assert.equal(pairCodeIn("https://mac.tail1.ts.net:8443/#pair=ptp_AbC-1_x"), "ptp_AbC-1_x");
+assert.equal(pairCodeIn("  ptp_AbC-1_x\n"), "ptp_AbC-1_x", "the bare code, as copied");
+assert.equal(pairCodeIn("https://mac:8443/#/"), null);
+assert.equal(pairCodeIn("hello"), null);
+const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1";
+const IPAD = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15";
+assert.equal(isIos(IPHONE, 5), true);
+assert.equal(isIos(IPAD, 5), true, "iPadOS says it's a Mac, with a touch screen");
+assert.equal(isIos(IPAD, 0), false, "a Mac");
+assert.equal(isIos("Mozilla/5.0 (Linux; Android 15; Pixel 9) Chrome/131.0 Mobile Safari/537.36", 5), false, "Android shares storage with its browser");
+assert.equal(homeAppName(IPHONE), "iphone-app");
+assert.equal(homeAppName(IPAD), "ipad-app");
+
 console.log("ok");
 process.exit(0);

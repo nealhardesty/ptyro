@@ -445,6 +445,12 @@ pub fn served_base(ctx: &Ctx, url: Option<String>) -> (String, Vec<String>, Opti
     (base, notes, ca, served.is_some())
 }
 
+/// iOS keeps a Home Screen app's storage apart from Safari's (WebKit's design), so a token Safari
+/// got isn't there: that app needs a pairing of its own (SPEC §16.4).
+const IOS_HOME_SCREEN: &str = "On an iPhone or iPad, the Home Screen app keeps its own sign-in, apart from Safari's: \
+     once Safari is paired, tap \"Pair the Home Screen app\" there (or run `ptyro pair --name ipad-app`) \
+     and paste that link into the app.";
+
 pub async fn pair(
     ctx: &Ctx,
     name: String,
@@ -585,6 +591,7 @@ pub async fn pair(
             println!("{q}");
         }
         println!("Scan with the phone's camera, or open:\n  {link}\n");
+        println!("{IOS_HOME_SCREEN}\n");
     }
     println!(
         "The link works once, for {minutes} minutes, and needs the web app on (`ptyro web on`). Waiting \
