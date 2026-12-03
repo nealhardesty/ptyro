@@ -720,13 +720,13 @@ async function pairHomeScreen(): Promise<void> {
   const name = homeAppName(navigator.userAgent);
   const steps = (first: string): HTMLElement => h("ol", { class: "intro" },
     h("li", {}, first),
-    h("li", {}, "In Safari: Share → Add to Home Screen (skip this if ptyro is there already)."),
+    h("li", {}, "Share → Add to Home Screen (skip this if ptyro is there already)."),
     h("li", {}, "Open ptyro from the Home Screen and tap ", h("b", {}, "Paste link"), "."));
   const why = h("p", { class: "intro" }, "iPhone and iPad keep an app on the Home Screen signed in apart from Safari, so it needs a pairing of its own.");
   if (conn.scope !== "full") {
     const s = sheet("Pair the Home Screen app", [why,
       h("p", { class: "intro" }, "This device can't make pairing links (it isn't paired with full access), so make one on your computer:"),
-      steps(`Run \`ptyro pair --name ${name}\` on your computer and copy the link it prints (on a Mac it's on this device's clipboard too).`)],
+      steps(`Run \`ptyro pair --name ${name}\` on your computer and copy the link it prints onto this device (don't scan its code: that opens it here, not in the app).`)],
     [h("button", { class: "primary", onclick: () => s.close() }, "Done")]);
     return;
   }
@@ -737,10 +737,20 @@ async function pairHomeScreen(): Promise<void> {
   const s = sheet("Pair the Home Screen app", [why,
     steps("Tap Copy."),
     h("p", { class: "intro" }, `It's paired as ${name}, with the same access as this device. The link works once, for ${minutes} minutes.`),
+    conn.scope === "full" ? h("p", { class: "form-err" }, "Like this one, it gets FULL control: it can run commands as you, change settings, and pair or revoke other devices.") : null,
     r.replaces ? h("p", { class: "intro" }, `It replaces the earlier ${name} when it's used.`) : null,
     h("pre", { class: "block" }, link),
   ], [
-    h("button", { class: "primary", onclick: () => void navigator.clipboard?.writeText(link).then(() => toast("Copied: now add ptyro to the Home Screen and open it"), () => toast("Couldn't copy: select the link and copy it")) }, "Copy"),
+    h("button", { class: "primary", onclick: () => {
+      const no = (): void => toast("Couldn't copy: select the link and copy it");
+      if (!navigator.clipboard) { no(); return; }
+      navigator.clipboard.writeText(link).then(() => {
+        // The banner has done its job once a link is on the clipboard (More → This device still has it).
+        store.set("ptyro.homescreen.later", "1");
+        render();
+        toast("Copied: now add ptyro to the Home Screen and open it");
+      }, no);
+    } }, "Copy"),
     h("button", { onclick: () => s.close() }, "Done"),
   ]);
 }
@@ -750,9 +760,9 @@ function homeScreenBanner(): HTMLElement | null {
   if (!ios() || standalone() || store.get("ptyro.homescreen.later") === "1") return null;
   return h("div", { class: "banner setup-banner", title: tip("pair.homescreen") },
     h("b", {}, "Adding ptyro to your Home Screen? "),
-    "That app keeps its own sign-in, apart from Safari's: pair it first, and it opens signed in. (Notifications on iPhone and iPad need it.)",
+    "That app keeps its own sign-in, apart from Safari's, so it needs its own pairing. (Notifications on iPhone and iPad need it.)",
     bar(
-      h("button", { class: "primary", onclick: () => { store.set("ptyro.homescreen.later", "1"); render(); void pairHomeScreen(); } }, "Pair the Home Screen app"),
+      h("button", { class: "primary", onclick: () => void pairHomeScreen() }, "Pair the Home Screen app"),
       h("button", { class: "small", onclick: () => { store.set("ptyro.homescreen.later", "1"); render(); } }, "Not now")));
 }
 

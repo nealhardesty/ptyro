@@ -5321,7 +5321,10 @@ embedded with `include_bytes!`, with no dependencies or third-party requests.
     Not now, kept in `ptyro.homescreen.later`) and More → This device offer `pair.homescreen`, a
     `DevicePair` for `iphone-app`/`ipad-app` (`homeAppName`, never Safari's name, so nothing is
     replaced) with this device's scope, in a sheet with the steps and Copy; a device without full
-    scope is told to run `ptyro pair --name ipad-app`. Opened standalone on iOS, the pairing
+    scope is told to run `ptyro pair --name ipad-app` and copy (not scan) its link. The banner
+    goes once a link is copied (or Not now). A `ptyro pair` name ending in `-app` prints "copy
+    this link … paste it into the Home Screen app" instead of the scan prompt (scanning opens it
+    in Safari, which claims it). Opened standalone on iOS, the pairing
     screen says why it's asking, and `pair.paste` reads the clipboard and claims the code in it
     (`pairCodeIn`). `ptyro pair` prints the same advice under the link (and so does the TUI's
     `remote.pair`, which runs it). Android's installed apps share Chrome's storage: no change there.

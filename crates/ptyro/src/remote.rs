@@ -448,8 +448,8 @@ pub fn served_base(ctx: &Ctx, url: Option<String>) -> (String, Vec<String>, Opti
 /// iOS keeps a Home Screen app's storage apart from Safari's (WebKit's design), so a token Safari
 /// got isn't there: that app needs a pairing of its own (SPEC §16.4).
 const IOS_HOME_SCREEN: &str = "On an iPhone or iPad, the Home Screen app keeps its own sign-in, apart from Safari's: \
-     once Safari is paired, tap \"Pair the Home Screen app\" there (or run `ptyro pair --name ipad-app`) \
-     and paste that link into the app.";
+     once Safari is paired, tap \"Pair the Home Screen app\" there; or run `ptyro pair --name iphone-app` \
+     (or `ipad-app`), copy its link onto the device, and paste it into the app.";
 
 pub async fn pair(
     ctx: &Ctx,
@@ -590,8 +590,17 @@ pub async fn pair(
         if let Some(q) = qr(&link) {
             println!("{q}");
         }
-        println!("Scan with the phone's camera, or open:\n  {link}\n");
-        println!("{IOS_HOME_SCREEN}\n");
+        // A Home Screen app takes the link pasted: the camera would open it in Safari, which
+        // claims it there instead.
+        if device.name.ends_with("-app") {
+            println!(
+                "Copy this link onto the device and paste it into the Home Screen app (scanning opens \
+                 it in Safari, which would take the pairing instead):\n  {link}\n"
+            );
+        } else {
+            println!("Scan with the phone's camera, or open:\n  {link}\n");
+            println!("{IOS_HOME_SCREEN}\n");
+        }
     }
     println!(
         "The link works once, for {minutes} minutes, and needs the web app on (`ptyro web on`). Waiting \
