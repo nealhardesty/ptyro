@@ -10,6 +10,7 @@ use std::time::Duration;
 use ptyro_agents::profile;
 use ptyro_core::config::{Config, expand_home};
 use ptyro_core::model::DEFAULT_PROFILE;
+use ptyro_core::paths::Paths;
 use ptyro_core::{Error, ErrorCode};
 use ptyro_protocol::{PROTO, Reply, Request};
 use serde::Serialize;
@@ -62,7 +63,7 @@ impl Report {
 }
 
 /// Agent versions ptyro was verified against (SPEC §8, §20).
-const TESTED: &[(&str, &str)] = &[("claude", "2.1.304"), ("codex", "0.143.0")];
+const TESTED: &[(&str, &str)] = &[("claude", "2.1.304"), ("codex", "0.143.0"), ("agy", "1.5.26")];
 
 /// Run a short command; `None` if it can't start or takes longer than `t`.
 async fn run(argv: &[String], env: &[(String, PathBuf)], t: Duration) -> Option<(bool, String)> {
@@ -111,11 +112,31 @@ pub async fn run_cmd(ctx: &Ctx, quick: bool, json: bool, fix: bool) -> Result<i3
 
 /// `--fix`: each config change a finding names (`` `ptyro config set|unset|rm …` ``), made as the
 /// TUI's health list and the web's Health page make it, with its file copied aside first (SPEC
-/// §13.8). The other fixes stay the person's to make.
+/// §13.8); what the removed chats left, deleted; ptyro's plugin turned on in Antigravity. The
+/// other fixes stay the person's to make.
 async fn fix_configs(ctx: &Ctx, r: &Report) -> Result<i32, Error> {
     use clap::Parser;
+    // What chats left (removed 2026-12-08): deleted; and ptyro's plugin turned back on in
+    // Antigravity. The fixes that aren't config changes.
+    let mut done = false;
+    let wants =
+        |what: &str, v: &str| r.0.iter().any(|c| c.data.as_ref().is_some_and(|d| d[what] == v));
+    if wants("delete", "chats") {
+        let freed = delete_chat_leftovers(&ctx.paths)?;
+        eprintln!("\ndeleted what chats left (chat.db): {} freed", crate::uninstall::human(freed));
+        done = true;
+    }
+    if wants("enable", "agy plugin") {
+        enable_agy_plugin(ctx).await?;
+        eprintln!("\nturned ptyro's plugin on in Antigravity");
+        done = true;
+    }
     let fixes: Vec<Vec<String>> =
         r.0.iter().filter(|c| c.level >= Level::Warn).filter_map(|c| config_fix(&c.text)).collect();
+    if fixes.is_empty() && done {
+        eprintln!("\nrun `ptyro doctor` to check again");
+        return Ok(0);
+    }
     if fixes.is_empty() {
         eprintln!("\nnothing for doctor to change in a config file: each finding says what to do");
         return Ok(exit_code(r));
@@ -144,6 +165,49 @@ async fn fix_configs(ctx: &Ctx, r: &Report) -> Result<i32, Error> {
     }
     eprintln!("\nrun `ptyro doctor` to check again");
     Ok(code)
+}
+
+/// What chats (removed 2026-12-08) left in the data directory: `chat.db`, its journal, and the
+/// folder of a chat's files. Nothing reads them; ptyro never deletes them unasked.
+fn chat_files(paths: &Paths) -> Vec<PathBuf> {
+    ["chat.db", "chat.db-wal", "chat.db-shm", "chat"]
+        .iter()
+        .map(|n| paths.data.join(n))
+        .filter(|p| p.symlink_metadata().is_ok())
+        .collect()
+}
+
+/// A warning while chats' files are left, with what deletes them: `ptyro doctor --fix`, the
+/// TUI's Health (which runs it) and the web's (host op `chats.delete`), from `data.delete`.
+fn chat_leftovers(paths: &Paths, r: &mut Report) {
+    let files = chat_files(paths);
+    if files.is_empty() {
+        return;
+    }
+    let bytes: u64 = files.iter().map(|p| crate::uninstall::dir_size(p)).sum();
+    r.add(
+        "chats",
+        "leftover",
+        Level::Warn,
+        format!(
+            "{} holds your old chats ({}), which nothing reads since chats were removed (2026-12-08): `ptyro doctor --fix` deletes it, for good",
+            paths.data.join("chat.db").display(),
+            crate::uninstall::human(bytes)
+        ),
+    );
+    r.add_data(serde_json::json!({ "delete": "chats" }));
+}
+
+/// Delete what chats left; how many bytes that freed.
+pub(crate) fn delete_chat_leftovers(paths: &Paths) -> Result<u64, Error> {
+    let mut freed = 0;
+    for p in chat_files(paths) {
+        let n = crate::uninstall::dir_size(&p);
+        let gone = if p.is_dir() { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) };
+        gone.map_err(|e| Error::internal(format!("couldn't delete {}: {e}", p.display())))?;
+        freed += n;
+    }
+    Ok(freed)
 }
 
 /// The config change a finding names: the words after `ptyro` in its first `` `ptyro config
@@ -203,6 +267,7 @@ pub(crate) async fn collect(ctx: &Ctx, quick: bool, terminal_too: bool, fresh: b
             Config::default()
         }
     };
+    chat_leftovers(&ctx.paths, &mut r);
     r.add(
         "ptyro",
         "version",
@@ -271,7 +336,7 @@ async fn updates(ctx: &Ctx, config: &Config, fresh: bool, r: &mut Report) {
             let name = i.split_once('@').map_or(i, |(n, _)| n);
             agent(name) || name.trim().eq_ignore_ascii_case(ptyro_agents::own::ID)
         },
-        "which isn't something ptyro updates (claude, codex, opencode, ptyro): it skips nothing",
+        "which isn't something ptyro updates (claude, codex, agy, opencode, ptyro): it skips nothing",
     );
     // Installed another way (BOOT7): the move to the recommended installer, offered as a note
     // (a normal state, so it never counts as a warning), unless kept; one out of date says it
@@ -281,7 +346,7 @@ async fn updates(ctx: &Ctx, config: &Config, fresh: bool, r: &mut Report) {
         "keep_installer",
         &cfg.keep_installer,
         agent,
-        "which isn't an agent (claude, codex, opencode): it keeps nothing",
+        "which isn't an agent (claude, codex, agy, opencode): it keeps nothing",
     );
     for m in v.movable.iter().filter(|m| !m.kept(&cfg)) {
         if v.outdated.iter().any(|o| o.id == m.id && !updates::ignored(&cfg.ignore, o)) {
@@ -575,9 +640,6 @@ async fn scripts(ctx: &Ctx, r: &mut Report) {
 /// `data`). `project`: a repository's file (its slug; `true` for the committed `.ptyro.toml`).
 fn retired(text: &str, project: Option<(&str, bool)>, r: &mut Report) {
     for f in ptyro_core::retired::found(text) {
-        if project.is_none() && f.key == "summaries" && old_titler(text, r) {
-            continue;
-        }
         let (name, unset) = match project {
             None => ("config retired".to_owned(), format!("ptyro config unset {}", f.key)),
             Some((slug, shared)) => (
@@ -596,42 +658,6 @@ fn retired(text: &str, project: Option<(&str, bool)>, r: &mut Report) {
             "shared": project.is_some_and(|(_, s)| s),
         }));
     }
-}
-
-/// `[summaries] command`, retired, still titles your chats while `chat.title_command` names no
-/// titler (it did before 2026-11-17, and it may be a model of your own rather than Claude):
-/// taking it out would send chat text to Claude instead. So, first, the change that keeps it,
-/// in `chat.title_command` (or, when it was empty, titles off); `[summaries]` is then an
-/// ordinary retired key. `false` when there is nothing to keep.
-fn old_titler(text: &str, r: &mut Report) -> bool {
-    let Some(argv) = ptyro_core::config::old_titler(text) else { return false };
-    let titles_off = Config::parse(text).is_ok_and(|c| c.chat.title == "off");
-    if argv == Config::default().chat.title_command || (argv.is_empty() && titles_off) {
-        return false;
-    }
-    let (set, value, said) = if argv.is_empty() {
-        (
-            "chat.title",
-            "off".to_owned(),
-            "it is empty, so chats are titled by their first line".to_owned(),
-        )
-    } else {
-        let json = serde_json::to_string(&argv).unwrap_or_default();
-        ("chat.title_command", json, format!("chats are titled by `{}`", argv.join(" ")))
-    };
-    let shown = if value.starts_with('[') { format!("'{value}'") } else { value.clone() };
-    r.add(
-        "ptyro",
-        "config retired",
-        Level::Warn,
-        format!(
-            "[summaries] is no longer used (removed 2026-11-17: session summaries were removed), but its command still titles your chats ({said}): keep it, `ptyro config set {set} {shown}`; then `[summaries]` can go"
-        ),
-    );
-    r.add_data(serde_json::json!({
-        "set": set, "value": value, "hint": "Keeps the titler [summaries] command chose",
-    }));
-    true
 }
 
 fn crlf_text(files: &[String]) -> String {
@@ -678,7 +704,7 @@ fn port_vars_text(slug: &str, scripts: &str) -> Option<String> {
 
 /// `updates.<list>` entries `ok` refuses, as one warning with the change that keeps only the
 /// others (`ptyro config set`, or `unset` when none is left). One that names an agent ptyro no
-/// longer has (Gemini CLI, Antigravity: removed 2026-11-17) says so instead of `why`.
+/// longer has (Gemini CLI: removed 2026-11-17) says so instead of `why`.
 fn stray_names(r: &mut Report, list: &str, names: &[String], ok: impl Fn(&str) -> bool, why: &str) {
     let (good, bad): (Vec<&String>, Vec<&String>) = names.iter().partition(|n| ok(n));
     if bad.is_empty() {
@@ -687,13 +713,10 @@ fn stray_names(r: &mut Report, list: &str, names: &[String], ok: impl Fn(&str) -
     let key = format!("updates.{list}");
     let removed = bad.iter().all(|n| {
         let n = n.split_once('@').map_or(n.as_str(), |(n, _)| n).trim();
-        n == "agy" || ptyro_core::config::REMOVED_AGENTS.iter().any(|(r, _)| *r == n)
+        ptyro_core::config::REMOVED_AGENTS.iter().any(|(r, _)| *r == n)
     });
-    let why = if removed {
-        "which ptyro no longer has (Gemini CLI and Antigravity were removed 2026-11-17)"
-    } else {
-        why
-    };
+    let why =
+        if removed { "which ptyro no longer has (Gemini CLI was removed 2026-11-17)" } else { why };
     let shown: Vec<String> = bad.iter().map(|n| format!("{n:?}")).collect();
     let value = serde_json::to_string(&good).unwrap_or_default();
     let fix = if good.is_empty() {
@@ -1057,19 +1080,14 @@ async fn daemon(ctx: &Ctx, config: &Config, quick: bool, r: &mut Report) {
     for n in &report.left_behind {
         r.add("worktrees", "archived", Level::Note, n.clone());
     }
-    if let Some(c) = &report.chats {
-        let bad = !c.starts_with("chats: ") || c.contains("integrity") || c.contains("FTS5");
-        let level = if bad { Level::Problem } else { Level::Ok };
-        r.add(S, "chats", level, c.clone());
-    }
     if let Some(m) = &report.meaning {
-        // Meaning search (SPEC §22.10): a download or a model that failed is worth a look.
+        // Meaning search (SPEC §25.7): a download or a model that failed is worth a look.
         let level = if m.contains("didn't") || m.contains("couldn't") || m.contains("damaged") {
             Level::Warn
         } else {
             Level::Ok
         };
-        r.add(S, "chat meaning", level, m.clone());
+        r.add(S, "meaning", level, m.clone());
     }
     if let Some(k) = &report.kb {
         // The knowledge base (SPEC §25.4): `kb.db` opens, its schema, what it holds; or why not.
@@ -1094,7 +1112,12 @@ async fn daemon(ctx: &Ctx, config: &Config, quick: bool, r: &mut Report) {
         return;
     }
     // The hook self-test: the fake agent through each agent's hooks (or OpenCode's events).
-    for adapter in ["claude", "codex", "opencode"] {
+    // agy's go through the plugin folder it writes in ~/.gemini: only where agy is installed.
+    let path = std::env::var("PATH").unwrap_or_default();
+    for adapter in ["claude", "codex", "agy", "opencode"] {
+        if adapter == "agy" && ptyro_agents::resolve(config, "agy", &path).is_none() {
+            continue;
+        }
         match c.request(Request::SelfTest { adapter: adapter.into() }).await {
             Ok(Reply::SelfTest { result }) => r.add(
                 "hooks",
@@ -1522,6 +1545,9 @@ pub(crate) async fn agents(config: &Config, r: &mut Report) {
             _ => Level::Ok,
         };
         r.add(S, &agent, level, text);
+        if adapter == "agy" && argv.len() == 1 {
+            agy(&found.argv, r).await;
+        }
         // `npx` keeps its copy in a cache npm may clear: say how to keep it for good.
         if found.via.as_deref() == Some("npx cache")
             && let Some(h) = ptyro_agents::locate::install_hint(&argv[0])
@@ -1536,6 +1562,94 @@ pub(crate) async fn agents(config: &Config, r: &mut Report) {
     }
     if !any {
         r.add(S, "agents", Level::Warn, ptyro_agents::locate::no_agent());
+    }
+}
+
+/// Antigravity's sign-in (`agy usage --json` fails until it is signed in) and ptyro's plugin
+/// folder, which every agy session's hooks and tools come from (SPEC §8.5): there, and
+/// enabled in agy (`agy plugin list --json`).
+async fn agy(argv: &[String], r: &mut Report) {
+    const S: &str = "agents";
+    let t = Duration::from_secs(20);
+    let with = |more: &[&str]| -> Vec<String> {
+        argv.iter().cloned().chain(more.iter().map(|s| (*s).to_owned())).collect()
+    };
+    match run(&with(&["usage", "--json"]), &[], t).await {
+        Some((true, out)) => {
+            let v: serde_json::Value = serde_json::from_str(&out).unwrap_or_default();
+            let left = v
+                .pointer("/command/data/groups/0/buckets")
+                .and_then(|b| b.as_array())
+                .into_iter()
+                .flatten()
+                .filter_map(|b| {
+                    let pct = (b["remaining_fraction"].as_f64()? * 100.0).round();
+                    Some(format!("{} {pct}% left", b["window"].as_str()?))
+                })
+                .collect::<Vec<_>>();
+            let left = if left.is_empty() { String::new() } else { format!(" ({})", left.join(", ")) };
+            r.add(S, "agy sign-in", Level::Ok, format!("signed in{left}"));
+        }
+        Some((false, _)) => r.add(
+            S,
+            "agy sign-in",
+            Level::Warn,
+            "Antigravity isn't signed in: `ptyro login agy` signs it in (a browser, or a code to paste)",
+        ),
+        None => {}
+    }
+    let dir = ptyro_agents::agy::plugin_dir(&expand_home("~/.gemini"));
+    if !dir.join("hooks.json").exists() {
+        r.add(
+            S,
+            "agy plugin",
+            Level::Note,
+            format!(
+                "ptyro's plugin for Antigravity ({}) is written when its first session starts",
+                dir.display()
+            ),
+        );
+        return;
+    }
+    let listed = run(&with(&["plugin", "list", "--json"]), &[], t).await;
+    let ours =
+        listed.and_then(|(_, out)| serde_json::from_str::<serde_json::Value>(&out).ok()).and_then(
+            |v| v.as_array()?.iter().find(|p| p["name"] == ptyro_agents::agy::PLUGIN).cloned(),
+        );
+    match ours.map(|p| p["enabled"] == true) {
+        Some(false) => {
+            r.add(
+                S,
+                "agy plugin",
+                Level::Problem,
+                "ptyro's plugin is turned off in Antigravity, so its sessions show no status or tools: `ptyro doctor --fix` turns it on",
+            );
+            r.add_data(serde_json::json!({ "enable": "agy plugin" }));
+        }
+        _ => r.add(
+            S,
+            "agy plugin",
+            Level::Ok,
+            format!("{} (hooks and tools; they do nothing outside ptyro)", dir.display()),
+        ),
+    }
+}
+
+/// Turn ptyro's plugin on in Antigravity (`agy plugin enable ptyro`): the doctor's fix, and
+/// the web's.
+pub(crate) async fn enable_agy_plugin(ctx: &Ctx) -> Result<(), Error> {
+    let path = std::env::var("PATH").unwrap_or_default();
+    let config = Config::load(&Config::path(&ctx.paths)).unwrap_or_default();
+    let (mut argv, _) = ptyro_agents::resolve(&config, "agy", &path).ok_or_else(|| {
+        Error::invalid("Antigravity isn't installed: `ptyro install agy` installs it")
+    })?;
+    argv.extend(["plugin".into(), "enable".into(), ptyro_agents::agy::PLUGIN.into()]);
+    match run(&argv, &[], Duration::from_secs(20)).await {
+        Some((true, _)) => Ok(()),
+        Some((false, out)) => {
+            Err(Error::internal(format!("`agy plugin enable` failed: {}", out.trim())))
+        }
+        None => Err(Error::internal("`agy plugin enable` didn't finish")),
     }
 }
 
@@ -1601,16 +1715,16 @@ fn unknown_theme(config: &Config, r: &mut Report) {
 }
 
 /// The kept agent a setting that names a removed one switches to: Claude Code if it is
-/// installed, else the first installed of Codex and OpenCode, else Claude Code.
+/// installed, else the first installed of Codex, Antigravity and OpenCode, else Claude Code.
 fn kept_agent(config: &Config) -> &'static str {
     let path = std::env::var("PATH").unwrap_or_default();
-    ["claude", "codex", "opencode"]
+    ["claude", "codex", "agy", "opencode"]
         .into_iter()
         .find(|a| ptyro_agents::resolve(config, a, &path).is_some())
         .unwrap_or("claude")
 }
 
-/// Settings that name Gemini CLI or Antigravity, no longer built in (2026-11-17), with the
+/// Settings that name Gemini CLI, no longer built in (2026-11-17), with the
 /// change that fixes each (the TUI runs it; the web makes it from `data.set` / `data.unset`).
 /// An `[agents.gemini]` that gives its own command is an agent of yours and isn't one of them.
 fn removed_agents(config: &Config, r: &mut Report) {
@@ -1618,9 +1732,7 @@ fn removed_agents(config: &Config, r: &mut Report) {
     const S: &str = "agents";
     let gone = |name: &str| removed_agent(&config.agents, name).map(|(_, label)| label);
     // An adapter is a built-in integration: one of yours named `gemini` doesn't bring it back.
-    // `agy` is the name Antigravity's program has.
-    let gone_adapter =
-        |a: &str| a == "agy" || ptyro_core::config::REMOVED_AGENTS.iter().any(|(n, _)| *n == a);
+    let gone_adapter = |a: &str| ptyro_core::config::REMOVED_AGENTS.iter().any(|(n, _)| *n == a);
     let to = kept_agent(config);
     let default = ptyro_agents::default_agent(config);
     if let Some(label) = gone(&default) {
@@ -1658,48 +1770,11 @@ fn removed_agents(config: &Config, r: &mut Report) {
             );
             r.add_data(serde_json::json!({ "unset": format!("agents.{name}.adapter") }));
         }
-        // Gemini CLI as an ACP agent of your own: ptyro added its `--acp` while Gemini was built
-        // in, and no longer does.
-        let argv: Vec<String> = def.command.as_ref().map_or_else(Vec::new, |c| {
-            c.argv().join(" ").split_whitespace().map(str::to_owned).collect()
-        });
-        let program = argv.first().and_then(|p| Path::new(p).file_stem()?.to_str());
-        if def.protocol.as_deref() == Some("acp")
-            && program == Some("gemini")
-            && !argv.iter().any(|a| a == "--acp" || a == "--experimental-acp")
-        {
-            let with = serde_json::to_string(&[argv.clone(), vec!["--acp".to_owned()]].concat())
-                .unwrap_or_default();
-            r.add(
-                S,
-                name,
-                Level::Warn,
-                format!(
-                    "[agents.{name}] runs Gemini CLI over ACP, but its command has no `--acp`, which ptyro added while Gemini was built in (removed 2026-11-17), so its chats can't start: `ptyro config set agents.{name}.command '{with}'`"
-                ),
-            );
-            r.add_data(serde_json::json!({
-                "set": format!("agents.{name}.command"), "value": with, "hint": "Adds --acp to its command",
-            }));
-        }
-    }
-    let chat = ptyro_agents::split_agent(&config.chat.agent).0;
-    if let Some(label) = gone(chat) {
-        let n = chat;
-        r.add(
-            "chat",
-            "agent",
-            Level::Warn,
-            format!(
-                "chat.agent is {n} ({label}), which ptyro no longer has (removed 2026-11-17), so a new chat can't start: `ptyro config unset chat.agent` lets chats use your default agent"
-            ),
-        );
-        r.add_data(serde_json::json!({ "unset": "chat.agent" }));
     }
 }
 
 /// What `ptyro integrations install` put in Gemini CLI's and Antigravity's own folders, before
-/// both were removed (2026-11-17). They are the person's files, so they stay; say once where
+/// both were removed (2026-11-17; Antigravity is back since 2026-12-08, through a plugin). They are the person's files, so they stay; say once where
 /// they are and how to take them out.
 fn old_integrations(ctx: &Ctx, config: &Config, r: &mut Report) {
     for (name, _, text) in old_integrations_found(&ctx.paths, config) {
@@ -1748,7 +1823,7 @@ pub(crate) fn old_integrations_found(
                 "antigravity hooks",
                 home.clone(),
                 format!(
-                    "{} still runs ptyro's hooks for Antigravity, which do nothing now: remove the entries that run `ptyro hook antigravity`",
+                    "{} still runs an older ptyro's hooks for Antigravity, which do nothing now (its sessions get ptyro's own plugin): remove the entries that run `ptyro hook antigravity`",
                     hooks.display()
                 ),
             ));
@@ -2112,31 +2187,6 @@ mod tests {
         );
     }
 
-    /// A retired `[summaries] command` that still titles chats is kept, moved into
-    /// `chat.title_command`, before `[summaries]` is reported as a key to remove; the fix reads
-    /// back as the command `doctor --fix` and the TUI run.
-    #[test]
-    fn the_old_summaries_titler_is_moved_before_it_goes() {
-        use super::{Report, config_fix, retired};
-        let mut r = Report::default();
-        retired("[summaries]\ncommand = [\"ollama\", \"run\", \"llama3\"]\n", None, &mut r);
-        let [check] = &r.0[..] else { panic!("{:?}", r.0) };
-        assert!(check.text.contains("still titles your chats"), "{}", check.text);
-        assert_eq!(
-            config_fix(&check.text).unwrap(),
-            ["config", "set", "chat.title_command", r#"["ollama","run","llama3"]"#]
-        );
-        // Moved: `[summaries]` is an ordinary retired key, its fix the unset.
-        let mut r = Report::default();
-        let moved = "[summaries]\ncommand = [\"ollama\"]\n[chat]\ntitle_command = [\"ollama\"]\n";
-        retired(moved, None, &mut r);
-        assert_eq!(config_fix(&r.0[0].text).unwrap(), ["config", "unset", "summaries"]);
-        // An empty one meant no titles: they go off first.
-        let mut r = Report::default();
-        retired("[summaries]\ncommand = []\n", None, &mut r);
-        assert_eq!(config_fix(&r.0[0].text).unwrap(), ["config", "set", "chat.title", "off"]);
-    }
-
     /// `updates.ignore` and `updates.keep_installer` naming an agent ptyro no longer has, or no
     /// agent at all, are one warning each with the change that keeps the rest.
     #[test]
@@ -2160,30 +2210,21 @@ mod tests {
         );
     }
 
-    /// Gemini CLI as an ACP agent of your own needs its `--acp` in the command now, and an
-    /// adapter ptyro no longer has is reported even beside an `[agents.gemini]` of your own.
+    /// An adapter ptyro no longer has is reported, with the change that says so; `agy` is one
+    /// it has again (2026-12-08).
     #[test]
-    fn a_gemini_of_your_own_gets_its_acp_flag_and_old_adapters_are_found() {
+    fn old_adapters_are_found() {
         use super::{Report, config_fix, removed_agents};
         let c = ptyro_core::config::Config::parse(
-            "[agents.gemini]\ncommand = [\"gemini\"]\nprotocol = \"acp\"\n\n[agents.g2]\ncommand = [\"x\"]\nadapter = \"gemini\"\n\n[agents.g3]\ncommand = [\"/opt/bin/gemini\", \"--acp\"]\nprotocol = \"acp\"\nadapter = \"agy\"\n",
+            "[agents.g2]\ncommand = [\"x\"]\nadapter = \"gemini\"\n\n[agents.g3]\ncommand = [\"/opt/bin/gemini\"]\nadapter = \"agy\"\n",
         )
         .unwrap();
         let mut r = Report::default();
         removed_agents(&c, &mut r);
         let fixes: Vec<Vec<String>> = r.0.iter().filter_map(|c| config_fix(&c.text)).collect();
-        assert!(
-            fixes.contains(&vec![
-                "config".into(),
-                "set".into(),
-                "agents.gemini.command".into(),
-                r#"["gemini","--acp"]"#.into()
-            ]),
-            "{fixes:?}"
-        );
         assert!(fixes.iter().any(|f| f.last().is_some_and(|k| k == "agents.g2.adapter")));
-        assert!(fixes.iter().any(|f| f.last().is_some_and(|k| k == "agents.g3.adapter")));
-        assert_eq!(fixes.len(), 3, "g3 has its flag: {fixes:?}");
+        assert!(!fixes.iter().any(|f| f.last().is_some_and(|k| k == "agents.g3.adapter")));
+        assert_eq!(fixes.len(), 1, "{fixes:?}");
     }
 
     #[test]

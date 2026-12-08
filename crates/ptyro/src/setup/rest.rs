@@ -313,7 +313,7 @@ pub async fn run(ctx: &Ctx) -> Result<i32, Error> {
     } else {
         (home.join(".bashrc"), "source <(ptyro completions bash)")
     };
-    let rc = ptyro_core::chats::tilde(&path.to_string_lossy());
+    let rc = ptyro_core::paths::tilde(&path.to_string_lossy());
     if std::fs::read_to_string(&path).is_ok_and(|t| t.contains("ptyro completions")) {
         eprintln!("  ✓ completions already in {rc}");
     } else if ask.outside(&format!("  add completions to {rc} ({line})?")) {

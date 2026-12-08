@@ -53,7 +53,7 @@ fn asked(app: &mut App) -> usize {
 }
 
 fn key(app: &mut App, code: KeyCode) {
-    app.chat_key(KeyEvent::new(code, Mods::NONE));
+    app.over_key(KeyEvent::new(code, Mods::NONE));
 }
 
 fn ch(app: &mut App, c: char) {
@@ -127,7 +127,7 @@ fn home_is_a_panel_of_rows_by_section_with_the_next_thing_on_each() {
     assert_eq!(selected(&t.app), Some(Sel::Row("blog".into())));
     // `H` again closes it.
     t.app.toggle_home();
-    assert!(t.app.chat_panel.is_none());
+    assert!(t.app.over.is_none());
 }
 
 #[test]
@@ -216,7 +216,7 @@ fn only_what_was_left_hanging_is_put_away() {
     assert!(t.app.toast.as_ref().is_some_and(|t| t.text.contains("can't be put away")));
     // Esc closes the panel.
     key(&mut t.app, KeyCode::Esc);
-    assert!(t.app.chat_panel.is_none());
+    assert!(t.app.over.is_none());
 }
 
 /// The requests a start made for home's first view.
@@ -235,13 +235,13 @@ fn a_bare_ptyro_opens_on_home_when_there_is_something_to_show() {
     let mut t = with(Options { home: true, ..Options::default() }, Config::default());
     t.app.home_at_start();
     assert_eq!(started(&mut t.app), 1, "the view is asked for first");
-    assert!(t.app.chat_panel.is_none(), "nothing covers the panes until it is known");
+    assert!(t.app.over.is_none(), "nothing covers the panes until it is known");
     // Nothing to show (no project yet): the panes stay.
     t.app.home_started(Ok(Reply::Home { home: Box::default() }));
-    assert!(t.app.chat_panel.is_none());
+    assert!(t.app.over.is_none());
     // An older daemon doesn't know home: the panes, and nothing is said.
     t.app.home_started(Err(ptyro_core::Error::new(ptyro_core::ErrorCode::Unsupported, "?")));
-    assert!(t.app.chat_panel.is_none() && t.app.toast.is_none());
+    assert!(t.app.over.is_none() && t.app.toast.is_none());
     t.app.home_started(Ok(Reply::Home { home: Box::new(view(DAY)) }));
     assert!(t.app.home_screen().is_some());
     assert!(screen(&t.app).contains("2 left hanging"), "{}", screen(&t.app));

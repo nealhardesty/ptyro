@@ -139,7 +139,7 @@ pub enum WsCmd {
         #[arg(long)]
         notify: Option<String>,
     },
-    /// Remove a workspace: its sessions keep running and move to main, with its chats and the
+    /// Remove a workspace: its sessions keep running and move to main, with the
     /// projects no other workspace has. Asks first unless --yes
     Rm {
         #[arg(add = ArgValueCandidates::new(crate::complete::workspaces))]

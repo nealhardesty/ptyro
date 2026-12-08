@@ -3,7 +3,7 @@
 //!
 //! - [`ingest`]: the one way in (§25.5). A [`ingest::Source`] is gated, redacted, chunked and
 //!   hashed into an [`ingest::Plan`], which is the only thing `kb.db` writes.
-//! - [`redact`]: secrets out of text (§25.7), also used for what a chat's titler is sent.
+//! - [`redact`]: secrets out of text (§25.7).
 //! - [`card`]: a session's first chunk, made from what is known of it.
 //! - [`chunk`]: the cutters: any text, Markdown by its headings, messages by their turns.
 //! - [`comments`]: the comments of a source file.
@@ -400,11 +400,10 @@ impl KbPlan {
 pub struct KbHistoryPlan {
     /// Conversations found.
     pub found: u64,
-    /// Of those: kept already (or forgotten, or private), too old to keep, a chat's, and the
-    /// ones to read.
+    /// Of those: kept already (or forgotten, or private), too old to keep, and the ones to
+    /// read.
     pub known: u64,
     pub old: u64,
-    pub chats: u64,
     pub new: u64,
     /// Where they were found: an agent under a profile, its folder, how many.
     pub places: Vec<KbHistoryPlace>,
@@ -432,7 +431,6 @@ impl KbHistoryPlan {
         let mut parts = Vec::new();
         for (n, what) in [
             (self.known, "kept already (or forgotten, or private)"),
-            (self.chats, "a chat's (its text is in your chats)"),
             (self.old, "too old to keep"),
             (self.new, "to read"),
         ] {
@@ -480,7 +478,6 @@ mod tests {
             found: 12,
             known: 3,
             old: 1,
-            chats: 0,
             new: 8,
             places: vec![KbHistoryPlace {
                 agent: "claude".into(),

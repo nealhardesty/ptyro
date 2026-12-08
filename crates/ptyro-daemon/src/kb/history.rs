@@ -1,10 +1,10 @@
 //! What the agents kept before ptyro did (SPEC §25.6.1, `ptyro ingest --history`): every
-//! conversation in each profile's Claude Code and Codex folders that the knowledge base
-//! doesn't hold yet. It is how a session that ran before ptyro was installed, or that someone
+//! conversation in each profile's Claude Code and Codex folders, and in Antigravity's (one per
+//! user: the default profile's), that the knowledge base doesn't hold yet. It is how a session that ran before ptyro was installed, or that someone
 //! started by hand in a shell, comes to be found.
 //!
 //! **Counted before anything is read** ([`Daemon::kb_history`]): the folders are listed, and
-//! each conversation is one of kept already (or forgotten, or private), a chat's, too old
+//! each conversation is one of kept already (or forgotten, or private), too old
 //! (`--since`, `kb.retain_days`), or new. The new ones are queued behind everything else
 //! ([`Daemon::kb_enqueue_later`]) and read one by one ([`Daemon::kb_history_read`]) through
 //! the gate and the one way in, as items written by `import`, under the profile whose folder
@@ -12,8 +12,8 @@
 //!
 //! **Never**: a conversation whose URI has a tombstone (forgotten, or a private session's: a
 //! private session's conversation gets one as soon as its id is known,
-//! [`Daemon::kb_keep_out`]); one that served a chat (`chat.db` knows its id) or ran under
-//! `<data>/chat/` or `<data>/summaries/`; an agent with `kb = false`; a project that keeps
+//! [`Daemon::kb_keep_out`]); one that ran under `<data>/chat/` or `<data>/summaries/` (the
+//! removed chats' and summaries' own folders); an agent with `kb = false`; a project that keeps
 //! itself out. Only conversation lines are read, by the same readers as a live session's.
 
 use std::collections::{HashMap, HashSet};
@@ -32,7 +32,7 @@ use crate::daemon::Daemon;
 use crate::session::Session;
 
 /// The agents whose transcripts are read.
-const AGENTS: [&str; 2] = ["claude", "codex"];
+const AGENTS: [&str; 3] = ["claude", "codex", "agy"];
 
 /// One conversation to read.
 #[derive(Debug, Clone)]
@@ -65,8 +65,7 @@ impl Daemon {
         if !self.config().kb.enabled && !self.kb.path.exists() {
             return;
         }
-        let origin = self.chats.db().ok().map(|d| d.machine_id.clone());
-        let Ok(db) = self.kb.open(origin.as_deref()).cloned() else { return };
+        let Ok(db) = self.kb.open().cloned() else { return };
         let kept_out = Arc::clone(&self.kb.kept_out);
         tokio::spawn(async move {
             match db.keep_out(uri.clone(), ItemKind::Session).await {
@@ -87,7 +86,6 @@ impl Daemon {
             let out = {
                 let m = s.meta.locked();
                 m.kind == ptyro_core::session::SessionKind::Agent
-                    && m.place.chat.is_none()
                     && (m.place.private || m.place.unrecorded)
             };
             if out {
@@ -118,8 +116,9 @@ impl Daemon {
                 Some(a) => vec![*a],
                 None => {
                     return Err(Error::invalid(format!(
-                        "{a}'s history can't be read: only {}",
-                        AGENTS.join(" and ")
+                        "{a}'s history can't be read: only that of {} and {}",
+                        AGENTS[..AGENTS.len() - 1].join(", "),
+                        AGENTS[AGENTS.len() - 1]
                     )));
                 }
             },
@@ -128,7 +127,7 @@ impl Daemon {
             Some(p) => vec![p],
             None => ptyro_agents::profile::names(&config),
         };
-        // What is never read: kept, forgotten, a chat's, a session's that is kept out.
+        // What is never read: kept, forgotten, a session's that is kept out.
         let known: HashSet<String> = db
             .uris(ItemKind::Session)
             .await
@@ -136,14 +135,10 @@ impl Daemon {
             .into_iter()
             .map(|(uri, _)| uri)
             .collect();
-        let chats: HashSet<String> = match self.chats.db() {
-            Ok(db) => db.conversation_ids().await.unwrap_or_default().into_iter().collect(),
-            Err(_) => HashSet::new(),
-        };
         let mut out_of: HashSet<String> = self.kb.kept_out.locked().clone();
         for s in self.sessions() {
             let m = s.meta.locked();
-            let kept_out = m.place.private || m.place.unrecorded || m.place.chat.is_some();
+            let kept_out = m.place.private || m.place.unrecorded;
             if let (true, Some(adapter), Some(c)) = (kept_out, &m.adapter, &m.conversation) {
                 out_of.insert(format!("session://{adapter}/{c}"));
             }
@@ -159,7 +154,15 @@ impl Daemon {
                 if self.kb_agent_off(Some(adapter)) {
                     continue;
                 }
-                let Some(home) = dirs.get(*adapter).cloned() else { continue };
+                // Antigravity is no profile's account: its one folder is the default profile's.
+                let home = match dirs.get(*adapter) {
+                    Some(dir) => Some(dir.clone()),
+                    None if profile == ptyro_core::model::DEFAULT_PROFILE => {
+                        ptyro_agents::default_dir(adapter)
+                    }
+                    None => None,
+                };
+                let Some(home) = home else { continue };
                 // (Two profiles that share a folder: its conversations are the first one's.)
                 let real = ptyro_core::os::canonicalize(&home).unwrap_or_else(|_| home.clone());
                 if seen.insert(real, ()).is_some() {
@@ -197,8 +200,6 @@ impl Daemon {
                     let uri = format!("session://{adapter}/{id}");
                     if known.contains(&uri) || out_of.contains(&uri) {
                         plan.known += 1;
-                    } else if chats.contains(&id) {
-                        plan.chats += 1;
                     } else if cut.is_some_and(|cut| at < cut) {
                         plan.old += 1;
                     } else {
@@ -254,8 +255,8 @@ impl Daemon {
             .map_err(|e| Error::internal(e.to_string()))?
         };
         let Some(piece) = read else { return Ok(()) };
-        // Where it ran decides whose it is; a chat's engine and a summary's one-shot are
-        // never kept (their folders are ptyro's own).
+        // Where it ran decides whose it is; what ran in the removed chats' and summaries'
+        // folders (ptyro's own) is never kept.
         let cwd = piece.cwd().map(PathBuf::from);
         let data = &self.paths.data;
         let ours = |dir: &str| {

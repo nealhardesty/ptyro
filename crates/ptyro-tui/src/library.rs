@@ -1,9 +1,9 @@
 //! The Library (SPEC §25.10, ROADMAP KB1.8): what the knowledge base kept, searched and read in
 //! one panel over the panes (`kb.open`, `C-q L`). A search box, a row of filters (kind,
 //! project, since, and the machine when others are linked), the hits on the left and the selected one with its neighbours on the right;
-//! with nothing typed it is the history, by day. `⏎` opens the source: a chat at its message,
-//! anything else in the reader (its stored pieces as a transcript, drawn by the chat view's
-//! renderer). `r` goes to the session it happened in, `d` forgets (the daemon asks first, in
+//! with nothing typed it is the history, by day. `⏎` opens the source: a note or a file in your
+//! editor, a commit as `git show`, anything else in the reader (its stored pieces as a
+//! transcript, `transcript.rs`). `r` goes to the session it happened in, `d` forgets (the daemon asks first, in
 //! its words), `s` shows how the knowledge base stands.
 //!
 //! Three tabs (`1`, `2`, `3`): **Search**; **Notes** (KB2), the notes by project (`n` writes
@@ -11,19 +11,17 @@
 //! (KB3.7, `library/sources.rs`), what is read into the knowledge base: every project and
 //! every folder or file given to it, with how it stands and how far a read of it is.
 //!
-//! It is one of the chat panel's shapes (`ChatPanel::Library`), so the keys, the mouse, `` ` ``
-//! back and forth and Esc from a chat opened here work as they do for the chat list. What it
+//! It is shown over the panes (`Over::Library`, `over.rs`): it has the keys and the mouse there,
+//! and `` ` `` goes back and forth between it and the session under it. What it
 //! shows is asked of the daemon (`KbSearch`, `KbRecent`, `KbRead`, `KbStatus`) and asked again
 //! when the daemon says the knowledge base changed (`KbUpdated`).
 
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use ptyro_core::chat::{ChatBody, ChatItem, NoticeLevel, ToolStatus};
-use ptyro_core::chats::{MARK_OFF, MARK_ON};
 use ptyro_core::input::{KeyCode, KeyEvent, Mods};
 use ptyro_core::kb::card::minute;
-use ptyro_core::kb::search::{HitKind, KbHit, KbListed, KbStatusInfo, pieces};
+use ptyro_core::kb::search::{HitKind, KbHit, KbListed, KbStatusInfo, MARK_OFF, MARK_ON, pieces};
 use ptyro_core::kb::{ChunkKind, ItemKind, KbChunk, KbRootInfo, Writer};
 use ptyro_core::session::ProcessState;
 use ptyro_core::{ErrorCode, now_ms};
@@ -35,13 +33,13 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Wrap};
 
 use crate::app::{App, Confirmed, Focus, Overlay, Pending, PromptKind, Purpose};
-use crate::chat::ChatView;
-use crate::chats::ChatPanel;
+use crate::over::Over;
 use crate::palette::{Item, Palette, Target};
+use crate::transcript::{Entry, Said, Transcript};
 use crate::tree::Row;
 use crate::ui::fg;
 
-/// A search starts at this many characters, as the chat list's and the web's do; fewer is the
+/// A search starts at this many characters, as the web's does; fewer is the
 /// history.
 const MIN_QUERY: usize = 3;
 /// The narrowest panel that shows the selected row's text beside the list.
@@ -224,7 +222,7 @@ pub struct Preview {
 /// An item read whole (`⏎`): its pieces as a transcript, read only.
 pub struct Reader {
     pub item: KbListed,
-    pub view: ChatView,
+    pub view: Transcript,
     /// The pieces that hold what `/` looked for, and the one shown.
     found: Vec<String>,
     found_at: usize,
@@ -273,7 +271,7 @@ impl Library {
         self.status.as_ref().is_some_and(|s| !s.enabled)
     }
 
-    /// The selected row's address (a piece's, an item's, a chat's message), and the item's.
+    /// The selected row's address (a piece's or an item's), and the item's.
     fn selected(&self) -> Option<(String, String)> {
         // (The Sources tab lists roots: a row left from another tab is not shown, so it is
         // not what `kb.show` or `kb.forget` means.)
@@ -301,7 +299,7 @@ impl Library {
         match &self.rows {
             Rows::Hits(h) => h
                 .get(self.sel)
-                .filter(|h| h.kind.stored().map(|(k, _)| k) == Some(kind) && h.machine.is_none())
+                .filter(|h| h.kind.stored().0 == kind && h.machine.is_none())
                 .map(|h| h.addr.clone()),
             Rows::History(i) => i
                 .get(self.sel)
@@ -315,24 +313,15 @@ impl Library {
         if self.tab == Tab::Sources { self.sources.len() } else { self.rows.len() }
     }
 
-    /// The selected row is a chat's (it lives in `chat.db`: opened and deleted as a chat).
-    fn selected_chat(&self) -> Option<&KbHit> {
-        match &self.rows {
-            Rows::Hits(h) => h.get(self.sel).filter(|h| h.kind == HitKind::Chat),
-            Rows::History(_) => None,
-        }
-    }
-
     /// What the list asks the daemon for: the search, or (nothing typed) the history, under
-    /// the filters. `here`: the project you are in, whose hits rank higher. `None`: the
-    /// history of chats, which the knowledge base has none of.
-    fn request(&self, here: Option<String>) -> Option<Request> {
+    /// the filters. `here`: the project you are in, whose hits rank higher.
+    fn request(&self, here: Option<String>) -> Request {
         let project = self.project.as_ref().map(|(id, _)| id.clone());
         if self.tab == Tab::Notes {
-            return Some(Request::KbNotes { project, writer: self.wrote });
+            return Request::KbNotes { project, writer: self.wrote };
         }
         if self.tab == Tab::Sources {
-            return Some(Request::KbRoots { machine: self.far() });
+            return Request::KbRoots { machine: self.far() };
         }
         // A row's history: that session's or worktree's alone, listed or searched.
         let (session, worktree) = match &self.of {
@@ -348,7 +337,7 @@ impl Library {
             if let Some(w) = self.wrote {
                 query.push_str(&format!(" wrote:{}", wrote_word(w)));
             }
-            return Some(Request::KbSearch {
+            return Request::KbSearch {
                 query,
                 project,
                 kinds: self.kind.into_iter().collect(),
@@ -362,18 +351,14 @@ impl Library {
                 profile: None,
                 session,
                 worktree,
-            });
+            };
         }
-        let kinds = match self.kind.map(HitKind::stored) {
-            Some(None) => return None,
-            Some(Some((kind, _))) => vec![kind],
-            None => Vec::new(),
-        };
+        let kinds = self.kind.map(|k| k.stored().0).into_iter().collect();
         let since_ms = self
             .since
             .and_then(|s| ptyro_core::config::parse_duration(s).ok())
             .map(|d| now_ms().saturating_sub(d.as_millis() as u64));
-        Some(Request::KbRecent {
+        Request::KbRecent {
             kinds,
             project,
             session,
@@ -383,10 +368,10 @@ impl Library {
             limit: Some(ptyro_core::kb::search::MAX_LIMIT),
             machine: self.machine.clone().filter(|m| m != "here"),
             writer: self.wrote,
-        })
+        }
     }
 
-    /// The kinds the kind filter offers: sessions and chats, and whatever else is kept.
+    /// The kinds the kind filter offers: sessions, and whatever else is kept.
     fn kinds(&self) -> Vec<HitKind> {
         let held: Vec<ItemKind> = self
             .status
@@ -397,9 +382,8 @@ impl Library {
             .iter()
             .copied()
             .filter(|k| match k.stored() {
-                None => true,
-                Some((ItemKind::Session, _)) => true,
-                Some((item, _)) => held.contains(&item),
+                (ItemKind::Session, _) => true,
+                (item, _) => held.contains(&item),
             })
             .collect()
     }
@@ -499,49 +483,39 @@ fn lit_line(app: &App, line: &str, words: &[String], base: Style) -> Line<'stati
     Line::from(spans)
 }
 
-/// A stored piece as the chat view draws it.
-fn chat_item(c: &KbChunk) -> ChatItem {
+/// A stored piece as the reader shows it.
+fn entry(c: &KbChunk) -> Entry {
     let text = c.text.clone();
-    let body = match c.kind {
-        ChunkKind::User => ChatBody::User { text },
-        ChunkKind::Assistant => ChatBody::Assistant { text, streaming: false },
+    let said = match c.kind {
+        ChunkKind::User => Said::User(text),
+        ChunkKind::Assistant => Said::Assistant(text),
         ChunkKind::Tool => {
             let (name, what) = text.split_once(' ').unwrap_or((text.as_str(), ""));
-            ChatBody::Tool {
-                name: name.to_owned(),
-                title: what.to_owned(),
-                status: ToolStatus::Done,
-                output: None,
-                diff: None,
-                files: Vec::new(),
-            }
+            Said::Tool { name: name.to_owned(), title: what.to_owned() }
         }
-        ChunkKind::Card | ChunkKind::Summary => ChatBody::Notice { level: NoticeLevel::Info, text },
+        ChunkKind::Card | ChunkKind::Summary => Said::Notice(text),
         // A document's section, a comment, a command: its text under where it stands.
-        _ => ChatBody::Assistant {
-            text: match &c.heading {
-                Some(h) => format!("{h}\n{text}"),
-                None => text,
-            },
-            streaming: false,
-        },
+        _ => Said::Assistant(match &c.heading {
+            Some(h) => format!("{h}\n{text}"),
+            None => text,
+        }),
     };
-    ChatItem { id: c.idx.to_string(), at_ms: c.at_ms, rev: 0, body }
+    Entry { id: c.idx.to_string(), said }
 }
 
 // ── opening, asking, answers ────────────────────────────────────────────────────────────────
 
 impl App {
     fn library(&self) -> Option<&Library> {
-        match &self.chat_panel {
-            Some(ChatPanel::Library(l)) => Some(l),
+        match &self.over {
+            Some(Over::Library(l)) => Some(l),
             _ => None,
         }
     }
 
     fn library_mut(&mut self) -> Option<&mut Library> {
-        match &mut self.chat_panel {
-            Some(ChatPanel::Library(l)) => Some(l),
+        match &mut self.over {
+            Some(Over::Library(l)) => Some(l),
             _ => None,
         }
     }
@@ -551,11 +525,11 @@ impl App {
     fn show_library(&mut self, f: impl FnOnce(&mut Library)) {
         let fresh = self.library().is_none();
         if fresh {
-            self.leave_chat();
-            self.chat_panel = Some(ChatPanel::Library(Box::new(Library::new())));
+            self.close_over();
+            self.over = Some(Over::Library(Box::new(Library::new())));
             self.request(Pending::KbStatus, Request::KbStatus);
         }
-        self.chat_takes_keys();
+        self.over_takes_keys();
         self.dirty = true;
         if let Some(l) = self.library_mut() {
             f(l);
@@ -568,8 +542,8 @@ impl App {
     /// A `kb.*` action, from a key, the palette or a row's menu.
     pub(crate) fn library_action(&mut self, action: &str) {
         match action {
-            // `C-q L` again closes it, as the chat list's key does.
-            "kb.open" if self.library().is_some() && self.focus == Focus::Pane => self.close_chat(),
+            // `C-q L` again closes it.
+            "kb.open" if self.library().is_some() && self.focus == Focus::Pane => self.close_over(),
             "kb.open" => self.show_library(|_| {}),
             "kb.search" => {
                 let moved = self.library().is_some_and(|l| l.tab != Tab::Search);
@@ -671,8 +645,6 @@ impl App {
         }
         match kind {
             PromptKind::KbForget => self.forget_asked(addr),
-            // A chat's address is the chats' to open (a citation's way).
-            _ if addr.starts_with("c:") => self.chat_pick(Purpose::ChatCite, addr),
             _ => self.read_item(&addr),
         }
     }
@@ -727,12 +699,7 @@ impl App {
         let here = self.context().0;
         let Some(l) = self.library_mut() else { return };
         l.asked = NEXT_ASK.fetch_add(1, Ordering::Relaxed);
-        let Some(req) = l.request(here) else {
-            // A chat is no item: the history of chats is the chat list's.
-            (l.rows, l.loading, l.preview) = (Rows::History(Vec::new()), false, None);
-            l.note = Some("chats are in the chat list: type to search them here".into());
-            return;
-        };
+        let req = l.request(here);
         let asked = l.asked;
         self.request(Pending::KbRows(asked), req);
     }
@@ -840,7 +807,7 @@ impl App {
             return;
         }
         let Some(before) = items.iter().map(at).min() else { return };
-        let Some(Request::KbRecent {
+        let Request::KbRecent {
             kinds,
             project,
             session,
@@ -850,7 +817,7 @@ impl App {
             machine,
             writer,
             ..
-        }) = l.request(None)
+        } = l.request(None)
         else {
             return;
         };
@@ -904,10 +871,6 @@ impl App {
             return;
         }
         l.preview = Some(Preview { addr: addr.clone(), item: None, chunks: Vec::new(), at: None });
-        // A chat's message is shown by its snippet: ⏎ opens the chat there.
-        if l.selected_chat().is_some() {
-            return;
-        }
         // A piece with its neighbours; an item from its start.
         let piece = addr.contains('/');
         let req = Request::KbRead {
@@ -934,14 +897,11 @@ impl App {
         }
     }
 
-    /// `⏎`: the selected row's source. A chat at its message; a note in your editor, a file
+    /// `⏎`: the selected row's source. A note in your editor, a file
     /// in your editor at the piece's line, a commit as `git show` (each the command that
     /// opens one, in a split); anything else in the reader.
     fn library_open(&mut self) {
         let Some(l) = self.library() else { return };
-        if let Some(h) = l.selected_chat().cloned() {
-            return self.open_chat_at(&h.item, h.node.as_deref());
-        }
         // (A file and a repository are where the daemon is: from another computer, what
         // was kept of them is read instead.)
         let here = self.connect.remote.is_none();
@@ -982,9 +942,9 @@ impl App {
             Rows::Hits(h) => h.get(l.sel).and_then(|h| matched(&h.snippet).into_iter().next()),
             Rows::History(_) => None,
         });
-        let mut view = ChatView::default();
-        (view.read_only, view.highlight) = (true, lit);
-        view.apply(0, true, chunks.iter().map(chat_item).collect(), String::new());
+        let mut view = Transcript::default();
+        view.highlight = lit;
+        view.set(chunks.iter().map(entry).collect());
         // The piece asked for at the top; an item from its start.
         let first = chunks.first().map(|c| c.idx);
         if let Some(n) = piece.or(first) {
@@ -1004,7 +964,7 @@ impl App {
         if r.item.item.id != item.item.id {
             return;
         }
-        r.view.apply(0, true, chunks.iter().map(chat_item).collect(), String::new());
+        r.view.set(chunks.iter().map(entry).collect());
         r.item = item;
         if let (false, Some(text)) = (r.found.is_empty(), r.view.highlight.clone()) {
             let shown = r.found.get(r.found_at).cloned();
@@ -1033,12 +993,9 @@ impl App {
         self.toast(said);
     }
 
-    /// `r`: the session it happened in. The item says which; a chat is opened as `⏎` does.
+    /// `r`: the session it happened in. The item says which.
     fn library_resume(&mut self) {
         let Some(l) = self.library() else { return };
-        if l.selected_chat().is_some() {
-            return self.library_open();
-        }
         let item = match (&l.reader, l.selected()) {
             (Some(r), _) => r.item.addr.clone(),
             (None, Some((_, item))) => item,
@@ -1080,11 +1037,6 @@ impl App {
     /// `d`: forget the selected row's item. The daemon says what would go and asks.
     fn library_forget(&mut self) {
         let Some(l) = self.library() else { return };
-        if l.selected_chat().is_some() {
-            let key = self.keymap.key_for("chat.list").unwrap_or_else(|| "chat.list".into());
-            return self
-                .toast(format!("that is a chat: the chat list ({key}) archives or deletes one"));
-        }
         let item = match (&l.reader, l.selected()) {
             // (Another machine's by its address there: ids are each machine's own.)
             (Some(r), _) if !r.item.addr.starts_with("k:") => r.item.addr.clone(),
@@ -1198,7 +1150,7 @@ impl App {
             let on = key.code == KeyCode::Enter;
             let close = matches!(key.code, KeyCode::Esc) || ch == Some('q');
             if !close {
-                self.chat_panel = Some(ChatPanel::Library(l));
+                self.over = Some(Over::Library(l));
             }
             if on {
                 self.library_action("kb.enable");
@@ -1233,15 +1185,12 @@ impl App {
                 (Some('y'), Some(r)) => Some((r.item.addr.clone(), "its address")),
                 (Some('Y'), Some(r)) => Some((
                     r.view
-                        .items
+                        .entries
                         .iter()
-                        .filter_map(|i| match &i.body {
-                            ChatBody::User { text } => Some(format!("› {text}")),
-                            ChatBody::Assistant { text, .. } | ChatBody::Notice { text, .. } => {
-                                Some(text.clone())
-                            }
-                            ChatBody::Tool { name, title, .. } => Some(format!("{name} {title}")),
-                            _ => None,
+                        .map(|e| match &e.said {
+                            Said::User(text) => format!("› {text}"),
+                            Said::Assistant(text) | Said::Notice(text) => text.clone(),
+                            Said::Tool { name, title } => format!("{name} {title}"),
                         })
                         .collect::<Vec<_>>()
                         .join("\n\n"),
@@ -1249,7 +1198,7 @@ impl App {
                 )),
                 _ => None,
             };
-            self.chat_panel = Some(ChatPanel::Library(l));
+            self.over = Some(Over::Library(l));
             match act {
                 Some('/') => {
                     self.overlay = Some(Overlay::Prompt {
@@ -1292,7 +1241,7 @@ impl App {
             if changed {
                 l.sel = 0;
             }
-            self.chat_panel = Some(ChatPanel::Library(l));
+            self.over = Some(Over::Library(l));
             if changed {
                 self.library_ask();
             }
@@ -1328,7 +1277,7 @@ impl App {
                 (KeyCode::Esc | KeyCode::Down, _) | (_, Some('j' | 'q')) => l.chip = None,
                 _ => {}
             }
-            self.chat_panel = Some(ChatPanel::Library(l));
+            self.over = Some(Over::Library(l));
             if pick {
                 self.library_pick(f);
             } else if cleared {
@@ -1403,7 +1352,7 @@ impl App {
             _ => None,
         };
         let status = l.show_status && l.status.is_none();
-        self.chat_panel = Some(ChatPanel::Library(l));
+        self.over = Some(Over::Library(l));
         match act {
             Some('o') => self.library_open(),
             Some('r') => self.library_resume(),
@@ -1533,7 +1482,7 @@ pub(crate) fn draw(app: &App, f: &mut Frame<'_>, area: Rect, l: &Library) {
         ])
     } else {
         Line::styled(
-            " / search what was kept, and your chats: words, \"a phrase\", prefix*, agent:codex, by:meaning",
+            " / search what was kept: words, \"a phrase\", prefix*, agent:codex, by:meaning",
             dim,
         )
     };
@@ -1895,16 +1844,7 @@ fn draw_preview(app: &App, f: &mut Frame<'_>, area: Rect, l: &Library) {
         Rows::History(_) => None,
     };
     let words = hit.map(|h| matched(&h.snippet)).unwrap_or_default();
-    if let Some(h) = hit.filter(|h| h.kind == HitKind::Chat) {
-        let what = h.title.clone().unwrap_or_else(|| h.addr.clone());
-        lines.push(Line::styled(what, fg(app, t.text).add_modifier(Modifier::BOLD)));
-        lines.push(Line::styled(format!("a chat's {} · {}", h.part, crate::ui::ago(h.at_ms)), dim));
-        lines.push(Line::raw(""));
-        lines.push(Line::from(snippet_spans(app, &h.snippet)));
-        lines.push(Line::raw(""));
-        lines.push(Line::styled("⏎ opens the chat at this message", dim));
-    } else if let Some((p, item)) =
-        l.preview.as_ref().and_then(|p| p.item.as_ref().map(|item| (p, item)))
+    if let Some((p, item)) = l.preview.as_ref().and_then(|p| p.item.as_ref().map(|item| (p, item)))
     {
         lines.push(Line::styled(title(item), fg(app, t.text).add_modifier(Modifier::BOLD)));
         let mut about: Vec<String> = vec![item.item.kind.as_str().to_owned()];
@@ -1962,7 +1902,7 @@ fn draw_status(app: &App, f: &mut Frame<'_>, area: Rect, l: &Library) {
     f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), area);
 }
 
-/// The reader: an item's pieces as a transcript, drawn by the chat view's renderer.
+/// The reader: an item's pieces as a transcript (`transcript.rs`).
 fn draw_reader(app: &App, f: &mut Frame<'_>, area: Rect, r: &Reader) {
     let t = &app.theme;
     let dim = fg(app, t.dim);
@@ -1990,7 +1930,7 @@ fn draw_reader(app: &App, f: &mut Frame<'_>, area: Rect, r: &Reader) {
     keys.extend(["y address", "Y text", "d forget", "Esc the list"]);
     let hint_h = draw_hint(app, f, area, &keys.join(" · "));
     let body = Rect { y: area.y + 1, height: area.height.saturating_sub(1 + hint_h), ..area };
-    crate::chat::draw(&r.view, f.buffer_mut(), body, t, app.depth, false);
+    crate::transcript::draw(&r.view, f.buffer_mut(), body, t, app.depth);
 }
 
 #[cfg(test)]

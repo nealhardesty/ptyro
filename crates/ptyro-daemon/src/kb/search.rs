@@ -1,22 +1,21 @@
-//! The knowledge base's search in the daemon (SPEC §25.8): one search over `kb.db` and
-//! `chat.db`, for `ptyro recall`, the Library, the web and the agents' `recall` tool.
+//! The knowledge base's search in the daemon (SPEC §25.8): one search over `kb.db`, for
+//! `ptyro recall`, the Library, the web and the agents' `recall` tool.
 //!
-//! [`Daemon::kb_search`] parses the query, asks each file for its two lists (by words, and by
-//! meaning when that is on and its model is here), merges the four by reciprocal-rank fusion
-//! and ranks what they found (`ptyro_core::kb::search::rank`). Chats stay in `chat.db`: a hit
-//! in one keeps its chat address.
+//! [`Daemon::kb_search`] parses the query, asks `kb.db` for its two lists (by words, and by
+//! meaning when that is on and its model is here), merges them by reciprocal-rank fusion and
+//! ranks what they found (`ptyro_core::kb::search::rank`).
 //!
 //! **The wall** (§25.9) is a [`KbScope`]: what a caller that is a model may see. A client's
 //! search passes none: you see everything.
 
 use std::collections::HashMap;
 
-use ptyro_core::chats::{self, Query};
-use ptyro_core::kb::search::{HitKind, KbDoc, KbHit, KbHits, KbSearch, LIMIT, MAX_LIMIT, rank};
+use ptyro_core::kb::search::{
+    HitKind, KbDoc, KbHit, KbHits, KbSearch, LIMIT, MAX_LIMIT, Query, parse_kb_query, rank,
+};
 use ptyro_core::kb::{ItemKind, KbItem, Writer};
 use ptyro_core::{Error, lookup, now_ms};
 use ptyro_meaning::{Found, MODEL_ID};
-use ptyro_store::chat::{RawHit, SearchFilter};
 use ptyro_store::kb::{ItemFilter, KbDb, KbFilter};
 
 use super::store_err;
@@ -36,8 +35,6 @@ pub(crate) struct KbScope {
     pub workspace: Option<String>,
     /// The caller's own ptyro session: what it is saying now is not found for it.
     pub session: Option<String>,
-    /// The caller's own chat.
-    pub chat: Option<String>,
 }
 
 /// The workspace of a caller that is in none this machine knows: nothing is stamped with it.
@@ -53,7 +50,6 @@ impl KbScope {
             // (A caller whose workspace is not known sees none: never its whole profile.)
             workspace: (scope == "workspace").then(|| workspace.unwrap_or(NOWHERE).to_owned()),
             session: None,
-            chat: None,
         }
     }
 
@@ -76,51 +72,15 @@ pub(crate) struct Of {
     pub writer: Option<Writer>,
 }
 
-/// What a hit is in the lists: the file, the item (or chat), the chunk (or message).
-type Key = (bool, String, String);
+/// What a hit is in the lists: the item and the chunk.
+type Key = (String, u32);
 
 fn key(h: &KbHit) -> Key {
-    let part = match (&h.idx, &h.node) {
-        (Some(i), _) => i.to_string(),
-        (None, Some(n)) => n.clone(),
-        (None, None) => String::new(),
-    };
-    (h.kind == HitKind::Chat, h.item.clone(), part)
-}
-
-/// A chat's hit as the knowledge base's: its address is the chat's (`c:7f3k/01JB…`).
-fn chat_hit(h: RawHit, ids: &[String], how: &str) -> KbHit {
-    let handle = lookup::handle(&h.chat.id, ids.iter().map(String::as_str));
-    KbHit {
-        addr: match &h.node {
-            Some(n) => format!("c:{handle}/{n}"),
-            None => format!("c:{handle}"),
-        },
-        item: h.chat.id,
-        idx: None,
-        node: h.node,
-        uri: None,
-        kind: HitKind::Chat,
-        part: h.kind,
-        title: h.chat.title,
-        heading: None,
-        snippet: h.snippet,
-        at_ms: h.at_ms,
-        project: None,
-        project_name: None,
-        workspace_name: None,
-        workspace: Some(h.chat.workspace),
-        profile: Some(h.chat.profile),
-        agent: Some(h.chat.agent),
-        writer: None,
-        machine: None,
-        how: how.to_owned(),
-        score: 0.0,
-    }
+    (h.item.clone(), h.idx)
 }
 
 impl Daemon {
-    /// **Search the knowledge base and the chats** (SPEC §25.8), on this machine (the linked
+    /// **Search the knowledge base** (SPEC §25.8), on this machine (the linked
     /// ones are `kb/machines.rs`'s, which takes `machine:` out of the query first). `scope` is
     /// the wall for a caller that is a model (an agent's tool); `None` for you.
     ///
@@ -133,12 +93,12 @@ impl Daemon {
         scope: Option<&KbScope>,
     ) -> Result<KbHits, Error> {
         self.kb_db()?;
-        let q = chats::parse_kb_query(&ask.query, now_ms()).map_err(Error::invalid)?;
+        let q = parse_kb_query(&ask.query, now_ms()).map_err(Error::invalid)?;
         // No words (only filters, or `*`): the newest of what they let through.
         if q.fts.is_empty() && q.by.as_deref() == Some("meaning") {
             return Err(Error::invalid("by:meaning needs words to compare (`by:meaning retry`)"));
         }
-        // A one- or two-letter prefix matches half the index: wait for more (as chats do).
+        // A one- or two-letter prefix matches half the index: wait for more.
         if q.fts
             .split_whitespace()
             .any(|t| t.ends_with('*') && t.trim_matches(['"', '*']).chars().count() < 3)
@@ -221,15 +181,14 @@ impl Daemon {
             0 => LIMIT,
             n => n.min(MAX_LIMIT),
         } as usize;
-        // No words: the newest items, newest first. Nothing to rank by and no chat to match
-        // (a chat has no project or file, and the history lists items, as `KbRecent` does).
+        // No words: the newest items, newest first (nothing to rank by), as `KbRecent` lists.
         if q.fts.is_empty() {
             let mut hits = db.newest(filter, limit).await.map_err(store_err)?;
             if !hits.is_empty() {
                 let ids = db.ids().await.map_err(store_err)?;
                 for h in &mut hits {
                     let handle = lookup::handle(&h.item, ids.iter().map(String::as_str));
-                    h.addr = format!("k:{handle}/{}", h.idx.unwrap_or(0));
+                    h.addr = format!("k:{handle}/{}", h.idx);
                 }
             }
             return Ok(KbHits { hits, words_only: None });
@@ -256,37 +215,8 @@ impl Daemon {
                 .map_err(store_err)?,
             None => Vec::new(),
         };
-        // `chat.db`'s two, unless the query asks what no chat has.
-        let chats_too = (kinds.is_empty() || kinds.contains(&HitKind::Chat))
-            && project.is_none()
-            && root.is_none()
-            && q.file.is_none()
-            && q.wrote.is_none()
-            && ask.session.is_none()
-            && ask.worktree.is_none();
-        let (chat_words, chat_near) = match self.meaning_chats() {
-            Some(chat_db) if chats_too => {
-                self.kb_chat_lists(
-                    &chat_db,
-                    &q,
-                    vector,
-                    scope,
-                    workspace,
-                    (since_ms, before_ms),
-                    list,
-                )
-                .await?
-            }
-            _ => (Vec::new(), Vec::new()),
-        };
-
-        // Merged by rank (the scores of two files can't be compared), then ranked.
-        let lists = [
-            (Found::Words, &kb_words),
-            (Found::Meaning, &kb_near),
-            (Found::Words, &chat_words),
-            (Found::Meaning, &chat_near),
-        ];
+        // Merged by rank (the two lists' scores can't be compared), then ranked.
+        let lists = [(Found::Words, &kb_words), (Found::Meaning, &kb_near)];
         let keys: Vec<(Found, Vec<Key>)> =
             lists.iter().map(|(how, l)| (*how, l.iter().map(key).collect())).collect();
         let order = ptyro_meaning::fuse_lists(
@@ -294,7 +224,7 @@ impl Daemon {
         );
         // Found both ways: the hit by words, whose snippet shows them.
         let mut by_key: HashMap<Key, KbHit> = HashMap::new();
-        for h in [kb_near, chat_near, kb_words, chat_words].into_iter().flatten() {
+        for h in [kb_near, kb_words].into_iter().flatten() {
             by_key.insert(key(&h), h);
         }
         let fused: Vec<KbHit> = order
@@ -308,53 +238,14 @@ impl Daemon {
             .collect();
         let mut hits = rank(fused, now, ask.here.as_deref(), limit);
         // Addresses as handles (`k:7f3k/12`).
-        if hits.iter().any(|h| h.kind != HitKind::Chat) {
+        if !hits.is_empty() {
             let ids = db.ids().await.map_err(store_err)?;
-            for h in hits.iter_mut().filter(|h| h.kind != HitKind::Chat) {
+            for h in &mut hits {
                 let handle = lookup::handle(&h.item, ids.iter().map(String::as_str));
-                h.addr = format!("k:{handle}/{}", h.idx.unwrap_or(0));
+                h.addr = format!("k:{handle}/{}", h.idx);
             }
         }
         Ok(KbHits { hits, words_only })
-    }
-
-    /// `chat.db`'s two lists as hits, under the same wall and the same times.
-    #[allow(clippy::too_many_arguments)]
-    async fn kb_chat_lists(
-        &self,
-        db: &ptyro_store::chat::ChatDb,
-        q: &Query,
-        vector: Option<Vec<f32>>,
-        scope: Option<&KbScope>,
-        workspace: Option<String>,
-        (since_ms, before_ms): (Option<u64>, Option<u64>),
-        list: usize,
-    ) -> Result<(Vec<KbHit>, Vec<KbHit>), Error> {
-        let filter = SearchFilter {
-            fts: q.fts.clone(),
-            words: q.words.clone(),
-            not_words: q.not_words.clone(),
-            chat: None,
-            workspace: scope.and_then(|s| s.workspace.clone()).or(workspace),
-            agent: q.agent.clone(),
-            profile: scope.and_then(|s| s.profile.clone()),
-            since_ms,
-            pinned: false,
-            archived: false,
-            limit: list,
-        };
-        let (words, near) = self.chat_lists(db, filter, q, vector).await?;
-        let ids = db.ids().await.map_err(|e| Error::internal(format!("chat.db: {e}")))?;
-        let own = scope.and_then(|s| s.chat.as_deref());
-        let hits = |raw: Vec<RawHit>, how: &str| -> Vec<KbHit> {
-            raw.into_iter()
-                .filter(|h| {
-                    before_ms.is_none_or(|b| h.at_ms < b) && Some(h.chat.id.as_str()) != own
-                })
-                .map(|h| chat_hit(h, &ids, how))
-                .collect()
-        };
-        Ok((hits(words, "words"), hits(near, "meaning")))
     }
 
     /// The item an address names (`k:7f3k`, `k:7f3k/12`, an id), and the chunk if it names
@@ -390,8 +281,7 @@ impl Daemon {
     }
 
     /// **Open an address** (SPEC §25.14's `KbRead`): the chunk it names with `before` and
-    /// `after` of its neighbours, or the item from its start. A chat's address is the
-    /// chats' to open (`ChatRead`).
+    /// `after` of its neighbours, or the item from its start.
     pub(crate) async fn kb_read(
         &self,
         addr: &str,

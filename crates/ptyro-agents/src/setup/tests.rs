@@ -257,10 +257,10 @@ fn a_fresh_machine_gets_the_defaults_in_order() {
     let host = TestHost::on(Platform::Linux).with(&["apt-get", "sudo", "curl"]);
     let s = survey(&host, &BTreeMap::new());
     assert!(s.states.values().all(|st| *st == State::Missing));
-    assert_eq!(defaults(&s), ["claude", "codex", "git", "gh"]);
+    assert_eq!(defaults(&s), ["claude", "codex", "agy", "git", "gh"]);
     let p = plan(&s, &defaults(&s));
     let steps: Vec<&str> = p.steps().iter().map(|e| e.id.as_str()).collect();
-    assert_eq!(steps, ["claude", "codex", "git", "gh"]);
+    assert_eq!(steps, ["claude", "codex", "agy", "git", "gh"]);
     // Codex needs no Node.js (BOOT0): nothing else is ticked.
     assert!(!p.entry("node").unwrap().ticked);
     assert_eq!(
@@ -277,7 +277,7 @@ fn a_fresh_machine_gets_the_defaults_in_order() {
 fn installed_items_are_not_ticked_and_need_nothing() {
     let host = TestHost::on(Platform::Linux).with(&["apt-get"]).have("git", "2.43.0");
     let s = survey(&host, &BTreeMap::new());
-    assert_eq!(defaults(&s), ["claude", "codex", "gh"]);
+    assert_eq!(defaults(&s), ["claude", "codex", "agy", "gh"]);
     let p = plan(&s, &picks(&["git"]));
     let git = p.entry("git").unwrap();
     assert!(git.ticked && git.action.is_none() && git.blocked.is_none());
@@ -410,7 +410,9 @@ fn names_resolve_as_people_say_them() {
     let id = |n: &str| resolve(n).map(|i| i.id.as_str());
     assert_eq!(id("opencode"), Ok("opencode"));
     assert_eq!(id("OpenCode"), Ok("opencode"));
-    assert!(id("agy").is_err(), "no longer one setup installs (2026-11-17)");
+    // Antigravity by its command, its id's other name and its own name (2026-12-08).
+    assert_eq!(id("agy"), Ok("agy"));
+    assert_eq!(id("Antigravity"), Ok("agy"));
     assert_eq!(id("github-cli"), Ok("gh"));
     assert_eq!(id("Claude Code"), Ok("claude"));
     assert_eq!(id("nodejs"), Ok("node"));
@@ -524,7 +526,7 @@ fn a_login_is_decided_by_its_status_commands_exit_code_alone() {
     // A list of them: the agents and gh, with what each runs and what confirms it.
     let rows = login::rows(&h, &[]);
     let ids: Vec<&str> = rows.iter().map(|r| r.id.as_str()).collect();
-    assert_eq!(ids, ["claude", "codex", "opencode", "gh"]);
+    assert_eq!(ids, ["claude", "codex", "agy", "opencode", "gh"]);
     let gh = rows.iter().find(|r| r.id == "gh").unwrap();
     assert_eq!(gh.command, "gh auth login --web");
     assert_eq!(gh.check.as_deref(), Some("gh auth status"));

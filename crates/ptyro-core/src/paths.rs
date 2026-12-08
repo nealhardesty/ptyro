@@ -101,6 +101,18 @@ impl Paths {
     }
 }
 
+/// `path` with this user's home as `~`.
+pub fn tilde(path: &str) -> String {
+    match std::env::var("HOME") {
+        Ok(h) if !h.is_empty() && h != "/" => match path.strip_prefix(h.as_str()) {
+            Some("") => "~".into(),
+            Some(rest) if rest.starts_with('/') => format!("~{rest}"),
+            _ => path.to_owned(),
+        },
+        _ => path.to_owned(),
+    }
+}
+
 /// The user this process runs as.
 pub fn current_uid() -> u32 {
     crate::os::uid().unwrap_or(0)

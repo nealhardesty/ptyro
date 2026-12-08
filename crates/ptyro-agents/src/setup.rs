@@ -38,9 +38,10 @@ pub use host::{
 };
 pub use run::{Admin, Event, Report, in_use, run};
 
-/// The design's default ticks (its "My calls"): Claude Code, Codex, git and the GitHub CLI. One
-/// already installed isn't ticked. (Codex no longer needs Node.js, BOOT0, so Node.js isn't.)
-pub const DEFAULTS: &[&str] = &["claude", "codex", "git", "gh"];
+/// The design's default ticks (its "My calls"): Claude Code, Codex, Antigravity (the owner's
+/// call, 2026-12-08), git and the GitHub CLI. One already installed isn't ticked. (Codex no
+/// longer needs Node.js, BOOT0, so Node.js isn't.)
+pub const DEFAULTS: &[&str] = &["claude", "codex", "agy", "git", "gh"];
 
 /// What an item is on this machine.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

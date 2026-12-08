@@ -15,7 +15,7 @@ use crate::launch::{AgentStart, Launch};
 use crate::session::Place;
 
 /// Adapters whose integration ptyro wires in per launch, so a self-test needs nothing installed.
-const SELF_TESTABLE: &[&str] = &["claude", "codex", "opencode"];
+const SELF_TESTABLE: &[&str] = &["claude", "codex", "agy", "opencode"];
 
 impl Daemon {
     /// Remember a problem for `ptyro doctor` (once).
@@ -48,7 +48,6 @@ impl Daemon {
             path: var("PATH").unwrap_or_default(),
             warnings,
             config_error,
-            chats: None,
             meaning: None,
             kb: None,
             left_behind: Vec::new(),
@@ -253,8 +252,6 @@ impl Daemon {
                         "--as".into(),
                         adapter.into(),
                     ]),
-                    structured: false,
-                    params: None,
                 }),
             })
             .await?;

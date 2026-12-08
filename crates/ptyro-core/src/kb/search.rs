@@ -12,8 +12,6 @@ words! {
     HitKind {
         /// Anything of an agent's session: its card, its messages, its tools' titles.
         Session => "session",
-        /// A message of a chat, or a chat's title (`chat.db`).
-        Chat => "chat",
         Note => "note",
         /// A section of a document.
         Doc => "doc",
@@ -43,11 +41,9 @@ impl HitKind {
         }
     }
 
-    /// The items a kind is found in, and of those the chunks (empty: all of them). `None`:
-    /// not in `kb.db` (a chat).
-    pub fn stored(self) -> Option<(ItemKind, &'static [ChunkKind])> {
-        Some(match self {
-            Self::Chat => return None,
+    /// The items a kind is found in, and of those the chunks (empty: all of them).
+    pub fn stored(self) -> (ItemKind, &'static [ChunkKind]) {
+        match self {
             Self::Session => (ItemKind::Session, &[]),
             Self::Note => (ItemKind::Note, &[]),
             Self::Commit => (ItemKind::Commit, &[]),
@@ -56,7 +52,7 @@ impl HitKind {
             Self::Code => (ItemKind::File, &[ChunkKind::Code]),
             Self::Path => (ItemKind::File, &[ChunkKind::Path]),
             Self::Doc => (ItemKind::File, &[ChunkKind::Text]),
-        })
+        }
     }
 
     /// `kind:`'s words, for an error that names them.
@@ -65,8 +61,185 @@ impl HitKind {
     }
 }
 
+/// Around a match in a snippet (control characters, so no text can fake one).
+pub const MARK_ON: char = '\u{2}';
+pub const MARK_OFF: char = '\u{3}';
+
+/// What a search asks (SPEC §25.8): the FTS5 expression, and the filters typed into it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Query {
+    /// For `MATCH`; empty when only filters were typed.
+    pub fts: String,
+    /// The plain words (for a title match).
+    pub words: Vec<String>,
+    pub agent: Option<String>,
+    pub since_ms: Option<u64>,
+    pub workspace: Option<String>,
+    /// `by:words` or `by:meaning`: only that kind of search; `None`: both, when meaning search
+    /// is on.
+    pub by: Option<String>,
+    /// The words left out (`-word`), quoted for FTS5 and joined by `OR`; empty when none.
+    pub not: String,
+    /// The same, plain (a title with one of them isn't a hit).
+    pub not_words: Vec<String>,
+    /// `kind:note,doc`.
+    pub kinds: Vec<HitKind>,
+    /// `project:` (a name, an id or a path, as typed).
+    pub project: Option<String>,
+    /// `root:` (a root's name).
+    pub root: Option<String>,
+    /// `file:`: a part of a path (a file's own, or one a session or a commit touched).
+    pub file: Option<String>,
+    /// `before:7d`: older than that.
+    pub before_ms: Option<u64>,
+    /// `wrote:you` or `wrote:agent`.
+    pub wrote: Option<String>,
+    /// `machine:` (a linked machine's name).
+    pub machine: Option<String>,
+}
+
+/// Parse a search of the knowledge base (SPEC §25.8): plain words (all must match), `"a phrase"`,
+/// `-word`, `prefix*`, and the filters `agent:codex`, `since:7d`, `before:7d`, `workspace:work`,
+/// `by:words|meaning`, `kind:session|note|doc|comment|code|path|commit|command` (several with
+/// commas), `project:`, `root:`, `file:`, `wrote:you|agent` and `machine:`. Every term is quoted
+/// for FTS5, so no typed character is an operator by accident.
+pub fn parse_kb_query(q: &str, now_ms: u64) -> Result<Query, String> {
+    parse(q, now_ms)
+}
+
+/// A knowledge-base query without its `machine:` words, and the machine the last of them
+/// named: the daemon asked decides where to search, and each machine is sent the rest.
+pub fn take_machine(q: &str) -> (String, Option<String>) {
+    let (mut kept, mut machine) = (Vec::new(), None);
+    let mut rest = q.trim();
+    while !rest.is_empty() {
+        let body = rest.strip_prefix('-').unwrap_or(rest);
+        let end = match body.strip_prefix('"') {
+            Some(r) => rest.len() - r.len() + r.find('"').map_or(r.len(), |i| i + 1),
+            None => rest.find(char::is_whitespace).unwrap_or(rest.len()),
+        };
+        match rest[..end].strip_prefix("machine:") {
+            Some(m) if !m.is_empty() => machine = Some(m.to_owned()),
+            _ => kept.push(&rest[..end]),
+        }
+        rest = rest[end..].trim_start();
+    }
+    (kept.join(" "), machine)
+}
+
+fn parse(q: &str, now_ms: u64) -> Result<Query, String> {
+    let mut out = Query::default();
+    let (mut yes, mut no): (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
+    let mut rest = q.trim();
+    while !rest.is_empty() {
+        let (neg, r) = match rest.strip_prefix('-') {
+            Some(r) if !r.starts_with(' ') && !r.is_empty() => (true, r),
+            _ => (false, rest),
+        };
+        let (term, phrase, after) = if let Some(r) = r.strip_prefix('"') {
+            let end = r.find('"').unwrap_or(r.len());
+            (r[..end].to_owned(), true, r.get(end + 1..).unwrap_or(""))
+        } else {
+            let end = r.find(char::is_whitespace).unwrap_or(r.len());
+            (r[..end].to_owned(), false, &r[end..])
+        };
+        rest = after.trim_start();
+        if term.trim().is_empty() {
+            continue;
+        }
+        if !phrase
+            && !neg
+            && let Some((k, v)) = term.split_once(':')
+        {
+            match k {
+                "agent" => {
+                    out.agent = Some(v.to_owned());
+                    continue;
+                }
+                "workspace" | "ws" => {
+                    out.workspace = Some(v.to_owned());
+                    continue;
+                }
+                "by" if matches!(v, "words" | "meaning") => {
+                    out.by = Some(v.to_owned());
+                    continue;
+                }
+                "by" => return Err(format!("by:{v}: say by:words or by:meaning")),
+                "since" => {
+                    let d =
+                        crate::config::parse_duration(v).map_err(|e| format!("since:{v}: {e}"))?;
+                    out.since_ms = Some(now_ms.saturating_sub(d.as_millis() as u64));
+                    continue;
+                }
+                "before" => {
+                    let d =
+                        crate::config::parse_duration(v).map_err(|e| format!("before:{v}: {e}"))?;
+                    out.before_ms = Some(now_ms.saturating_sub(d.as_millis() as u64));
+                    continue;
+                }
+                "kind" => {
+                    for word in v.split(',').filter(|w| !w.is_empty()) {
+                        let kind = HitKind::parse(word).ok_or_else(|| {
+                            format!("kind:{word}: say one of {}", HitKind::words())
+                        })?;
+                        if !out.kinds.contains(&kind) {
+                            out.kinds.push(kind);
+                        }
+                    }
+                    continue;
+                }
+                "wrote" if matches!(v, "you" | "agent") => {
+                    out.wrote = Some(v.to_owned());
+                    continue;
+                }
+                "wrote" => return Err(format!("wrote:{v}: say wrote:you or wrote:agent")),
+                "project" | "root" | "file" | "machine" if !v.is_empty() => {
+                    let slot = match k {
+                        "project" => &mut out.project,
+                        "root" => &mut out.root,
+                        "file" => &mut out.file,
+                        _ => &mut out.machine,
+                    };
+                    *slot = Some(v.to_owned());
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        // A lone `*` is "anything": what the filters let through (a search with no words).
+        if !phrase && term == "*" {
+            continue;
+        }
+        let prefix = !phrase && term.ends_with('*') && term.len() > 1;
+        let bare = if prefix { &term[..term.len() - 1] } else { &term };
+        // Quoted, with no quote inside: nothing typed is an operator. No control character
+        // either: FTS5 reads its query up to the first NUL, which would leave a quote open.
+        let bare: String = bare.chars().filter(|c| *c != '"' && !c.is_control()).collect();
+        if bare.trim().is_empty() {
+            continue;
+        }
+        let quoted = format!("\"{bare}\"{}", if prefix { "*" } else { "" });
+        if neg {
+            out.not_words.push(bare);
+            no.push(quoted);
+        } else {
+            out.words.push(bare);
+            yes.push(quoted);
+        }
+    }
+    if yes.is_empty() && !no.is_empty() {
+        return Err("say what to look for, not only what to leave out".into());
+    }
+    out.fts = yes.join(" ");
+    out.not = no.join(" OR ");
+    for n in no {
+        out.fts = format!("{} NOT {n}", out.fts);
+    }
+    Ok(out)
+}
+
 /// One search (SPEC §25.8, §25.14's `KbSearch`). The query is the search box's
-/// (`chats::parse_kb_query`); the rest is what a caller's options add to it.
+/// ([`parse_kb_query`]); the rest is what a caller's options add to it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct KbSearch {
@@ -81,7 +254,7 @@ pub struct KbSearch {
     pub limit: u32,
     /// The project you are in (its id): its hits rank higher. A boost, never a filter.
     pub here: Option<String>,
-    /// Only what was kept of this ptyro session (its id): a filter. No chat is one's.
+    /// Only what was kept of this ptyro session (its id): a filter.
     pub session: Option<String>,
     /// Only what happened in this worktree (its id): a filter.
     pub worktree: Option<String>,
@@ -95,30 +268,23 @@ pub const MAX_LIMIT: u32 = 100;
 /// One hit (SPEC §25.8).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct KbHit {
-    /// Its address: `k:7f3k/12` (an item's handle and the chunk's index), or a chat's
-    /// message `7f3k/01JB…` (a chat's title: `7f3k`).
+    /// Its address: `k:7f3k/12` (an item's handle and the chunk's index).
     pub addr: String,
-    /// The item's id; for a chat's hit, the chat's.
+    /// The item's id.
     pub item: String,
-    /// The chunk's index in its item (`None`: a chat's hit).
-    #[serde(default)]
-    pub idx: Option<u32>,
-    /// A chat's message (`None`: its title, or not a chat's hit).
-    #[serde(default)]
-    pub node: Option<String>,
-    /// The item's URI (`None`: a chat's hit).
-    #[serde(default)]
-    pub uri: Option<String>,
+    /// The chunk's index in its item.
+    pub idx: u32,
+    /// The item's URI.
+    pub uri: String,
     pub kind: HitKind,
-    /// What the piece is: a chunk's kind (`card`, `user`, `text`…), or a chat's (`user`,
-    /// `assistant`, `tool`, `title`).
+    /// What the piece is: a chunk's kind (`card`, `user`, `text`…).
     pub part: String,
     #[serde(default)]
     pub title: Option<String>,
     /// Where in its item: `SPEC.md › 22.4 Storage`, the line a comment stands on.
     #[serde(default)]
     pub heading: Option<String>,
-    /// The text around the match, each match between `chats::MARK_ON` and `chats::MARK_OFF`;
+    /// The text around the match, each match between [`MARK_ON`] and [`MARK_OFF`];
     /// for a hit by meaning alone, the piece's opening.
     pub snippet: String,
     pub at_ms: u64,
@@ -137,7 +303,7 @@ pub struct KbHit {
     pub profile: Option<String>,
     #[serde(default)]
     pub agent: Option<String>,
-    /// Who wrote the item (`None`: a chat's hit).
+    /// Who wrote the item.
     #[serde(default)]
     pub writer: Option<Writer>,
     /// The machine it is on, when not this one.
@@ -149,12 +315,28 @@ pub struct KbHit {
     pub score: f64,
 }
 
+/// The hits that read as this ptyro's, the rest left out (see [`KbHits::hits`]); also for
+/// the protocol's `Reply::KbHits`.
+pub fn known_hits<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<KbHit>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Read {
+        Hit(Box<KbHit>),
+        Other(serde::de::IgnoredAny),
+    }
+    let all = Vec::<Read>::deserialize(d)?;
+    Ok(all.into_iter().filter_map(|r| if let Read::Hit(h) = r { Some(*h) } else { None }).collect())
+}
+
 /// (A score is never NaN: it is a sum of reciprocal ranks times fixed weights.)
 impl Eq for KbHit {}
 
 /// What a search answers.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct KbHits {
+    /// (A hit of a kind this ptyro doesn't have is left out: an older linked machine's chat,
+    /// removed 2026-12-08.)
+    #[serde(deserialize_with = "known_hits")]
     pub hits: Vec<KbHit>,
     /// Why the search was by words alone when meaning was not asked to stay out: it is off,
     /// its model isn't here yet. `None`: meaning was searched too (or `by:words` was asked).
@@ -354,7 +536,7 @@ pub const HERE: f64 = 1.2;
 const AGE_SHARE: f64 = 0.15;
 /// …half of it every this long.
 const HALF_LIFE_MS: f64 = 180.0 * 86_400_000.0;
-/// At most this many hits of one item (or chat) in an answer.
+/// At most this many hits of one item in an answer.
 pub const PER_ITEM: usize = 2;
 /// A hit takes in at most this many neighbouring chunks of its item.
 const NEIGHBOURS: u32 = 2;
@@ -367,7 +549,7 @@ pub fn kind_weight(kind: HitKind, part: &str, writer: Option<Writer>) -> f64 {
         (HitKind::Session, "card" | "summary") => 1.15,
         (HitKind::Session, "tool") => 0.7,
         (HitKind::Session, _) => 0.9,
-        (HitKind::Doc | HitKind::Chat, _) => 1.0,
+        (HitKind::Doc, _) => 1.0,
         (HitKind::Comment, _) => 0.95,
         (HitKind::Commit, "path") => 0.8,
         (HitKind::Commit, _) => 0.85,
@@ -378,12 +560,12 @@ pub fn kind_weight(kind: HitKind, part: &str, writer: Option<Writer>) -> f64 {
     }
 }
 
-/// How much a hit counts for its age: what happened (a session, a chat, a commit, a command)
+/// How much a hit counts for its age: what happened (a session, a commit, a command)
 /// fades to 0.85 with a half-life of 180 days; what is current by being read again (a note,
 /// a document, a comment, code, a path) has no age.
 pub fn age_weight(kind: HitKind, at_ms: u64, now_ms: u64) -> f64 {
     match kind {
-        HitKind::Session | HitKind::Chat | HitKind::Commit | HitKind::Command => {
+        HitKind::Session | HitKind::Commit | HitKind::Command => {
             let age = now_ms.saturating_sub(at_ms) as f64;
             (1.0 - AGE_SHARE) + AGE_SHARE * 0.5f64.powf(age / HALF_LIFE_MS)
         }
@@ -411,13 +593,11 @@ pub fn rank(mut hits: Vec<KbHit>, now_ms: u64, here: Option<&str>, limit: usize)
     let mut out: Vec<(KbHit, u32, u32)> = Vec::new();
     for h in hits {
         // (An item's chunks may be of several kinds: a file's path, its comments, its code.)
-        let chat = h.kind == HitKind::Chat;
-        let of_item =
-            |o: &(KbHit, u32, u32)| o.0.item == h.item && (o.0.kind == HitKind::Chat) == chat;
-        if let Some(idx) = h.idx
-            && let Some((kept, lo, hi)) = out.iter_mut().find(|o| {
-                of_item(o) && (idx + 1 == o.1 || idx == o.2 + 1) && o.2 - o.1 < NEIGHBOURS
-            })
+        let of_item = |o: &(KbHit, u32, u32)| o.0.item == h.item;
+        let idx = h.idx;
+        if let Some((kept, lo, hi)) = out
+            .iter_mut()
+            .find(|o| of_item(o) && (idx + 1 == o.1 || idx == o.2 + 1) && o.2 - o.1 < NEIGHBOURS)
         {
             if idx < *lo {
                 kept.snippet = format!("{} … {}", h.snippet, kept.snippet);
@@ -432,8 +612,7 @@ pub fn rank(mut hits: Vec<KbHit>, now_ms: u64, here: Option<&str>, limit: usize)
         if out.len() >= limit || out.iter().filter(|o| of_item(o)).count() >= PER_ITEM {
             continue;
         }
-        let at = h.idx.unwrap_or(0);
-        out.push((h, at, at));
+        out.push((h, idx, idx));
     }
     out.into_iter().map(|(h, ..)| h).collect()
 }
@@ -444,13 +623,74 @@ mod tests {
 
     const DAY: u64 = 86_400_000;
 
+    #[test]
+    fn queries() {
+        let q = parse_kb_query(
+            r#"retry "back off" -redis migrat* agent:codex since:7d"#,
+            10 * 86_400_000,
+        )
+        .unwrap();
+        assert_eq!(q.fts, r#""retry" "back off" "migrat"* NOT "redis""#);
+        assert_eq!(q.words, ["retry", "back off", "migrat"]);
+        assert_eq!(q.agent.as_deref(), Some("codex"));
+        assert_eq!(q.since_ms, Some(3 * 86_400_000));
+        // Nothing typed is an operator by accident.
+        assert_eq!(parse_kb_query("a AND (b", 0).unwrap().fts, r#""a" "AND" "(b""#);
+        assert!(parse_kb_query("-only", 0).is_err());
+        assert_eq!(parse_kb_query("agent:claude", 0).unwrap().fts, "");
+        assert!(parse_kb_query("since:soon x", 0).is_err());
+        // Meaning search's: which kind, and the words left out on their own.
+        assert_eq!(q.not, r#""redis""#);
+        let m = parse_kb_query("cats -dog -bird by:meaning", 0).unwrap();
+        assert_eq!((m.by.as_deref(), m.not.as_str()), (Some("meaning"), r#""dog" OR "bird""#));
+        assert_eq!(m.words, ["cats"]);
+        assert_eq!(m.not_words, ["dog", "bird"]);
+        assert!(parse_kb_query("x by:vibes", 0).is_err());
+        // A control character is never part of the expression (a NUL would end it early).
+        assert_eq!(parse_kb_query("a\u{0}b \"c\u{1} d\" \u{0}", 0).unwrap().fts, r#""ab" "c d""#);
+    }
+
+    #[test]
+    fn the_knowledge_bases_words() {
+        let day = 86_400_000;
+        let q = parse_kb_query(
+            "retry kind:note,doc kind:session project:web root:docs file:src/retry.rs \
+             since:30d before:7d wrote:agent machine:laptop2 -flaky",
+            100 * day,
+        )
+        .unwrap();
+        assert_eq!(q.fts, r#""retry" NOT "flaky""#);
+        assert_eq!(q.kinds, [HitKind::Note, HitKind::Doc, HitKind::Session]);
+        assert_eq!(q.project.as_deref(), Some("web"));
+        assert_eq!(q.root.as_deref(), Some("docs"));
+        assert_eq!(q.file.as_deref(), Some("src/retry.rs"));
+        assert_eq!((q.since_ms, q.before_ms), (Some(70 * day), Some(93 * day)));
+        assert_eq!(q.wrote.as_deref(), Some("agent"));
+        assert_eq!(q.machine.as_deref(), Some("laptop2"));
+        // The machine is the asked daemon's to act on: the rest goes to each machine.
+        assert_eq!(
+            take_machine(r#"retry machine:laptop2 "machine:x y" -machine:z -"a b" kind:note"#),
+            (
+                r#"retry "machine:x y" -machine:z -"a b" kind:note"#.to_owned(),
+                Some("laptop2".to_owned())
+            )
+        );
+        assert_eq!(take_machine(" retry  policy "), ("retry policy".to_owned(), None));
+        // What isn't one of the words says which are.
+        let e = parse_kb_query("x kind:memo", 0).unwrap_err();
+        assert!(e.starts_with("kind:memo: say one of session, note"), "{e}");
+        assert!(parse_kb_query("x wrote:nobody", 0).is_err());
+        assert!(parse_kb_query("x before:then", 0).is_err());
+        // A phrase, or a word left out, is text and no filter.
+        assert_eq!(parse_kb_query(r#""kind:note" -project:web x"#, 0).unwrap().kinds, []);
+    }
+
     fn hit(item: &str, idx: u32, kind: HitKind, part: &str, score: f64) -> KbHit {
         KbHit {
             addr: format!("k:{item}/{idx}"),
             item: item.into(),
-            idx: (kind != HitKind::Chat).then_some(idx),
-            node: None,
-            uri: None,
+            idx,
+            uri: format!("kb://{item}"),
             kind,
             part: part.into(),
             title: None,
@@ -474,25 +714,40 @@ mod tests {
         hits.iter().map(|h| h.snippet.as_str()).collect()
     }
 
+    /// An older linked machine's chat hit (chats were removed 2026-12-08) is left out, and the
+    /// rest of its answer read.
+    #[test]
+    fn a_hit_of_a_kind_ptyro_no_longer_has_is_left_out() {
+        let mut v = serde_json::to_value(KbHits {
+            hits: vec![hit("a", 1, HitKind::Note, "text", 1.0)],
+            ..KbHits::default()
+        })
+        .unwrap();
+        let chat = serde_json::json!({ "addr": "7f3k/01jb", "item": "01jb", "node": "01jc",
+            "kind": "chat", "part": "user", "snippet": "hi", "at_ms": 1, "how": "words", "score": 1.0 });
+        v["hits"].as_array_mut().unwrap().insert(0, chat);
+        let back: KbHits = serde_json::from_value(v).unwrap();
+        assert_eq!(back.hits.len(), 1);
+        assert_eq!(back.hits[0].item, "a");
+    }
+
     #[test]
     fn every_kind_has_its_words_and_its_place() {
         for k in HitKind::ALL {
             assert_eq!(HitKind::parse(k.as_str()), Some(*k));
-            if let Some((item, chunks)) = k.stored() {
-                // What a kind is stored as reads back as that kind.
-                let chunk = chunks.first().copied().unwrap_or(match item {
-                    ItemKind::Session => ChunkKind::User,
-                    ItemKind::Commit => ChunkKind::Message,
-                    ItemKind::Shell => ChunkKind::Command,
-                    _ => ChunkKind::Text,
-                });
-                assert_eq!(HitKind::of(item, chunk), *k);
-            }
+            // What a kind is stored as reads back as that kind.
+            let (item, chunks) = k.stored();
+            let chunk = chunks.first().copied().unwrap_or(match item {
+                ItemKind::Session => ChunkKind::User,
+                ItemKind::Commit => ChunkKind::Message,
+                ItemKind::Shell => ChunkKind::Command,
+                _ => ChunkKind::Text,
+            });
+            assert_eq!(HitKind::of(item, chunk), *k);
         }
-        assert_eq!(HitKind::Chat.stored(), None);
         assert_eq!(HitKind::of(ItemKind::Commit, ChunkKind::Path), HitKind::Commit);
         assert_eq!(HitKind::of(ItemKind::Shell, ChunkKind::Output), HitKind::Command);
-        assert!(HitKind::words().starts_with("session, chat, note, doc"));
+        assert!(HitKind::words().starts_with("session, note, doc"));
     }
 
     #[test]
@@ -513,13 +768,13 @@ mod tests {
         ];
         assert!(table.windows(2).all(|p| p[0] > p[1]), "{table:?}");
         assert_eq!(w(HitKind::Session, "card", None), w(HitKind::Session, "summary", None));
-        assert_eq!(w(HitKind::Chat, "user", None), 1.0);
+        assert_eq!(w(HitKind::Doc, "text", None), 1.0);
         assert!(w(HitKind::Session, "tool", None) < w(HitKind::Session, "user", None));
 
         // Age: what happened fades to 0.85, by half of the rest in 180 days; a note doesn't.
         let now = 2000 * DAY;
         assert_eq!(age_weight(HitKind::Session, now, now), 1.0);
-        assert!((age_weight(HitKind::Chat, now - 180 * DAY, now) - 0.925).abs() < 1e-9);
+        assert!((age_weight(HitKind::Session, now - 180 * DAY, now) - 0.925).abs() < 1e-9);
         assert!(age_weight(HitKind::Commit, 0, now) < 0.851);
         assert_eq!(age_weight(HitKind::Note, 0, now), 1.0);
         assert_eq!(age_weight(HitKind::Session, now + DAY, now), 1.0, "a clock ahead");
@@ -562,7 +817,7 @@ mod tests {
         let hits = vec![s(10, 0.9), s(20, 0.8), near, s(9, 0.4), s(30, 0.3)];
         let ranked = rank(hits, 0, None, 10);
         assert_eq!(order(&ranked), ["s9 … s10 … s11", "s20"]);
-        assert_eq!((ranked[0].how.as_str(), ranked[0].idx), ("both", Some(10)));
+        assert_eq!((ranked[0].how.as_str(), ranked[0].idx), ("both", 10));
         assert_eq!(ranked[1].how, "words");
         // A hit takes in two neighbours and no more: the next one is a hit of its own.
         let hits = vec![s(1, 0.9), s(2, 0.8), s(3, 0.7), s(4, 0.6), s(5, 0.5)];
@@ -578,9 +833,9 @@ mod tests {
         let ranked = rank(hits, 0, None, 10);
         assert_eq!(order(&ranked), ["f4 … f5", "f0"]);
         assert_eq!(ranked[0].kind, HitKind::Comment, "the better chunk's kind");
-        // Chats too: two hits a chat; messages have no neighbours to join.
-        let c = |n: u32, score| hit("c", n, HitKind::Chat, "user", score);
-        assert_eq!(rank(vec![c(1, 0.9), c(2, 0.8), c(3, 0.7)], 0, None, 10).len(), 2);
+        // At most two hits an item: chunks far apart aren't joined, and the third is dropped.
+        let d = |n: u32, score| hit("d", n, HitKind::Doc, "text", score);
+        assert_eq!(rank(vec![d(1, 0.9), d(10, 0.8), d(20, 0.7)], 0, None, 10).len(), 2);
         // The limit counts hits, after joining.
         let hits = vec![
             s(1, 0.9),

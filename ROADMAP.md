@@ -33,7 +33,7 @@ Conventions:
 | **M7** | Orchestration | Fan-out & compare, recipes, gates, `ptyro mcp` for lead agents (done; removed 2026-11-17 except checkpoints) |
 | **M8** | Hardening | Live upgrade, recorder/replay, perf, fuzzing, crash safety |
 | **M9** | Remote | SSH remote TUI, WebSocket server, PWA/phone client, remote approvals |
-| **M10** | Structured sessions | ACP / stream-json / app-server sessions with a native chat view (done) |
+| **M10** | Structured sessions | ACP / stream-json / app-server sessions with a native chat view (done; removed as a session kind 2026-11-17, and entirely with chats 2026-12-08: CHAT8) |
 | **M11** | Change sets | One coordinated change across several repos: lead + member agents, contract, integration overlay, set checkpoints, merge train (done; removed 2026-11-17) |
 | **H1** | Hardening review | ~120 findings of a full code review fixed (security, crashes, correctness, build) (done) |
 | **UX1** | Out of the box | From `cd repo && ptyro` to a shipped, cleaned-up worktree by keys alone; sidebar rows that say what's going on (done) |
@@ -44,11 +44,12 @@ Conventions:
 | **UX3** | Daily flow | Full-sized panels and splits only on request (you choose what fills one: a clone, a shell, any session; the split something new covers is kept), quick new (`C-n`, the worktree's agent; removed 2026-11-17 by mistake, back 2026-11-18), created means shown, `!` a new shell and the quick terminal a worktree's, usage limits in About, and what the pare-down cut by accident back (squash-merged and kept worktrees in clean-up, push after pairing again, the palette's themes; done) |
 | **H2** | Second hardening review | A review of the whole codebase by nine independent readers: ~150 findings verified and fixed; locks, the release pipeline and uninstall done; the rest listed here |
 | **MM1** | Many machines | Every laptop's agents from one place: other machines' workspaces beside yours in one sidebar, one CLI and one phone app (done) |
-| **CHAT** | Chat | A quick, general chat on your registered agents: many chats, forks and threads, recent chats in the sidebar and a full searchable history (keyword, then smart), web search out of the box, in every workspace including linked machines' (proposed; sync across machines is CHAT6) |
+| **CHAT** | Chat | A quick, general chat on your registered agents: many chats, forks and threads, recent chats in the sidebar and a full searchable history (keyword, then smart), web search out of the box, in every workspace including linked machines' (built 2026-10-29 to 2026-10-30; removed 2026-12-08 by the owner, rarely used: CHAT8) |
+| **AGY** | Antigravity, first class | Google's `agy` built in again beside Claude Code and Codex: setup, install, sign-in, updates, launch and resume, status, answers, the knowledge base's tools, transcripts, usage meters and doctor, from a live 1.5.26 (done 2026-12-08) |
 | **WIN** | Windows and PowerShell | pwsh sessions as good as bash everywhere; WSL2 checked, bridged and doctored (done). `ptyro.exe` in Windows Terminal and the native daemon on ConPTY were built, then removed 2026-11-18 (owner): on Windows, ptyro runs inside WSL2 (RESEARCH DD3) |
 | **SH** | Shells | tmux's windows in ptyro: every workspace gets a SHELLS section of numbered terminals for any command, made with `C-q C-c` and reached with `Alt-1…9`, the numbers stay put, and long commands say when they end (built 2026-11-04) |
 | **WEB2** | Real typing on the web | Letters as you type them (also mid-composition), dictation as one paste, the terminal takes the keys, every key exactly once across reconnects, predicted echo on a slow link (done 2026-11-19) |
-| **KB** | Knowledge base | One memory for you and your agents: agent sessions, chats, projects' documents, comments, file names and commits, notes and shell commands (what they print only where you ask for it), searched by words and meaning from the CLI, the TUI's Library and the web, and by agents through three tools; `ptyro ingest folder/`; no model call at ingest; pointers offered at a prompt where you switch that on (decided 2026-11-19; the code of every task KB0 to KB5 is built, 2026-11-20, and reviewed, PR #121; open: three things were not run, and the boxes of KB0, KB0.3 and KB1 stay unticked for them: a real agent inside the TUI (KB0.3's flags in an interactive Claude session; step 1 of the "Done when" with the real Claude and Codex), the golden set with the real embedding model (KB1.6's `make kb-eval-real`: the model was not on the machine), and anything on Linux by hand (CI runs the tests there); SPEC §25) |
+| **KB** | Knowledge base | One memory for you and your agents: agent sessions, projects' documents, comments, file names and commits, notes and shell commands (what they print only where you ask for it), searched by words and meaning from the CLI, the TUI's Library and the web, and by agents through three tools; `ptyro ingest folder/`; no model call at ingest; pointers offered at a prompt where you switch that on (decided 2026-11-19; the code of every task KB0 to KB5 is built, 2026-11-20, and reviewed, PR #121; open: three things were not run, and the boxes of KB0, KB0.3 and KB1 stay unticked for them: a real agent inside the TUI (KB0.3's flags in an interactive Claude session; step 1 of the "Done when" with the real Claude and Codex), the golden set with the real embedding model (KB1.6's `make kb-eval-real`: the model was not on the machine), and anything on Linux by hand (CI runs the tests there); SPEC §25) |
 | **HOME** | Home | One look at everything, ranked: what needs you, what was left hanging, what is being worked on and what is quiet, a row a project, with where each was left off (from the knowledge base) and every profile's usage; where a bare `ptyro` and the web app open (done 2026-11-23; the owner's hand check open) |
 | **TABS** | Machine and profile tabs | A strip of tabs over the sidebar, one per machine and profile in use (and `all`), each with what needs you; the sidebar lists the chosen tab's workspaces and the sessions running as its profile; in the TUI, the web and `ptyro ls` (done 2026-11-25) |
 | **Backlog** | Later / maybe | Editor, tasks, jj, libghostty, relay, … |
@@ -1027,7 +1028,11 @@ reverse-proxy setup, and a real Claude prompt answered from the phone.
 
 ---
 
-## M10 — Structured sessions
+## M10 — Structured sessions (done; removed 2026-12-08)
+
+**Removed (2026-12-08) with chats (CHAT8):** the `structured` session kind, `ptyro-drive`,
+`structured.rs`, `[agents.X] protocol` (a retired key) and `make verify-structured`. What
+follows is the record of what was built.
 
 Goal: agents driven over structured protocols, for orchestration-heavy and mobile-first use.
 
@@ -1097,7 +1102,8 @@ stays for deep scrollback and a stopped session's last screen; a `.ptylog` fixtu
 themselves; it stays hidden, as what `ptyro setup`'s rc file line runs). `retitle`, `wt retitle`
 and `chat retitle` merged into `rename` (`--title`; the TUI's `,` with `C-t`, the web's one Rename
 sheet with both fields). Several unquoted words after `ptyro` are an unknown command with a
-did-you-mean and a tip to quote a task (review finding U-11). **Chats keep the machinery:**
+did-you-mean and a tip to quote a task (review finding U-11). **Chats keep the machinery** (until
+chats were removed, 2026-12-08: CHAT8)**:**
 `ptyro-drive` and `structured.rs` run every chat's engine; `m10.rs` now tests every protocol, a
 permission round trip and a live upgrade mid-answer through chats. A dormant session started
 structured before the upgrade resumes in its agent's own TUI, in the same conversation; a live
@@ -2722,7 +2728,74 @@ Built in order, each on the one before (`web/src/term.ts`, `web/src/keys.ts`). *
   the product: the header's late machine chip and load average no longer push ⋯ from under a
   pointer, and no redraw lands mid-press (`PressGate`; SPEC §16.4 WEB1.8 "Terminal first").
 
-## CHAT — Chat (proposed 2026-10-29; open)
+## AGY — Antigravity, first class (decided 2026-12-08 by the owner; built 2026-12-08)
+
+- [x] **AGY1 Antigravity at Claude's level** (owner, 2026-12-08: "the bootstrap, the setup, the
+      spawning, all of it at the same level as claude"; R-AGT-01) **L** — **Built (2026-12-08)**
+      from a live, signed-in `agy` 1.5.26 (SPEC §8.6b, §20.3b; RESEARCH G4). The agent is `agy`,
+      `antigravity` its other name, "Antigravity" its name for people.
+  - **Bootstrap:** its catalog row is back (`curl … install.sh | bash`, `agy update`, the manifest
+    as the newest-version source, `agy usage --json` as the sign-in check). Setup ticks it by
+    default. `ptyro install|update|login agy`, and the TUI's and web's checklists, all come from
+    that row.
+  - **Spawning:** the adapter `crates/ptyro-agents/src/agy.rs`. Its hooks and the knowledge
+    base's server come from a plugin folder ptyro writes (`~/.gemini/config/plugins/ptyro`),
+    inert outside ptyro. Status is OSC 7501 (`AGY_CLI_OSC7501=on`). The knowledge base's tools
+    are approved per launch, and `trust_worktrees` trusts worktrees through `--settings`.
+    Resume is `--conversation`. Answers are arrow keys chosen by what each answer says, and
+    pointers are offered at a prompt as a system message. Transcripts are read into the
+    knowledge base (`transcript::agy`).
+  - **Usage meters** come from `agy usage --json` (`[agents.agy] usage`, on by default).
+  - **Doctor:** the version, the sign-in, and the plugin (turned back on by `ptyro doctor --fix`,
+    the TUI's health list and the web's Health page). The hook self-test runs where agy is
+    installed.
+  - **Profiles:** agy keeps one account per user (nothing relocates `~/.gemini`); `ptyro profile
+    login` says so for any profile but `default`.
+  - **Parity:** no new command. The CLI, TUI and web pick agy from the same lists (agents,
+    adapters, setup's checklist). The web's Health page gets "Sign in to Antigravity" and
+    "Turn ptyro's plugin on" (host op `agy.plugin.enable`); the TUI's health list runs the
+    doctor's commands.
+  - **Tests:** `agy.rs`'s and `transcript.rs`'s against the 1.5.26 captures, `usage.rs`'s quotas,
+    the fake agent's `--as agy`, and `tests/m4.rs` `agy_adapter` (plugin, OSC 7501, the
+    conversation, a turn, the tools, all three answers).
+  - *Not done:* a real agy inside the TUI on Linux (macOS only so far).
+
+## CHAT — Chat (proposed 2026-10-29; built 2026-10-29 to 2026-10-30; removed 2026-12-08)
+
+- [x] **CHAT8 Remove chats and structured sessions** (owner, 2026-12-08: chats were rarely used;
+      "no dangling stuff") **M** — **Removed (2026-12-08).** Chats go from every surface, and so
+      do structured sessions, which only ever ran a chat's engine after pare-down batch 5 (M10).
+      SPEC §22 and §20.8 are short stubs; RESEARCH's chat ideas are marked.
+  - **Gone from every surface (CLI, TUI, web):** `ptyro chat` and every one of its
+    subcommands, the TUI's CHATS sidebar section, chat list, chat view and composer, every
+    `chat.*` action and its keys (`m` for a new chat, the chat view's and the chat list's keys; a `[keys]`
+    line bound to one is caught by doctor's check for keys bound to actions the TUI no longer
+    has), the web's Chats page, chat view, sidebar section and their `ACTIONS`, chats in the
+    knowledge base's search (`kind:chat`, `c:HANDLE/NODE` addresses, a chat's hit in `recall`,
+    `kb show`, the Library and on Home), chats on linked machines, and chats in `ptyro mcp`
+    (`chat_search`, `chat_read`, `chat_list`, `--chat`, `PTYRO_CHAT_ID`): it serves the knowledge
+    base's tools only (`recall`, `recall_read`, `remember`).
+  - **Structured sessions:** the `structured` session kind, the `ptyro-drive` crate (Claude's
+    stream-json, Codex's app-server, ACP and OpenCode's `serve` drivers), the daemon's
+    `structured.rs`, `[agents.X] protocol`. Codex's usage limits through a side
+    `codex app-server` (`[agents.codex] usage = true`) stay: they never used a structured session.
+  - **Protocol 1.65** (a removal): every `chat_*` request is in `RETIRED_REQUESTS`, answered that
+    this ptyro no longer has chats; the chat replies and events are gone, and so are
+    `AgentStart.structured`, `SessionInfo.structured`, `KbHit` kind `chat` (an older linked
+    machine's chat hits are dropped) and `DaemonDoctor.chats`. The web's host op `chats.delete`
+    is new.
+  - **Settings:** `[chat]` (with `chat.meaning`: meaning search is `[kb] meaning` only, over the
+    knowledge base) and `[agents.X] protocol` are retired keys (SPEC §13.8): they still load,
+    and `ptyro doctor` offers `ptyro config unset …`, which the TUI's and the web's Health apply.
+  - **Leftover data:** ptyro never deletes `chat.db` on its own. `ptyro doctor` warns
+    (`chats`/`leftover`) while `<data>/chat.db`, its `-wal`/`-shm` or `<data>/chat/` exist, and
+    `ptyro doctor --fix` deletes them (the TUI's Health runs it in a split; the web's Health has
+    "Delete chat.db", asked first, through `chats.delete`, which replies the bytes freed).
+    `ptyro uninstall` still removes a leftover `chat.db` with the data directory and names it as
+    old chats. `kb.db` never held chats, so it is unchanged.
+  - **Make targets gone:** `verify-structured`, `spike-chat`, `spike-chat-fts`,
+    `spike-chat-meaning`; `kb-eval`'s golden set has no chats.
+  - CHAT0 to CHAT7 below and M10 stay as the record of what was built; CHAT6 is dropped.
 
 *Why:* the owner wants the quick, general chat that the Claude and ChatGPT desktop apps have, built
 on the agents ptyro already runs and their accounts: several chats, forks and threads, history in the
@@ -2874,7 +2947,8 @@ rows, its `[chat]` settings schema entries and its `make` targets, and the miles
   profile by name; a workspace scope stays on this machine; `chat_read` of a hit there checks the
   scope against the mirror (`chat_machines.rs`
   `a_chats_history_tools_search_and_read_linked_machines_within_its_scope`).
-- [ ] **CHAT6 Sync and merge across machines** (R-CHAT-14; **needs its own brainstorm first**) **L+**
+- [-] **CHAT6 Sync and merge across machines** (R-CHAT-14) **L+** *Dropped 2026-12-08: chats were
+      removed (CHAT8).*
   - Merge chats across every linked machine (§22.15 lists what CHAT1's schema already guarantees and
     what is open). Do not start before that brainstorm's decisions are in SPEC §22.
 
@@ -3951,10 +4025,10 @@ Other ideas:
 
 *Why:* the owner has long wanted one knowledge base around all of the work done with agents and
 the state of the projects: tracking, history, memory and ingest. Everything that happens in
-ptyro (agent sessions, chats, shells) and anything it is pointed at (`ptyro ingest folder/`)
+ptyro (agent sessions and shells) and anything it is pointed at (`ptyro ingest folder/`)
 becomes searchable in one place, by the owner and by the agents. The design is SPEC §25; what
 other products do, and the project the owner pointed at (`willesq/orchestrator`, read from its
-code), are RESEARCH section I and R-KB-01…13. Builds on CHAT (the search stack: FTS5, the
+code), are RESEARCH section I and R-KB-01…13. Builds on CHAT (removed 2026-12-08; its search stack stayed: FTS5, the
 model2vec vectors, rank fusion, `ptyro mcp`, the profile wall, the fan-out to machines), M4 (the
 hook relay, which already carries `transcript_path`), SH and WIN1 (shells' command marks), CFG1
 (the settings schema) and MM1 (machines).
@@ -4657,13 +4731,9 @@ Development section), its README and `docs/` text, and the milestone's version b
 **Later, each with its own decision** (SPEC §25.18): a model-written digest and a lint of notes
 (R-KB-12; the owner allowed it for later); web pages, PDFs, issues and pull requests as sources;
 OpenCode's sessions and tools; sub-agents' transcripts and tool results; code by meaning;
-merging knowledge across machines (with CHAT6); export. Of what is offered at a prompt (KB5):
-offers by meaning alone, telling words chosen by how rare they are in `kb.db`, chats as
-pointers, a trace kept across a daemon restart, and making it the default, which waits for
-evidence from real use that it helps. From the review of PR #121: a process in an agent's
-terminal session that talks to the daemon itself can still change chats (`ChatSend`,
-`ChatDelete`, `ChatUpdate`), as it could before the knowledge base (only a chat's own engine
-is held to reading; the session's `ptyro mcp` offers no chat tool).
+merging knowledge across machines; export. Of what is offered at a prompt (KB5):
+offers by meaning alone, telling words chosen by how rare they are in `kb.db`, a trace kept across a daemon restart, and making it the default, which waits for
+evidence from real use that it helps.
 
 **Done when (milestone):** on Linux and macOS, with nothing set up beyond `ptyro setup`:
 1. *(KB1)* A Claude session and a Codex session each finish a task. `C-q L` shows both in the

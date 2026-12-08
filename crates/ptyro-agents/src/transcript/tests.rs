@@ -468,3 +468,83 @@ fn every_conversation_an_agent_kept_and_where_it_ran() {
     assert!(crate::adapter("opencode").transcripts(&claude_home).is_empty());
     assert!(crate::adapter("claude").transcripts(&t.path().join("nope")).is_empty());
 }
+
+// ── Antigravity ─────────────────────────────────────────────────────────────────────────────
+
+const AGY: &str = "agy-1.5.26";
+
+/// A real 1.5.26 transcript: the request without what agy wraps around it, the tool's title,
+/// never its result (the `GENERIC` step), the reply.
+#[test]
+fn agy_plain() {
+    let bytes = fixture(AGY, "transcript_full.jsonl");
+    let t = agy(&bytes, 0);
+    assert_eq!(
+        shown(&t),
+        [
+            "user s0| Use the shell to run exactly this command and report its output: curl -s -o /dev/null -w ptyro-probe-%{http_code} https://example.com",
+            "tool s1| Shell: curl -s -o /dev/null -w ptyro-probe-%{http_code} https://example.com",
+            "assistant s3| The command exited with code `0` and produced the following output:",
+        ]
+    );
+    assert!(!t.parts.iter().any(|p| p.text.contains("ADDITIONAL_METADATA")));
+    assert!(!t.parts.iter().any(|p| p.text.contains("Command output")), "a result is never read");
+    assert_eq!(t.model.as_deref(), Some("gemini-4-neon-high"));
+    assert_eq!(t.to, bytes.len() as u64);
+    assert!(t.last_reply().unwrap().ends_with("ptyro-probe-200\n```"));
+    // A last line still being written waits for its newline.
+    let cut = bytes.len() - 5;
+    assert!(agy(&bytes[..cut], 0).to < cut as u64);
+}
+
+#[test]
+fn agy_edits_name_their_files() {
+    let t = agy(
+        &lines_of(&[json!({ "step_index": 4, "type": "PLANNER_RESPONSE", "content": null,
+            "tool_calls": [{ "name": "write_to_file", "args": { "TargetFile": "/w/notes.txt", "CodeContent": "hi" } },
+                           { "name": "call_mcp_tool", "args": { "ServerName": "ptyro_kb", "ToolName": "recall", "Arguments": {} } }] })]),
+        0,
+    );
+    assert_eq!(t.files, ["/w/notes.txt"]);
+    assert_eq!(shown(&t), ["tool s4| write_to_file: /w/notes.txt", "tool s4| ptyro_kb/recall"]);
+}
+
+#[test]
+fn agy_files_are_found_by_conversation() {
+    let home = tempfile::tempdir().unwrap();
+    let id = "9fd2bf41-c8d3-4929-821e-f72954c34501";
+    let f = agy_file(&agy_brain(home.path()), id);
+    std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+    std::fs::write(&f, "{}\n").unwrap();
+    std::fs::create_dir_all(agy_brain(home.path()).join("not-a-conversation!")).unwrap();
+    let path = |hook: Option<&Path>| {
+        agy_path(&TranscriptAt { home: home.path(), cwd: home.path(), conversation: id, hook })
+    };
+    assert_eq!(path(None), Some(f.clone()));
+    assert_eq!(path(Some(&f)), Some(f.clone()));
+    // A hook can't point the reader elsewhere.
+    assert_eq!(path(Some(Path::new("/etc/passwd"))), Some(f.clone()));
+    assert_eq!(agy_all(home.path()), [(id.to_owned(), f)]);
+}
+
+/// agy's transcript names no folder; its prompt history does (the shape of 1.5.26's
+/// `history.jsonl`, whose first line can lack the conversation).
+#[test]
+fn agy_workspace_comes_from_the_prompt_history() {
+    let home = tempfile::tempdir().unwrap();
+    let id = "6cb06859-3f74-4fec-90b6-bffc26f43bc3";
+    assert_eq!(agy_workspace(home.path(), id), None, "no history yet");
+    let dir = home.path().join("antigravity-cli");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("history.jsonl"),
+        format!(
+            "{{\"display\":\"/model\",\"timestamp\":1,\"workspace\":\"/home/u/other\",\"type\":\"slash_command\"}}\n\
+             {{\"display\":\"fix it\",\"timestamp\":2,\"workspace\":\"/home/u/app\",\"conversationId\":\"{id}\"}}\n\
+             not json\n"
+        ),
+    )
+    .unwrap();
+    assert_eq!(agy_workspace(home.path(), id).as_deref(), Some("/home/u/app"));
+    assert_eq!(agy_workspace(home.path(), "0000"), None);
+}

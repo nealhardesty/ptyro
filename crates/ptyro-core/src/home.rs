@@ -645,8 +645,8 @@ pub fn meters(usage: &[Usage], sessions: &[Seen], now: u64) -> Vec<Meter> {
 /// an ended session you have seen).
 fn of_session(seen: &Seen, wt: Option<&WorktreeInfo>, usage: &[Usage], now: u64) -> Option<Thing> {
     let s = &seen.info;
-    // A chat's own agent and a worktree's quick terminal are not work of their own.
-    if s.chat.is_some() || s.quick {
+    // A worktree's quick terminal is not work of its own.
+    if s.quick {
         return None;
     }
     let live = s.state.is_live();

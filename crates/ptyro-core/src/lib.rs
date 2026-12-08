@@ -5,8 +5,6 @@
 //! neither has to depend on the other (SPEC §3.3 boundary rules).
 
 pub mod cache;
-pub mod chat;
-pub mod chats;
 pub mod config;
 pub mod error;
 pub mod home;

@@ -5,8 +5,8 @@
 //! off, what happened there, the files that work touched most. Every profile's usage is under
 //! it, all of it.
 //!
-//! It is one of the chat panel's shapes (`ChatPanel::Home`), so `` ` `` back and forth, Esc and
-//! the sidebar work as they do for the Library. What it shows is the daemon's view: asked
+//! It is shown over the panes as the Library is (`Over::Home`, `over.rs`), so `` ` `` back and
+//! forth, Esc and the sidebar work as they do for the Library. What it shows is the daemon's view: asked
 //! again a moment after anything changes, and every half minute for the ages. The selection
 //! goes by what a line is, not where: a row that moves takes the cursor with it.
 
@@ -27,8 +27,8 @@ use ratatui::widgets::Paragraph;
 use unicode_width::UnicodeWidthStr;
 
 use crate::app::{App, Focus, Pending, PromptKind};
-use crate::chats::ChatPanel;
 use crate::keymap::Command;
+use crate::over::Over;
 use crate::tree::Row;
 use crate::ui::fg;
 
@@ -254,15 +254,15 @@ fn day_of(ms: u64) -> String {
 
 impl App {
     fn home_screen(&self) -> Option<&HomeScreen> {
-        match &self.chat_panel {
-            Some(ChatPanel::Home(h)) => Some(h),
+        match &self.over {
+            Some(Over::Home(h)) => Some(h),
             _ => None,
         }
     }
 
     fn home_mut(&mut self) -> Option<&mut HomeScreen> {
-        match &mut self.chat_panel {
-            Some(ChatPanel::Home(h)) => Some(h),
+        match &mut self.over {
+            Some(Over::Home(h)) => Some(h),
             _ => None,
         }
     }
@@ -270,17 +270,17 @@ impl App {
     /// `home` (`H`): show it; again, with it shown and focused, closes it.
     pub(crate) fn toggle_home(&mut self) {
         if self.home_screen().is_some() && self.focus == Focus::Pane {
-            return self.close_chat();
+            return self.close_over();
         }
         self.show_home_screen();
     }
 
     pub(crate) fn show_home_screen(&mut self) {
         if self.home_screen().is_none() {
-            self.leave_chat();
-            self.chat_panel = Some(ChatPanel::Home(Box::new(HomeScreen::new())));
+            self.close_over();
+            self.over = Some(Over::Home(Box::new(HomeScreen::new())));
         }
-        self.chat_takes_keys();
+        self.over_takes_keys();
         self.dirty = true;
         self.home_ask(true, None);
     }
@@ -290,11 +290,11 @@ impl App {
     /// meanwhile. An older daemon, or none: the panes, as before.
     pub(crate) fn home_started(&mut self, res: Result<Reply, ptyro_core::Error>) {
         let Ok(Reply::Home { home }) = res else { return };
-        if home.rows.is_empty() || self.overlay.is_some() || self.chat_panel.is_some() {
+        if home.rows.is_empty() || self.overlay.is_some() || self.over.is_some() {
             return;
         }
-        self.chat_panel = Some(ChatPanel::Home(Box::new(HomeScreen::new())));
-        self.chat_takes_keys();
+        self.over = Some(Over::Home(Box::new(HomeScreen::new())));
+        self.over_takes_keys();
         self.home_got(Ok(Reply::Home { home }));
     }
 
@@ -407,7 +407,7 @@ impl App {
         if act == Some('m') {
             h.full = Section::ALL.to_vec();
         }
-        self.chat_panel = Some(ChatPanel::Home(h));
+        self.over = Some(Over::Home(h));
         self.dirty = true;
         let Some(act) = act else { return };
         match (act, cur) {
@@ -522,7 +522,7 @@ impl App {
                         row.name
                     ));
                 };
-                self.close_chat();
+                self.close_over();
                 self.focus = Focus::Sidebar;
                 self.set_sel(&rows, i);
                 self.run(&Command { action: "shell.pane", arg: None });
@@ -568,7 +568,7 @@ impl App {
                 row.name
             ));
         };
-        self.close_chat();
+        self.close_over();
         self.focus = Focus::Sidebar;
         self.set_sel(&rows, i);
         self.run(&Command { action: "session.new", arg: None });
@@ -586,7 +586,7 @@ impl App {
             .and_then(|p| rows.iter().position(|r| *r == Row::Project(p.clone())))
         {
             Some(i) => {
-                self.close_chat();
+                self.close_over();
                 self.focus = Focus::Sidebar;
                 self.set_sel(&rows, i);
                 self.run(&Command { action: "kb.history", arg: None });
@@ -605,7 +605,7 @@ impl App {
                 let Some(hit) = hit else { return };
                 // A click selects; a click on the selection goes there.
                 if h.current().as_ref() == Some(&hit) {
-                    self.chat_key(KeyEvent::new(KeyCode::Enter, Mods::NONE));
+                    self.over_key(KeyEvent::new(KeyCode::Enter, Mods::NONE));
                 } else {
                     h.cur = Some(hit);
                 }

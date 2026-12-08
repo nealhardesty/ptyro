@@ -111,6 +111,12 @@ pub fn hook(adapter: &str, event: &str, args: &[String]) -> i32 {
         let _ = cmd.stdin(std::process::Stdio::null()).spawn();
     }
     let Ok(session) = std::env::var("PTYRO_SESSION_ID") else { return 0 };
+    // A session whose hooks are off, where they can't be left out (agy's plugin is global);
+    // and the hooks an older ptyro had people add to agy's own config (`ptyro hook
+    // antigravity`, before 2026-11-17), which the plugin's now duplicate.
+    if std::env::var_os(ptyro_agents::agy::HOOKS_OFF_ENV).is_some() || adapter == "antigravity" {
+        return 0;
+    }
     let mut env = std::collections::BTreeMap::new();
     if let Ok(v) = std::env::var("CLAUDE_CODE_MESSAGING_SOCKET") {
         env.insert("CLAUDE_CODE_MESSAGING_SOCKET".to_owned(), v);

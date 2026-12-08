@@ -61,7 +61,6 @@ Conventions:
 | `turns` | number | completed turns: the agent's own turn ends, else working → idle/done (SPEC §9.3b) |
 | `last_output_ms` | number? | when its screen last changed |
 | `held` | bool, missing when false | its permission prompt is held for an exact answer from any client (M9.5) |
-| `structured` | string, missing when not structured | a chat's engine's protocol (`ls --chats`): `stream-json`, `app-server`, `acp` or `opencode` (M10) |
 | `task` | string? | the first prompt typed into it, trimmed to 200 characters |
 | `last_reply` | string? | the agent's last message once its turn ended, trimmed to 300 characters |
 | `command` | `{text?, started_ms, ended_ms?, exit?}`? | a shell's running (no `ended_ms`) or last command, from the shell integration |
@@ -73,8 +72,8 @@ Conventions:
 - `kind` is missing when it has no value. For `blocked` it is `permission`, `question` or `auth`;
   for `error` it is `rate_limit`, `auth`, ….
 - `confidence` is `high`, `medium` or `low`.
-- `source` is `process`, `hook`, `sidecar`, `osc7501`, `title`, `screen`, `notification`,
-  `heuristic` or `protocol` (a chat's engine, M10).
+- `source` is `process`, `hook`, `sidecar`, `osc7501`, `title`, `screen`, `notification`
+  or `heuristic`.
 
 `ExplainLine`: `{at_ms, source, signal, applied, reason}`.
 
@@ -166,11 +165,11 @@ Conventions:
 
 Not pinned by the snapshot yet; new fields may be added.
 
-- `ptyro recall … --json` → `[KbHit]`, best first: `{addr, item, idx?, node?, uri?, kind, part,
+- `ptyro recall … --json` → `[KbHit]`, best first: `{addr, item, idx, uri, kind, part,
   title?, heading?, snippet, at_ms, project?, workspace?, project_name?, workspace_name?,
   profile?, agent?, writer?, machine?, how, score}`. `addr` is what `kb show` takes
-  (`k:7f3k/12`; a chat's hit is `c:7f3k/<node>`, and has `node` and no `uri`). `kind` is
-  `session`, `chat`, `note`, `doc`, `comment`, `code`, `path`, `commit` or `command`; `part`
+  (`k:7f3k/12`). `kind` is
+  `session`, `note`, `doc`, `comment`, `code`, `path`, `commit` or `command`; `part`
   what the piece is (`card`, `user`, `assistant`, `tool`, `summary`…). In `snippet` each match
   stands between the characters U+0002 and U+0003. `project` and `workspace` are ids, the
   `_name`s what they are called now. `how` is `words`, `meaning` or `both`. A hit of a linked
@@ -204,7 +203,7 @@ Not pinned by the snapshot yet; new fields may be added.
   `progress?` (`[done, of]` while it is read or waits), `removing?`.
 - `ptyro ingest PATH… --json` → `[{root: KbRootInfo, plan}]`, after the read. `plan`:
   `{existing, git, files, documents, sources, comments, code, commits, over?}`.
-- `ptyro ingest --history --json` → `{found, known, old, chats, new, places: [{agent, profile,
+- `ptyro ingest --history --json` → `{found, known, old, new, places: [{agent, profile,
   dir, found, new}], reading}`.
 - `ptyro kb rm ROOT --json` → `{name, items, chunks}`: what was dropped.
 - `ptyro kb forget … --json` → `{items, chunks}`: what was deleted (`{"items": 0, "chunks": 0}`

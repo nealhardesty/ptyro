@@ -169,7 +169,7 @@ async fn config_get_set_unset_list_add_and_rm_on_the_command_line() {
     assert!(ptyro(&["config", "set", "discover.roots", "~/a", "~/b"]).status.success());
     assert!(file().contains("roots = [\"~/a\", \"~/b\"]"), "{}", file());
     assert!(
-        ptyro(&["config", "set", "chat.title_command", "--", "claude", "-p", "--model", "haiku"])
+        ptyro(&["config", "set", "notifications.desktop_command", "--", "notify", "-t", "{title}"])
             .status
             .success()
     );
@@ -485,11 +485,11 @@ fn what_archives_and_pair_mode_left_goes_once_the_repository_resolves_it() {
 
 /// A `[keys]` line bound to an action ptyro no longer has blocks no other change, and its error
 /// names the line that removes it; `doctor --fix` takes out every such line, a key with a dot or
-/// a quote in it too, and one with an action's old name (`chat.retitle`) still runs it, so it
-/// stays.
+/// a quote in it too, and a key of the removed chats' tables; one with an action's old name
+/// (`worktree.retitle`) still runs it, so it stays.
 #[test]
 fn a_key_bound_to_a_removed_action_blocks_nothing_and_doctor_removes_it() {
-    const OLD: &str = "[keys]\n\"C-.\" = \"app.backup\"\n\"'\" = \"help.tour\"\n\"chatlist:e\" = \"chat.retitle\"\n";
+    const OLD: &str = "[keys]\n\"C-.\" = \"app.backup\"\n\"'\" = \"help.tour\"\n\"chatlist:e\" = \"chat.export\"\n\"nav:E\" = \"worktree.retitle\"\n";
     let d = TempDaemon::start_with(BIN, &[], Some(OLD)).unwrap();
     let run = |args: &[&str]| d.cmd().args(args).output().unwrap();
     let file = || std::fs::read_to_string(d.paths.config.join("config.toml")).unwrap();
@@ -508,7 +508,10 @@ fn a_key_bound_to_a_removed_action_blocks_nothing_and_doctor_removes_it() {
     let fix = run(&["doctor", "--quick", "--fix"]);
     let now = file();
     assert!(
-        !now.contains("app.backup") && !now.contains("help.tour") && now.contains("chat.retitle"),
+        !now.contains("app.backup")
+            && !now.contains("help.tour")
+            && !now.contains("chatlist")
+            && now.contains("worktree.retitle"),
         "{}\n{now}",
         text(&fix)
     );

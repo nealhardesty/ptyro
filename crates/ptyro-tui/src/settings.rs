@@ -52,8 +52,8 @@ pub struct Proj {
     pub root: PathBuf,
 }
 
-/// A text box with a cursor, edited like a shell line (a settings box; the chat composer, whose
-/// lines `C-a`/`C-e`/`C-u`/`C-k` keep to the one the cursor is on).
+/// A text box with a cursor, edited like a shell line (a settings box; one of several lines keeps
+/// `C-a`/`C-e`/`C-u`/`C-k` to the line the cursor is on).
 #[derive(Debug, Clone, Default)]
 pub struct LineEdit {
     pub text: String,
@@ -86,37 +86,6 @@ impl LineEdit {
         self.text = ptyro_core::names::typed(&self.text);
         let after = self.text.chars().count();
         self.at = self.at.saturating_sub(before - after).min(after);
-    }
-
-    /// Put `text` in at the cursor, which goes after it.
-    pub(crate) fn insert(&mut self, text: &str) {
-        let b = self.byte(self.at);
-        self.text.insert_str(b, text);
-        self.at += text.chars().count();
-    }
-
-    /// The cursor to the line above (or below), as near its column as that line allows;
-    /// false when there is none.
-    pub(crate) fn vertical(&mut self, up: bool) -> bool {
-        let chars: Vec<char> = self.text.chars().collect();
-        self.at = self.at.min(chars.len());
-        let (start, end) = self.line();
-        let col = self.at - start;
-        let (from, to) = if up {
-            if start == 0 {
-                return false;
-            }
-            let to = start - 1;
-            (chars[..to].iter().rposition(|c| *c == '\n').map_or(0, |i| i + 1), to)
-        } else {
-            if end == chars.len() {
-                return false;
-            }
-            let from = end + 1;
-            (from, chars[from..].iter().position(|c| *c == '\n').map_or(chars.len(), |i| from + i))
-        };
-        self.at = (from + col).min(to);
-        true
     }
 
     /// Returns whether the key edited the text.
@@ -664,8 +633,6 @@ impl Panel {
         for (table, title) in [
             ("prefix", format!("After the prefix key ({prefix}, then the key)")),
             ("nav", "In the sidebar (while it has focus)".to_owned()),
-            ("chat", "In a chat (a key no action takes there is typed)".to_owned()),
-            ("chatlist", "In the chat list".to_owned()),
             (
                 "global",
                 "Anywhere, without the prefix (a global key takes the key from programs)"
@@ -683,6 +650,21 @@ impl Panel {
                     .map(|b| Row::Key(b.clone())),
             );
             rows.push(Row::AddKey(static_table(table)));
+        }
+        // Keys of the removed chats' tables, while the file still has them: they do nothing,
+        // and each row's reset removes its line.
+        let left: Vec<Row> = view
+            .bindings
+            .iter()
+            .filter(|b| ptyro_core::settings::RETIRED_TABLES.contains(&b.table))
+            .map(|b| Row::Key(b.clone()))
+            .collect();
+        if !left.is_empty() {
+            rows.push(Row::Title(String::new()));
+            rows.push(Row::Title(
+                "Keys of the removed chats (they do nothing: reset removes one)".into(),
+            ));
+            rows.extend(left);
         }
         rows.remove(0);
         rows

@@ -102,7 +102,7 @@ async fn what_the_agents_kept_is_counted_then_read_once() {
         &at(HERE),
         &claude_turn(HERE, &project.join("src"), "why does the hopper jam", "the belt slips"),
     );
-    // A sub-agent's file, a chat's engine, a private session's, and one too old to keep.
+    // A sub-agent's file, an old chat's agent (run in `<data>/chat/`), a private session's, and one too old to keep.
     put(
         &claude.join("projects/-home-u-proj").join(B).join("subagents/agent-1.jsonl"),
         &fixture("claude-2.1.329/transcripts/plain.jsonl"),
@@ -125,8 +125,8 @@ async fn what_the_agents_kept_is_counted_then_read_once() {
     // Counted first, and with `--dry-run` nothing more: no file is opened.
     let plan = history(&d, None, true).await;
     assert_eq!(
-        (plan.found, plan.known, plan.old, plan.chats, plan.new, plan.reading),
-        (7, 1, 1, 0, 5, false),
+        (plan.found, plan.known, plan.old, plan.new, plan.reading),
+        (7, 1, 1, 5, false),
         "{plan:?}"
     );
     assert_eq!(
@@ -151,10 +151,10 @@ async fn what_the_agents_kept_is_counted_then_read_once() {
     )
     .await
     .unwrap_err();
-    assert!(e.message.contains("claude and codex"), "{}", e.message);
+    assert!(e.message.contains("only that of claude, codex and agy"), "{}", e.message);
 
     // Read: each conversation is an item written by `import`, under the profile whose folder
-    // held it; the chat's engine is passed over once its folder is known.
+    // held it; the old chat's agent is passed over once its folder is known.
     let plan = history(&d, None, false).await;
     assert!(plan.reading && plan.new == 5, "{plan:?}");
     let kept = sessions(&d).await;
@@ -198,7 +198,7 @@ async fn what_the_agents_kept_is_counted_then_read_once() {
     let tools = db.chunks(kept[1].id.clone(), 0, 0).await.unwrap();
     assert!(tools.iter().any(|c| c.kind == ChunkKind::Tool) && kept[1].files.len() == 1);
 
-    // Again: everything is known (the chat's engine is still passed over), nothing is read.
+    // Again: everything is known (the old chat's agent is still passed over), nothing is read.
     let plan = history(&d, None, false).await;
     assert_eq!((plan.found, plan.known, plan.old, plan.new), (7, 5, 1, 1), "{plan:?}");
     assert_eq!(sessions(&d).await.len(), 4);

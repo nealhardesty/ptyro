@@ -414,7 +414,7 @@ impl Daemon {
                 f.pinned |= pinned;
                 return true;
             }
-            if m.place.quick || m.place.chat.is_some() {
+            if m.place.quick {
                 return false;
             }
             m.place.workspace.clone().unwrap_or_else(|| MAIN_WORKSPACE.into())
@@ -776,7 +776,7 @@ impl Daemon {
         let s = self.resolve(addr)?;
         let (name, is_loose, special) = {
             let m = s.meta.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            (m.name.clone(), m.shelf.is_some(), m.place.quick || m.place.chat.is_some())
+            (m.name.clone(), m.shelf.is_some(), m.place.quick)
         };
         if loose {
             if special {
@@ -1290,7 +1290,6 @@ impl Daemon {
                 conversation: None,
                 ended_ms: Some(now_ms()),
                 title: k.title.clone(),
-                structured: None,
             };
             let s = Session::dormant(id, spec, TermSize::DEFAULT, scrollback, self.hub());
             {

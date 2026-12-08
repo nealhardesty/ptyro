@@ -51,9 +51,6 @@ pub struct Place {
     /// The quick terminal of its worktree or directory (UX1.25).
     #[serde(default)]
     pub quick: bool,
-    /// The chat it is the engine of (SPEC §22.2): hidden from the session tree.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub chat: Option<String>,
     /// Never recorded to disk (`SpawnSpec::unrecorded`: a login, BOOT4); kept across restarts.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unrecorded: bool,
@@ -71,10 +68,6 @@ pub struct Term {
 /// Serializable for live upgrades (M8.1): the handoff image carries it whole.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Meta {
-    /// A structured session's protocol (M10): a chat's engine's, kept so a resume or restart
-    /// stays structured.
-    #[serde(default)]
-    pub structured: Option<String>,
     pub name: String,
     pub kind: SessionKind,
     pub argv: Vec<String>,
@@ -269,8 +262,6 @@ pub struct Session {
     /// The recorder (M8.2) and where its files are.
     recorder: Mutex<Option<ptyro_term::record::Recorder>>,
     record_dir: Mutex<Option<PathBuf>>,
-    /// Driven over a structured protocol instead of a terminal (M10).
-    pub structured: Option<Arc<crate::structured::Structured>>,
     /// Numbered input settled so far, per device and stream (WEB2.3, `typed.rs`).
     pub typed: Mutex<crate::typed::Streams>,
 }
@@ -309,7 +300,6 @@ pub struct DormantSpec {
     pub adapter: Option<String>,
     pub conversation: Option<String>,
     pub ended_ms: Option<u64>,
-    pub structured: Option<String>,
     pub title: Option<String>,
 }
 
@@ -353,9 +343,6 @@ pub struct SessionImage {
     /// The status engine's clocks ([`Engine::clocks`]).
     #[serde(default)]
     pub engine_clocks: [Option<u64>; 3],
-    /// A structured session's driver, transcript and pipes (M10).
-    #[serde(default)]
-    pub structured: Option<crate::structured::StructuredImage>,
     /// Numbered input settled so far (WEB2.3): so a key typed before the upgrade isn't typed
     /// again when its client replays it to the new image.
     #[serde(default, skip_serializing_if = "crate::typed::StreamsImage::is_empty")]
@@ -370,7 +357,6 @@ fn new_meta(
     place: Place,
 ) -> Meta {
     Meta {
-        structured: None,
         name,
         kind,
         argv,
@@ -471,7 +457,6 @@ impl Session {
             io: hub.io.clone(),
             recorder: Mutex::new(recorder),
             record_dir: Mutex::new(s.record.map(|(d, _)| d)),
-            structured: None,
             typed: Mutex::new(crate::typed::Streams::fresh()),
         });
         session.save(Some(s.launch));
@@ -497,7 +482,6 @@ impl Session {
         meta.ended_ms = d.ended_ms;
         meta.adapter = d.adapter;
         meta.conversation = d.conversation;
-        meta.structured = d.structured;
         meta.title = d.title;
         let exited = watch::Sender::new(true);
         Arc::new(Self {
@@ -523,7 +507,6 @@ impl Session {
             io: hub.io.clone(),
             recorder: Mutex::new(None),
             record_dir: Mutex::new(None),
-            structured: None,
             typed: Mutex::new(crate::typed::Streams::fresh()),
         })
     }
@@ -665,14 +648,12 @@ impl Session {
             turns: meta.turns,
             last_output_ms: Some(self.last_output_ms.load(Ordering::Relaxed)).filter(|t| *t > 0),
             held: false,
-            structured: self.structured.as_ref().map(|s| s.protocol.clone()),
             task: meta.first_prompt.as_deref().map(|p| ptyro_core::session::brief(p, 200)),
             last_reply: meta.last_reply.as_deref().map(|r| ptyro_core::session::brief(r, 300)),
             command: meta.command.clone(),
             inner_agent: meta.inner_agent.clone(),
             private: meta.place.private,
             quick: meta.place.quick,
-            chat: meta.place.chat.clone(),
             loose: meta.shelf.is_some(),
             slot: meta.shelf.as_ref().map(|f| f.slot),
             watch: meta.shelf.as_ref().and_then(|f| f.watch.clone()),
@@ -711,10 +692,6 @@ impl Session {
     pub fn save(&self, launch: Option<serde_json::Value>) {
         let Some(store) = &self.store else { return };
         let m = self.meta.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
-        // A chat's engine is the chat's, and its words are chat text: never in `ptyro.db`.
-        if m.place.chat.is_some() {
-            return;
-        }
         store.save_session(SessionRecord {
             id: self.id.full(),
             name: m.name,
@@ -1252,10 +1229,6 @@ impl Session {
     /// (WEB2.3), so a copy arriving meanwhile finds it settled. False: it was dropped, the
     /// session's input queue being full (it isn't reading), so it must not be said typed.
     pub fn input_now(&self, event: &InputEvent) -> bool {
-        if let Some(st) = &self.structured {
-            st.key(self, event);
-            return true;
-        }
         let bytes = {
             let term = self.term.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             ptyro_term::input::encode(event, &term.emu.modes())
@@ -1296,10 +1269,6 @@ impl Session {
     /// Type text. Multi-line text is pasted (bracketed when the program asked for it) so a shell
     /// or agent doesn't execute it line by line; `enter` then submits.
     pub async fn send_text(&self, text: &str, enter: bool) {
-        if let Some(st) = &self.structured {
-            st.send_text(self, text, enter);
-            return;
-        }
         let _typist = self.typing.lock().await;
         let bytes = if text.contains('\n') {
             let term = self.term.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -1456,12 +1425,6 @@ impl Session {
             let e = self.engine.locked();
             (e.record.clone(), e.activity.clone(), e.stale_after_ms, e.clocks())
         };
-        // Before the struct literal: its `self.meta.lock()` temporary lives to the end of the
-        // statement, and `is_live` locks `meta` too.
-        let structured = match &self.structured {
-            Some(st) => Some(st.image(self.is_live())?),
-            None => None,
-        };
         // By number: the upgrade carries it over a socket (H2.7), it isn't made inheritable.
         #[cfg(unix)]
         let master_fd = match (&self.master, self.is_live()) {
@@ -1483,7 +1446,6 @@ impl Session {
             done_means_idle: self.done_means_idle,
             stale_after_ms: stale,
             engine_clocks,
-            structured,
             typed,
         })
     }
@@ -1506,9 +1468,7 @@ impl Session {
         reaper: &crate::handoff::Reaper,
         record: Option<(PathBuf, u64)>,
     ) -> std::io::Result<Arc<Self>> {
-        let mut img = img;
         let id: SessionId = img.id.parse().map_err(|_| std::io::Error::other("bad session id"))?;
-        let structured_img = img.structured.take();
         let mut emu = emu;
         let size = emu.size();
         let tracker = FrameTracker::new(&mut emu);
@@ -1517,29 +1477,20 @@ impl Session {
         engine.activity = img.activity;
         engine.restore_clocks(img.engine_clocks);
         let mut meta = img.meta;
-        let piped =
-            structured_img.as_ref().is_some_and(crate::structured::StructuredImage::has_pipes);
         let carried = img.master_fd.is_some();
-        let live = (carried || piped) && meta.state.is_live() && meta.pid.is_some();
+        let live = carried && meta.state.is_live() && meta.pid.is_some();
         let (writer_tx, writer_rx) = mpsc::channel(WRITER_QUEUE);
         let (master, halves) = inherit_pty(img.master_fd, live)?;
         let master = match master {
             Some(m) => Some(m),
             None => {
                 if meta.state.is_live() && !live {
-                    // It was running but its PTY (or pipes) didn't make it: it is gone for us.
+                    // It was running but its PTY didn't make it: it is gone for us.
                     meta.state = ProcessState::Failed { error: "lost in a daemon upgrade".into() };
                     meta.pid = None;
                 }
                 None
             }
-        };
-        let (structured, resume) = match structured_img {
-            Some(si) => {
-                let (st, r) = crate::structured::Structured::from_image(si, live)?;
-                (Some(st), r)
-            }
-            None => (None, None),
         };
         let session = Arc::new(Self {
             id,
@@ -1566,7 +1517,6 @@ impl Session {
                 record.as_ref().filter(|_| live).and_then(|r| open_recorder(Some(r), size)),
             ),
             record_dir: Mutex::new(record.map(|(d, _)| d)),
-            structured: structured.clone(),
             typed: Mutex::new(crate::typed::Streams::from_image(img.typed, now_ms())),
         });
         // Its program is still our child: the reaper learns its end.
@@ -1576,105 +1526,7 @@ impl Session {
             tokio::spawn(Arc::clone(&session).reader_task(r));
             tokio::spawn(Arc::clone(&session).reaped_task(reaper.watch(pid)));
         }
-        if let Some(r) = resume {
-            let pid = session.pid().unwrap_or_default();
-            crate::structured::run(Arc::clone(&session), r);
-            tokio::spawn(Arc::clone(&session).reaped_task(reaper.watch(pid)));
-        }
         Ok(session)
-    }
-
-    /// A structured session (M10): the agent runs with pipes, not a PTY; its driver speaks the
-    /// protocol and renders the transcript into this session's emulator, so every terminal view
-    /// (`read`, the recorder, the web app's canvas) shows it too. The caller starts the driver
-    /// (`structured::run`) once the session is registered: the driver's first status goes
-    /// through the signal feed, which drops signals for sessions it doesn't know yet.
-    pub fn spawn_structured(
-        id: SessionId,
-        s: Spawned,
-        st: Arc<crate::structured::Structured>,
-        start: crate::structured::Start,
-        hub: Hub,
-    ) -> std::io::Result<(Arc<Self>, crate::structured::Resume)> {
-        let (child, resume) = crate::structured::spawn_child(&s, &st, start)?;
-        let mut emu = AlacrittyEmulator::new(s.size, s.scrollback);
-        let tracker = FrameTracker::new(&mut emu);
-        let (writer_tx, _) = mpsc::channel(1);
-        let recorder = open_recorder(s.record.as_ref(), s.size);
-        let mut meta = new_meta(s.name, s.kind, s.argv, s.cwd, s.place);
-        meta.state = ProcessState::Running;
-        meta.pid = child.id();
-        meta.client_env = s.client_env;
-        meta.adapter = s.adapter.clone();
-        meta.conversation = s.conversation;
-        meta.dangerous = s.dangerous;
-        meta.structured = Some(st.protocol.clone());
-        let mut engine = Engine::new(s.stale_after_ms);
-        engine.apply(
-            crate::engine::Input {
-                source: SignalSource::Process,
-                confidence: Confidence::Low,
-                status: AgentStatus::Starting,
-                kind: None,
-                detail: None,
-                progress: None,
-            },
-            now_ms(),
-        );
-        let session = Arc::new(Self {
-            id,
-            meta: Mutex::new(meta),
-            term: Mutex::new(Term { emu, tracker }),
-            changed: watch::Sender::new(0),
-            exited: watch::Sender::new(false),
-            writer: writer_tx,
-            master: None,
-            events: hub.events,
-            store: hub.store,
-            run_id: hub.run_id,
-            engine: Mutex::new(engine),
-            psp: Mutex::new(PspRecords::default()),
-            feed: hub.feed,
-            hibernating: AtomicBool::new(false),
-            stop_asked: AtomicBool::new(false),
-            last_output_ms: AtomicU64::new(0),
-            typing: tokio::sync::Mutex::new(()),
-            output_bytes: AtomicU64::new(0),
-            done_means_idle: true,
-            io: hub.io.clone(),
-            recorder: Mutex::new(recorder),
-            record_dir: Mutex::new(s.record.map(|(d, _)| d)),
-            structured: Some(st),
-            typed: Mutex::new(crate::typed::Streams::fresh()),
-        });
-        session.save(Some(s.launch));
-        tokio::spawn(Arc::clone(&session).waiter_task(child));
-        Ok((session, resume))
-    }
-
-    pub(crate) fn io_control(&self) -> IoControl {
-        self.io.clone()
-    }
-
-    /// Show bytes in the session's terminal view (a structured session's rendering): the same
-    /// path PTY output takes, recorder included.
-    pub(crate) fn view(&self, bytes: &[u8]) {
-        if bytes.is_empty() {
-            return;
-        }
-        let changed = {
-            let mut term = self.term.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            let term = &mut *term;
-            self.record(bytes, term);
-            let mut out = FeedOutput::default();
-            self.feed_isolated(term, bytes, &mut out);
-            term.tracker.update(&mut term.emu)
-        };
-        if changed {
-            self.last_output_ms.store(now_ms(), Ordering::Relaxed);
-            self.output_bytes.fetch_add(bytes.len() as u64, Ordering::Relaxed);
-            self.bump();
-        }
     }
 
     /// Ask the program in front to redraw (SIGWINCH, size unchanged): state the image can't

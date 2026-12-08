@@ -92,12 +92,6 @@ pub fn add_problem(name: &str, own: &str) -> Option<String> {
     if let Err(e) = crate::names::validate(name) {
         return Some(e);
     }
-    // `c:7f3k` is a chat's address (SPEC §22.3): a machine called `c` would take every one.
-    if name == "c" {
-        return Some(
-            "`c` can't name a machine: `c:…` is how chats are addressed. Pick another name".into(),
-        );
-    }
     (crate::names::derive(own).as_deref() == Some(name))
         .then(|| format!("{name} is this machine's own name: a machine can't mirror itself (another machine of that name? give it a name of its own here)"))
 }
@@ -141,7 +135,6 @@ mod tests {
         assert_eq!(add_problem("turkey", "bear"), None);
         assert!(add_problem("bear", "bear").unwrap().contains("this machine's own name"));
         assert!(add_problem("bear", "Bear").unwrap().contains("own name"), "derived, lowercased");
-        assert!(add_problem("c", "bear").unwrap().contains("chats"));
         assert!(add_problem("Turkey Box", "bear").unwrap().contains("invalid name"));
     }
 

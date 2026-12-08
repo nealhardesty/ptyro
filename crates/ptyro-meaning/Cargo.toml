@@ -1,6 +1,6 @@
 [package]
 name = "ptyro-meaning"
-description = "Chat meaning search (SPEC §22.10 tier 3): a model2vec static embedding in pure Rust"
+description = "Meaning search for the knowledge base (SPEC §25.8): a model2vec static embedding in pure Rust"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -48,7 +48,7 @@ async fn one_pointer_an_item_never_one_seen_never_its_own() {
     let prompt = "how do the upload queue retries back off";
     let scope = KbScope::of("profile", "work", None);
     let uris = |hits: Vec<KbHit>| -> Vec<String> {
-        let mut u: Vec<String> = hits.into_iter().filter_map(|h| h.uri).collect();
+        let mut u: Vec<String> = hits.into_iter().map(|h| h.uri).collect();
         u.sort();
         u
     };

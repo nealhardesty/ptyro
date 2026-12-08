@@ -44,16 +44,6 @@ pub struct Note {
     pub deny_url: Option<String>,
 }
 
-/// What a chat's alert says to a linked machine: what happened, never its text.
-fn chat_happened(kind: AttentionKind) -> &'static str {
-    match kind {
-        AttentionKind::Blocked => "the chat asks for permission",
-        AttentionKind::Errored => "the chat hit an error",
-        AttentionKind::Done => "the chat answered",
-        _ => "the chat needs you",
-    }
-}
-
 impl Daemon {
     /// The alert, then every channel that applies.
     pub(crate) async fn notify(
@@ -64,16 +54,6 @@ impl Daemon {
     ) {
         let info = self.info(s);
         let config = self.config();
-        // A chat's words stay in chat.db (SPEC §22.4): its alert says what happened, not what
-        // was asked or said; an incognito chat's (§22.9) has none, and the channels hear no more
-        // than that either.
-        let chat = s.meta.locked().place.chat.clone();
-        let incognito = chat.as_deref().is_some_and(|c| self.incognito_of(c).is_some());
-        let (body, stored) = match &chat {
-            Some(_) if incognito => (chat_happened(kind).to_owned(), None),
-            Some(_) => (body, Some(chat_happened(kind).to_owned())),
-            None => (body.clone(), Some(body)),
-        };
         let project = info.project.as_deref().and_then(|p| self.project_by_id(p)).map(|p| p.slug);
         let label = self.profile_label_for(&info.profile);
         let mut title = String::new();
@@ -84,20 +64,18 @@ impl Daemon {
         if let Some(p) = &project {
             title.push_str(&format!(" ({p})"));
         }
-        if let Some(stored) = stored {
-            let alert = Alert {
-                machine: None,
-                session: info.id.full(),
-                session_name: info.name.clone(),
-                at_ms: now_ms(),
-                kind,
-                title: title.clone(),
-                body: stored,
-                workspace: info.workspace.clone(),
-                profile: Some(info.profile.clone()),
-            };
-            let _ = self.events.send(DomainEvent::Alert { alert });
-        }
+        let alert = Alert {
+            machine: None,
+            session: info.id.full(),
+            session_name: info.name.clone(),
+            at_ms: now_ms(),
+            kind,
+            title: title.clone(),
+            body: body.clone(),
+            workspace: info.workspace.clone(),
+            profile: Some(info.profile.clone()),
+        };
+        let _ = self.events.send(DomainEvent::Alert { alert });
         // Then the channels: kind, mute, workspace mode, quiet hours, coalescing.
         let n = &config.notifications;
         let breakthrough = config.attention.breakthrough.iter().any(|k| k == kind.label());

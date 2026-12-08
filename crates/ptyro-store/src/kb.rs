@@ -1,9 +1,8 @@
-//! `kb.db` (SPEC §25.4): the knowledge base. The second database that holds contents, beside
-//! `chat.db`: agent sessions, documents, comments, commits, notes and shell commands, cut into
+//! `kb.db` (SPEC §25.4): the knowledge base. The database that holds contents: agent sessions,
+//! documents, comments, commits, notes and shell commands, cut into
 //! chunks that are searched by words (FTS5) and by meaning (`chunk_vec`).
 //!
-//! Its own file, connection and writer thread, so an ingest never delays a status write or a
-//! chat's answer. Everything that is written is a [`Plan`] (§25.5): there is no other
+//! Its own file, connection and writer thread, so an ingest never delays a status write. Everything that is written is a [`Plan`] (§25.5): there is no other
 //! way to put text here.
 //!
 //! **Forgetting really deletes** (§25.12). The connection runs with `secure_delete`, and the
@@ -116,8 +115,8 @@ type Job = Box<dyn FnOnce(&mut Connection) + Send>;
 #[derive(Clone)]
 pub struct KbDb {
     tx: mpsc::Sender<Job>,
-    /// This machine's id (`meta.machine_id`, `chat.db`'s when that is open): the `origin` of
-    /// what it writes.
+    /// This machine's id (`meta.machine_id`, made once and kept): the `origin` of what it
+    /// writes.
     pub machine_id: String,
     pub path: PathBuf,
 }
@@ -354,10 +353,9 @@ fn now() -> i64 {
 }
 
 impl KbDb {
-    /// Open (or create) `path`, 0600, and bring its schema up to date. `origin`: this machine's
-    /// id as `chat.db` has it, so that both files name one machine alike; `None` (no `chat.db`)
-    /// keeps the file's own, or makes one.
-    pub fn open(path: &Path, origin: Option<&str>) -> Result<Self> {
+    /// Open (or create) `path`, 0600, and bring its schema up to date. Its machine id is the
+    /// file's own, made when it is first opened.
+    pub fn open(path: &Path) -> Result<Self> {
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
@@ -371,14 +369,14 @@ impl KbDb {
         // Private every time (a restored copy may not be), and before the WAL is made: SQLite
         // gives its -wal and -shm files the main file's mode.
         let _ = ptyro_core::os::make_private(path);
-        Self::start(conn, path.to_path_buf(), origin)
+        Self::start(conn, path.to_path_buf())
     }
 
     pub fn open_in_memory() -> Result<Self> {
-        Self::start(Connection::open_in_memory()?, PathBuf::from(":memory:"), None)
+        Self::start(Connection::open_in_memory()?, PathBuf::from(":memory:"))
     }
 
-    fn start(mut conn: Connection, path: PathBuf, origin: Option<&str>) -> Result<Self> {
+    fn start(mut conn: Connection, path: PathBuf) -> Result<Self> {
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         // Every transaction here writes, and says so when it begins: one that begins by
         // reading is refused at once when another connection holds the file's write lock
@@ -403,16 +401,11 @@ impl KbDb {
         let stored: Option<String> = conn
             .query_row("SELECT value FROM meta WHERE key = 'machine_id'", [], |r| r.get(0))
             .optional()?;
-        let machine_id = match (origin, stored) {
-            (Some(o), Some(s)) if o == s => s,
-            (None, Some(s)) => s,
-            (o, _) => {
-                let m = o.map_or_else(ptyro_core::chats::new_id, str::to_owned);
-                conn.execute(
-                    "INSERT INTO meta (key, value) VALUES ('machine_id', ?1)
-                     ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                    [&m],
-                )?;
+        let machine_id = match stored {
+            Some(s) => s,
+            None => {
+                let m = ptyro_core::ids::new_id();
+                conn.execute("INSERT INTO meta (key, value) VALUES ('machine_id', ?1)", [&m])?;
                 m
             }
         };
@@ -844,7 +837,7 @@ impl KbDb {
             tx.execute(
                 "INSERT INTO item (id, uri, kind, writer, origin, ingested_at, forgotten_at)
                  VALUES (?1, ?2, ?3, 'ptyro', ?4, ?5, ?5) ON CONFLICT(uri) DO NOTHING",
-                params![ptyro_core::chats::new_id(), uri, kind.as_str(), origin, now()],
+                params![ptyro_core::ids::new_id(), uri, kind.as_str(), origin, now()],
             )?;
             tx.execute(
                 "UPDATE item SET cursor = ?2 WHERE uri = ?1 AND forgotten_at IS NULL",
@@ -1129,7 +1122,7 @@ impl KbDb {
             Ok(db.execute(
                 "INSERT INTO item (id, uri, kind, writer, origin, ingested_at, forgotten_at)
                  VALUES (?1, ?2, ?3, 'ptyro', ?4, ?5, ?5) ON CONFLICT(uri) DO NOTHING",
-                params![ptyro_core::chats::new_id(), uri, kind.as_str(), origin, now()],
+                params![ptyro_core::ids::new_id(), uri, kind.as_str(), origin, now()],
             )? > 0)
         })
         .await
@@ -1452,7 +1445,7 @@ fn write(db: &mut Connection, p: &Plan, origin: &str) -> Result<Written> {
             (id, Outcome::Updated)
         }
         None => {
-            let id = ptyro_core::chats::new_id();
+            let id = ptyro_core::ids::new_id();
             tx.execute(
                 "INSERT INTO item (id, uri, kind, root, title, rel, project, workspace, worktree,
                                    branch, profile, agent, model, session, writer, files, hash,

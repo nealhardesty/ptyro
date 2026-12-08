@@ -124,7 +124,7 @@ pub(crate) fn search(query: &str) -> Request {
 
 async fn uris(d: &Arc<Daemon>, query: &str) -> Vec<String> {
     match ask(d, search(query)).await.unwrap() {
-        Reply::KbHits { hits, .. } => hits.into_iter().filter_map(|h| h.uri).collect(),
+        Reply::KbHits { hits, .. } => hits.into_iter().map(|h| h.uri).collect(),
         r => panic!("{r:?}"),
     }
 }
@@ -145,7 +145,7 @@ async fn the_requests_search_read_and_list_with_names_and_addresses() {
     };
     assert!(words_only.is_some_and(|w| w.contains("meaning search is off")));
     let h = &hits[0];
-    assert_eq!(h.uri.as_deref(), Some("session://claude/c1"));
+    assert_eq!(h.uri, "session://claude/c1");
     // The ids, and what they are called here.
     assert_eq!((h.project.as_deref(), h.workspace.as_deref()), (Some("p1"), Some("w1")));
     assert_eq!(
@@ -177,7 +177,7 @@ async fn the_requests_search_read_and_list_with_names_and_addresses() {
     else {
         panic!()
     };
-    assert_eq!((at, stale, chunks.len()), (h.idx, false, 3));
+    assert_eq!((at, stale, chunks.len()), (Some(h.idx), false, 3));
     assert_eq!(
         (item.item.uri.as_str(), item.project_name.as_deref()),
         ("session://claude/c1", Some("feeder"))
@@ -197,8 +197,9 @@ async fn the_requests_search_read_and_list_with_names_and_addresses() {
         chunks.iter().map(|c| c.text.as_str()).collect::<Vec<_>>(),
         ["the hopper jams every morning"]
     );
+    // A removed chat's address (`c:7f3k/01JB`) isn't one: it says what one is.
     let e = ask(&d, read("c:7f3k/01JB", None, None)).await.unwrap_err();
-    assert!(e.message.contains("ptyro chat show"), "{}", e.message);
+    assert!(e.message.contains("`k:7f3k/12`"), "{}", e.message);
 
     // The history, newest first, paged.
     let recent = |before_ms, limit| Request::KbRecent {
@@ -285,7 +286,7 @@ async fn the_history_of_a_session_or_a_worktree_and_the_news_of_a_change() {
         req
     };
     let found = |r: Reply| match r {
-        Reply::KbHits { hits, .. } => hits.into_iter().filter_map(|h| h.uri).collect::<Vec<_>>(),
+        Reply::KbHits { hits, .. } => hits.into_iter().map(|h| h.uri).collect::<Vec<_>>(),
         r => panic!("{r:?}"),
     };
     assert_eq!(found(ask(&d, search("the")).await.unwrap()).len(), 2);
@@ -339,7 +340,7 @@ async fn forgetting_asks_first_then_deletes_for_good() {
         ErrorCode::NotFound
     );
     let e = ask(&d, forget(&["c:7f3k"], None, true)).await.unwrap_err();
-    assert!(e.message.contains("ptyro chat rm"), "{}", e.message);
+    assert_eq!(e.code, ErrorCode::NotFound, "{}", e.message);
     let e = ask(&d, forget(&[], Some("walrus"), true)).await.unwrap_err();
     assert_eq!(e.code, ErrorCode::NotFound);
     // Filters alone (or `*`) list the newest of everything: never what to forget.

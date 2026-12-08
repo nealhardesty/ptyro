@@ -245,14 +245,6 @@ pub enum Purpose {
     RowMenu(Row),
     /// What to watch a SHELLS shell for (SPEC §23.9).
     ShellWatch(SessionId),
-    /// A chat's agent (`None`: the new chat being written's).
-    ChatAgent(Option<String>),
-    /// The project this chat's task works in (SPEC §22.7).
-    ChatTaskProject(String, crate::chats::TaskArgs),
-    /// A citation to open.
-    ChatCite,
-    /// A slash command (`/help`), into the composer.
-    ChatSlash,
     /// Home (UX1.19): what to do next.
     Home,
     /// What the doctor found, to fix (UX1.20).
@@ -304,22 +296,12 @@ pub enum PromptKind {
     RenameWorktree(String),
     /// A project's new slug (by id).
     RenameProject(String),
-    /// A chat's title (by id); empty clears it (`chat.autotitle` makes a new one).
-    ChatRetitle(String),
-    /// One more folder this chat (`None`: the new chat being written) may read (`none`: none).
-    ChatFolder(Option<String>),
-    /// A message said differently: (chat, the message's node).
-    ChatEdit(String, String),
-    /// Find in this chat.
-    ChatFindIn(String),
     /// A SHELLS shell's new number (SPEC §23.3).
     ShellMove(SessionId),
     /// The window a SHELLS shell joins as a pane (SPEC §23.17).
     ShellJoin(SessionId),
     /// The pattern a SHELLS shell is watched for (SPEC §23.9).
     ShellMatch(SessionId),
-    /// A question for `chat find`.
-    ChatFind,
     /// An address to open in the Library (`kb.show`), or to forget (`kb.forget`).
     KbShow,
     KbForget,
@@ -479,32 +461,9 @@ pub enum Pending {
     List,
     Registry,
     Saved,
-    /// Every chat not archived (SPEC §22.12).
-    Chats,
-    /// The archived ones, for the chat list.
-    ArchivedChats,
-    /// A new chat made by its first message (`text`), from the view with this token: follow it.
-    ChatMade {
-        text: String,
-        token: u64,
-    },
-    /// A request the daemon may ask the person to agree to first (`NeedsConfirmation`: a chat's
-    /// conversation going to another profile, SPEC §22.7); its reply is the inner one's.
+    /// A request the daemon may ask the person to agree to first (`NeedsConfirmation`: what a
+    /// forgetting would delete, SPEC §25.11); its reply is the inner one's.
     Confirm(Box<Request>, Box<Pending>),
-    /// A message (`text`) sent to `chat`: put back if it was refused.
-    ChatSent {
-        chat: String,
-        text: String,
-    },
-    /// A chat made (a find): open it, if what was shown when it was asked
-    /// for (`App::chat_shown_key`) still is; else offer it.
-    ChatOpen(String),
-    /// A cited chat looked up by its address: open it at this node (as `ChatOpen`).
-    ChatOpenAt(Option<String>, String),
-    /// The chat list's preview of this chat.
-    ChatPreview(String),
-    /// The chat list's message hits, for this query.
-    ChatHits(String),
     /// The Library's (SPEC §25.10): its list (the ask's number), the selected row's text (its
     /// address), an item for the reader (at this piece), the item whose session `r` goes to,
     /// how the knowledge base stands, and what a forgetting deleted.
@@ -529,8 +488,6 @@ pub enum Pending {
     KbRemoved,
     KbCounted(Option<Box<Request>>),
     KbBackfilled(String),
-    /// A chat's Markdown, to write here.
-    ChatExport(std::path::PathBuf),
     /// What quick-new would start in the context's worktree (UX3.2), for its label.
     Again(Option<String>),
     /// The daemon's agents out of date (BOOT5); `note`: the start-up note's too.
@@ -742,14 +699,10 @@ pub struct App {
     pub folded_before: Option<HashSet<String>>,
     /// Sessions marked with Space in the sidebar, for `b` (broadcast).
     pub marked: Vec<SessionId>,
-    /// Chats not archived (SPEC §22.12): the CHATS sections and the chat list.
-    pub chat_list: Vec<ptyro_core::chats::ChatInfo>,
-    /// The chat list or a chat, over the panes.
-    pub chat_panel: Option<crate::chats::ChatPanel>,
-    /// The chat (or list) a session took the place of, as it was: `session.last` brings it back.
-    pub chat_aside: Option<crate::chats::ChatPanel>,
-    /// Drafts of chats not shown, by chat id (`""`: the new chat's), for when they open again.
-    pub chat_drafts: HashMap<String, String>,
+    /// The Library or Home, over the panes.
+    pub over: Option<crate::over::Over>,
+    /// What a session took the place of, as it was: `session.last` brings it back.
+    pub over_aside: Option<crate::over::Over>,
     /// Show the agent that starts in this worktree as soon as it does (after setup).
     pub follow: Option<(String, PaneId)>,
     /// The wizard's profile line ("work — pinned by project").
@@ -907,10 +860,8 @@ impl App {
             collapsed: HashSet::new(),
             folded_before: None,
             marked: Vec::new(),
-            chat_list: Vec::new(),
-            chat_panel: None,
-            chat_aside: None,
-            chat_drafts: HashMap::new(),
+            over: None,
+            over_aside: None,
             follow,
             resolved: None,
             usage: HashMap::new(),
@@ -1009,8 +960,6 @@ impl App {
             Reply::Sessions { sessions } => sessions,
             _ => Vec::new(),
         };
-        let sessions: Vec<SessionInfo> =
-            sessions.into_iter().filter(|s| s.chat.is_none()).collect();
         self.last_listed = sessions.iter().map(|s| s.id).collect();
         self.sessions = sessions;
         self.load_registry(&client).await;
@@ -1022,12 +971,6 @@ impl App {
         // A new daemon (or connection) knows nothing of our focus or control.
         self.reported_focus = None;
         self.controller.clear();
-        // Nor of the chat shown: it is followed again, or it would never show another word.
-        if let Some(crate::chats::ChatPanel::View(v)) = &self.chat_panel
-            && let Some(id) = &v.id
-        {
-            let _ = client.send(ClientMsg::ChatSubscribe { chat: id.clone() });
-        }
         // A daemon of another version: an update may have replaced this TUI's binary too.
         self.check_binary();
         Ok(())
@@ -1055,19 +998,6 @@ impl App {
         if let Ok(Reply::Status { status }) = client.request(Request::Status).await {
             self.machine = status.machine;
             self.host_load = status.load;
-        }
-        if self.config.chat.enabled
-            && let Ok(Reply::Chats { chats, .. }) = client
-                .request(Request::ChatList {
-                    workspace: None,
-                    all: true,
-                    pinned: false,
-                    archived: false,
-                    limit: None,
-                })
-                .await
-        {
-            self.chat_list = chats;
         }
         if let Ok(Reply::Usage { usage }) = client.request(Request::Usage).await {
             self.usage =
@@ -1107,10 +1037,6 @@ impl App {
         }
         self.load_view().await;
         self.refresh_again();
-        // `ptyro chat open`: that chat, over the panes.
-        if let Some(id) = self.opts.chat.take() {
-            self.open_chat(&id);
-        }
     }
 
     /// The workspace a session shows up under in the sidebar (MM1.B: the first that has its
@@ -1627,9 +1553,6 @@ impl App {
                 self.on_event(event);
                 self.retry_reveal();
             }
-            ServerMsg::ChatLive { chat, rev, reset, items } => {
-                self.chat_live(chat, rev, reset, items);
-            }
             ServerMsg::Goodbye { reason } => self.lost(&reason),
             _ => {}
         }
@@ -1639,8 +1562,7 @@ impl App {
     /// exists, so a session it no longer names (whose removal event never came) is gone from
     /// panes and every per-session map. One made by an event after the reply was asked for
     /// isn't in it yet and stays.
-    fn got_list(&mut self, mut listed: Vec<SessionInfo>) {
-        listed.retain(|s| s.chat.is_none());
+    fn got_list(&mut self, listed: Vec<SessionInfo>) {
         let named: HashSet<SessionId> = listed.iter().map(|s| s.id).collect();
         let gone: Vec<SessionId> = self
             .sessions
@@ -1688,10 +1610,6 @@ impl App {
     }
 
     pub(crate) fn upsert(&mut self, info: SessionInfo) {
-        // A chat's engine is the chat's, never a row of its own (SPEC §22.2).
-        if info.chat.is_some() {
-            return;
-        }
         match self.sessions.iter_mut().find(|s| s.id == info.id) {
             Some(s) => *s = info,
             None => self.sessions.push(info),
@@ -1705,7 +1623,6 @@ impl App {
             // We fell behind: what we know may be stale.
             DomainEvent::EventsLost { .. } => {
                 self.request(Pending::List, Request::List);
-                self.refresh_chats();
             }
             DomainEvent::SessionCreated { info } => {
                 // The agent a new worktree was waiting for (after its setup script).
@@ -1828,8 +1745,6 @@ impl App {
                 self.sources_progress(&root, done, of)
             }
             DomainEvent::SetupProgress { .. } => {}
-            DomainEvent::ChatUpdated { info } => self.chat_updated(info),
-            DomainEvent::ChatRemoved { id, machine } => self.chat_removed(&id, machine.as_deref()),
             DomainEvent::ProjectUpdated { info } => {
                 // Found where its repository is now (SPEC §10.1): said once, the move one key away.
                 let was = self.project(&info.id).and_then(|p| p.moved_to.clone());
@@ -1870,7 +1785,6 @@ impl App {
                 upsert_by(&mut self.workspaces, info, |w| w.id.clone())
             }
             DomainEvent::MachineUpdated { info } => {
-                self.chat_machine_news(&info);
                 self.machine_news(info);
             }
             DomainEvent::MachineRemoved { name } => self.machines.retain(|m| m.name != name),
@@ -1913,6 +1827,31 @@ impl App {
         }
     }
 
+    /// Set `key` in the config file, as the settings panel would, and read the file again.
+    pub(crate) fn set_config(&mut self, key: &str, value: &str, done: &str) {
+        let layer =
+            ptyro_core::settings::Layer::User(ptyro_core::config::Config::path(&self.paths));
+        let op = ptyro_core::settings::Op::Set { key: key.into(), value: value.into() };
+        let lk = ptyro_core::settings::Lookups::default();
+        match ptyro_core::settings::apply(&layer, &op, &lk, &|_| Ok(())) {
+            Ok(_) => {
+                self.toast(done);
+                self.reload_config_with(false);
+            }
+            Err(e) => self.toast_err(format!("{key}: {e}")),
+        }
+    }
+
+    /// Switch meaning search on in the config file, as the settings panel would; the daemon
+    /// sees the change and downloads its model.
+    pub(crate) fn meaning_on(&mut self) {
+        self.set_config(
+            "kb.meaning",
+            "true",
+            "meaning search is on: its model is downloading (ptyro doctor shows how far)",
+        );
+    }
+
     /// Read the config again; `say` toasts that it was (the settings panel makes the change
     /// itself and says its own).
     pub(crate) fn reload_config_with(&mut self, say: bool) {
@@ -1933,22 +1872,6 @@ impl App {
                 if old.ui.sidebar_width != self.config.ui.sidebar_width {
                     self.set_sidebar_width(self.config.ui.sidebar_width);
                 }
-                // Chats switched on: their list is fetched; off: the chat panel goes.
-                match (old.chat.enabled, self.config.chat.enabled) {
-                    (false, true) => self.refresh_chats(),
-                    // (The Library is no chat: it stays.)
-                    (true, false) => {
-                        use crate::chats::ChatPanel::Library;
-                        if !matches!(self.chat_panel, Some(Library(_))) {
-                            self.close_chat();
-                        }
-                        if !matches!(self.chat_aside, Some(Library(_))) {
-                            self.drop_chat_aside();
-                        }
-                    }
-                    _ => {}
-                }
-                self.redress_chats();
                 match errors.first() {
                     Some(e) => self.toast_err(format!("config: {e}")),
                     None if say => self.toast("config reloaded"),
@@ -2060,34 +1983,6 @@ impl App {
             }
             // An older daemon (before protocol 1.35) can't say: nothing to offer.
             (Pending::Updates { .. }, _) => {}
-            (Pending::Chats, Ok(Reply::Chats { chats, .. })) => self.got_chats(chats),
-            (Pending::ArchivedChats, Ok(Reply::Chats { chats, .. })) => self.got_archived(chats),
-            (Pending::ChatMade { token, .. }, Ok(Reply::Chat { info })) => {
-                self.chat_made(info, token)
-            }
-            (Pending::ChatMade { text, token }, Err(e)) => {
-                self.chat_not_made(token, text, e.message)
-            }
-            (Pending::ChatSent { chat, text }, Err(e)) => {
-                self.chat_sent(&chat, text, Some(e.message))
-            }
-            (Pending::ChatSent { chat, text }, Ok(_)) => self.chat_sent(&chat, text, None),
-            (Pending::ChatOpen(origin), Ok(Reply::Chat { info })) => {
-                self.chat_ready(info, &origin, None);
-            }
-            (Pending::ChatOpenAt(node, origin), Ok(Reply::ChatTranscript { info, .. })) => {
-                self.chat_ready(info, &origin, node.as_deref());
-            }
-            (Pending::ChatPreview(id), Ok(Reply::ChatTranscript { nodes, .. })) => {
-                self.got_preview(&id, nodes)
-            }
-            (Pending::ChatPreview(_), Err(_)) => {}
-            (Pending::ChatHits(q), Ok(Reply::ChatHits { hits })) => self.got_hits(q, hits),
-            (Pending::ChatHits(_), Err(e)) if e.code == ErrorCode::NeedsConfirmation => {
-                self.offer_meaning(e.message);
-            }
-            // A query still being typed: its error is no news (a short prefix, a lone `-`).
-            (Pending::ChatHits(_), Err(_)) => {}
             (Pending::KbRows(asked), res) => self.library_rows(asked, res),
             (Pending::KbStatus, Ok(Reply::KbStatus { status })) => self.library_status(status),
             (Pending::KbStatus, Err(_)) => {}
@@ -2128,12 +2023,6 @@ impl App {
             (Pending::KbBackfilled(said), Ok(Reply::KbHistory { .. })) => {
                 self.toast(said);
                 self.library_news();
-            }
-            (Pending::ChatExport(path), Ok(Reply::Text { text })) => {
-                match std::fs::write(&path, text) {
-                    Ok(()) => self.toast(format!("written to {}", path.display())),
-                    Err(e) => self.toast_err(format!("{}: {e}", path.display())),
-                }
             }
             (Pending::Registry, Ok(Reply::Profiles { profiles })) => {
                 self.profiles = profiles;
@@ -2509,12 +2398,12 @@ impl App {
     }
 
     fn show_in(&mut self, id: SessionId, split: Option<Dir>, picked: bool) {
-        // A session shown takes the place of the chat panel, which `session.last` brings back;
-        // shown from the panes, it ends a way back to a chat.
-        if self.chat_panel.is_some() {
-            self.set_chat_aside();
+        // A session shown takes the place of the Library or Home, which `session.last` brings
+        // back; shown from the panes, it ends a way back to them.
+        if self.over.is_some() {
+            self.set_over_aside();
         } else {
-            self.drop_chat_aside();
+            self.drop_over_aside();
         }
         let pane = match split {
             // The drawer hangs from its host: splitting it would nest a pane inside it.
@@ -2637,7 +2526,7 @@ impl App {
     // ── terminal input ──────────────────────────────────────────────────────
 
     pub fn on_key(&mut self, ck: &crossterm::event::KeyEvent) {
-        // Not every key goes through `run` (a chat's, an overlay's pick): whatever it shows
+        // Not every key goes through `run` (the Library's, an overlay's pick): whatever it shows
         // tucks the drawer away too.
         let before = self.quick_stance();
         self.key_event(ck);
@@ -2679,19 +2568,16 @@ impl App {
             self.overlay_key(key);
             return;
         }
-        // The chat panel has the keyboard while the panes have focus (the sidebar keeps its own).
-        if self.chat_panel.is_some()
-            && !self.prefix
-            && self.focus == Focus::Pane
-            && !self.full_view()
-        {
+        // The Library or Home has the keyboard while the panes have focus (the sidebar keeps its
+        // own).
+        if self.over.is_some() && !self.prefix && self.focus == Focus::Pane && !self.full_view() {
             if self.keymap.is_prefix(key) {
                 self.start_prefix(key);
             } else if let Some(cmd) = self.keymap.lookup(Table::Global, key).cloned() {
-                // Global keys (`Alt-1`…, shells) mean anywhere, a chat that's typing included.
+                // Global keys (`Alt-1`…, shells) mean anywhere, a search being typed included.
                 self.run(&cmd);
             } else {
-                self.chat_key(key);
+                self.over_key(key);
             }
             return;
         }
@@ -2786,8 +2672,8 @@ impl App {
             }
             Some(_) => {}
             None if full => {}
-            None if self.chat_panel.is_some() && self.focus == Focus::Pane => {
-                self.chat_paste(&lines);
+            None if self.over.is_some() && self.focus == Focus::Pane => {
+                self.over_paste(&lines);
                 return;
             }
             None if copying => {}
@@ -3013,14 +2899,14 @@ impl App {
                 }
             }
             "session.find" => self.open_finder("Show session", Purpose::Show, false),
-            // Back and forth: from a chat to the session under it, and back to the chat; else
+            // Back and forth: from the Library or Home to the session under it, and back; else
             // the previous session here.
             "session.last" => {
-                if self.chat_panel.is_some() && !self.full_view() {
-                    self.set_chat_aside();
+                if self.over.is_some() && !self.full_view() {
+                    self.set_over_aside();
                     self.focus = Focus::Pane;
-                } else if !self.bring_chat_back() && !self.go_back() {
-                    self.toast("no previous session or chat in this pane");
+                } else if !self.bring_over_back() && !self.go_back() {
+                    self.toast("no previous session in this pane");
                 }
             }
             "session.stop"
@@ -3033,31 +2919,16 @@ impl App {
                 if let Some(id) = cmd.arg.as_deref().and_then(|a| a.parse().ok()) {
                     return self.session_action(cmd.action, id);
                 }
-                // On a chat row, the same keys mean the chat's own: `,` its title, `x` archive,
-                // `X` delete (SPEC §22.12).
-                let on_chat_row = self.focus == Focus::Sidebar
-                    && matches!(self.selected_row(), Some(Row::Chat(_)));
-                // With the chat panel over the panes (a chat, the list, a new chat), they mean
-                // its chat, never the hidden session.
-                let chat_shown = self.focus == Focus::Pane && self.chat_panel.is_some();
-                // (The Library has no chat for them to mean.)
-                let library = chat_shown
-                    && matches!(self.chat_panel, Some(crate::chats::ChatPanel::Library(_)));
-                if on_chat_row || chat_shown {
-                    let a = match cmd.action {
-                        "session.rename" if !library => "chat.rename",
-                        "session.stop" if !library => "chat.archive",
-                        "session.kill" if !library => "chat.delete",
-                        _ if !chat_shown => return,
-                        _ => {
-                            let back = self.keymap.key_for("session.last").unwrap_or_default();
-                            let what = if library { "Library" } else { "chat" };
-                            return self.toast(format!(
-                                "that's a session's: the {what} covers it ({back} shows the session)"
-                            ));
-                        }
+                // With the Library or Home over the panes, they never mean the hidden session.
+                if self.focus == Focus::Pane && self.over.is_some() {
+                    let back = self.keymap.key_for("session.last").unwrap_or_default();
+                    let what = match self.over {
+                        Some(crate::over::Over::Library(_)) => "Library",
+                        _ => "Home screen",
                     };
-                    return self.chat_action(a);
+                    return self.toast(format!(
+                        "that's a session's: the {what} covers it ({back} shows the session)"
+                    ));
                 }
                 let target = if self.focus == Focus::Sidebar {
                     match self.selected_row() {
@@ -3119,8 +2990,11 @@ impl App {
                     Focus::Sidebar => Focus::Pane,
                 };
             }
-            "row.menu" if self.chat_panel.is_some() && self.focus == Focus::Pane => {
-                self.chat_menu()
+            "row.menu"
+                if matches!(self.over, Some(crate::over::Over::Library(_)))
+                    && self.focus == Focus::Pane =>
+            {
+                self.library_menu()
             }
             "row.menu" => self.open_row_menu(),
             "home" => self.toggle_home(),
@@ -3355,24 +3229,7 @@ impl App {
                     kind: PromptKind::Broadcast(self.marked.clone()),
                 });
             }
-            // From an offer: that chat, or that search.
-            "chat.open" if cmd.arg.is_some() => self.open_chat(cmd.arg.as_deref().unwrap_or("")),
-            "chat.search" if cmd.arg.is_some() => {
-                self.chat_action("chat.search");
-                if let Some(crate::chats::ChatPanel::List(l)) = &mut self.chat_panel {
-                    l.query = cmd.arg.clone().unwrap_or_default();
-                    l.typing = false;
-                }
-                self.search_chats();
-            }
-            a if a.starts_with("chat.") => self.chat_action(a),
             "nav.open" | "nav.collapse" | "nav.expand" => match self.selected_row() {
-                Some(r @ (Row::Chat(_) | Row::ChatNew(_) | Row::ChatAll(_)))
-                    if cmd.action == "nav.open" =>
-                {
-                    self.sidebar_zoom = false;
-                    self.chat_row_open(&r);
-                }
                 Some(Row::Session(id)) if cmd.action == "nav.open" => {
                     self.sidebar_zoom = false;
                     self.pick(id)
@@ -3385,9 +3242,8 @@ impl App {
                     self.sidebar_zoom = false;
                     self.shells_new(None, false);
                 }
-                // A workspace, project, worktree or CHATS heading: ⏎ (and Space)
-                // fold it, h/l close and open it; `all chats…` (or the chat list's key) lists
-                // a workspace's chats.
+                // A workspace, project, worktree or SHELLS heading: ⏎ (and Space) fold it, h/l
+                // close and open it.
                 Some(r) if r.fold_key().is_some() => {
                     let key = r.fold_key().unwrap_or_default();
                     let collapse = match cmd.action {
@@ -3982,22 +3838,6 @@ impl App {
                 ),
                 _ => with("session.new", "start a task here"),
             },
-            Row::Chat(id) => {
-                let c = self.chat(&id)?;
-                if c.attention.is_some() {
-                    return Some("⏎ open it: it needs you".into());
-                }
-                Some(format!(
-                    "⏎ open · {}",
-                    with("chat.pin", if c.pinned { "unpin" } else { "pin" }).unwrap_or_default()
-                ))
-            }
-            Row::Chats(_) => Some(match with("chat.list", "every chat here") {
-                Some(l) => format!("⏎ fold · {l}"),
-                None => "⏎ fold".into(),
-            }),
-            Row::ChatAll(_) => with("chat.list", "every chat here").map(|l| format!("⏎ {l}")),
-            Row::ChatNew(_) => Some("⏎ start a chat".into()),
             Row::Group(_) => None,
         }
     }
@@ -4290,10 +4130,6 @@ impl App {
                 v.extend(["machine.add", "machine.list"]);
                 v
             }
-            Row::Chat(id) => self.chat_actions_for(id),
-            Row::Chats(_) | Row::ChatNew(_) | Row::ChatAll(_) => {
-                vec!["chat.new", "chat.list"]
-            }
             Row::Shells(_) | Row::ShellNew(_) => {
                 vec!["shells.new", "shells.scratch", "shells.menu"]
             }
@@ -4323,8 +4159,6 @@ impl App {
             Row::Worktree(w) => self.worktree(w).map(|w| format!("Worktree {}", w.qualified())),
             Row::Project(p) => self.project(p).map(|p| format!("Project {}", p.slug)),
             Row::Workspace(w) => Some(format!("Workspace {}", crate::ui::workspace_label(w))),
-            Row::Chat(id) => self.chat(id).map(|c| format!("Chat {}", c.label())),
-            Row::Chats(_) | Row::ChatNew(_) | Row::ChatAll(_) => Some("Chats".into()),
             Row::Shells(_) | Row::ShellNew(_) => Some("Shells".into()),
             Row::Group(_) => None,
         };
@@ -5023,14 +4857,6 @@ impl App {
                 target: Target::Worktree(w.id.clone()),
             });
         }
-        for c in self.chat_list.iter().filter(|c| c.workspace == self.workspace) {
-            items.push(Item {
-                label: format!("chat {}", c.label()),
-                detail: format!("{} · {}", c.agent, crate::ui::ago(c.last_ms)),
-                key: None,
-                target: Target::Chat(c.id.clone()),
-            });
-        }
         for p in self.projects.iter().filter(|p| here.contains(&p.id)) {
             items.push(Item {
                 label: format!("project {}", p.slug),
@@ -5221,16 +5047,6 @@ impl App {
                     );
                 }
                 (KeyCode::Char { c: 'y' | 'Y' }, _) => self.confirmed(action),
-                // A new chat's first message not agreed to: no chat, the message back to edit.
-                (
-                    KeyCode::Char { c: 'n' | 'N' } | KeyCode::Esc | KeyCode::Enter,
-                    Confirmed::Again(_, then),
-                ) => {
-                    if let Pending::ChatMade { text, token } = then.as_ref() {
-                        let why = "not sent: no chat was made (the message is back to edit)";
-                        self.chat_not_made(*token, text.clone(), why.into());
-                    }
-                }
                 // The setup checklist's split declined: it never starts, so the run is over.
                 (
                     KeyCode::Char { c: 'n' | 'N' } | KeyCode::Esc | KeyCode::Enter,
@@ -5381,10 +5197,8 @@ impl App {
                 Request::ProjectRemove { addr: id, release: false },
             ),
             Confirmed::Again(mut req, then) => {
-                if let Request::ChatTask { confirmed, .. }
-                | Request::ChatUpdate { confirmed, .. }
-                | Request::KbForget { confirmed, .. }
-                | Request::KbRemove { confirmed, .. } = req.as_mut()
+                if let Request::KbForget { confirmed, .. } | Request::KbRemove { confirmed, .. } =
+                    req.as_mut()
                 {
                     *confirmed = true;
                 }
@@ -5578,12 +5392,6 @@ impl App {
             }
             (target, Purpose::Home) => self.home_picked(target),
             (Target::Fix(i), Purpose::Health) => self.fix(i),
-            (Target::Agent(a), Purpose::ChatAgent(id)) => self.chat_picked(a, id),
-            (Target::Chat(v), p @ (Purpose::ChatCite | Purpose::ChatSlash)) => self.chat_pick(p, v),
-            (Target::Chat(id), _) => self.open_chat(&id),
-            (Target::Agent(p), Purpose::ChatTaskProject(chat, t)) => {
-                self.chat_task(chat, crate::chats::TaskArgs { project: Some(p), ..t })
-            }
             // A row's action: with that row selected, so it's what the action works on.
             (Target::Action(cmd), Purpose::RowMenu(row)) => {
                 let rows = self.rows();
@@ -5738,49 +5546,8 @@ impl App {
                     w.split,
                 );
             }
-            PromptKind::ChatEdit(chat, node) => {
-                if !text.trim().is_empty() {
-                    self.request(
-                        Pending::Done("said differently: it and its answer are replaced".into()),
-                        Request::ChatEdit { chat, node, text },
-                    );
-                }
-            }
-            PromptKind::ChatFindIn(chat) => self.find_in_chat(&chat, text.trim()),
             PromptKind::KbFind => self.library_find(&text),
             kind @ (PromptKind::KbShow | PromptKind::KbForget) => self.library_typed(&kind, &text),
-            PromptKind::ChatFind => {
-                if !text.trim().is_empty() {
-                    self.request(
-                        Pending::ChatOpen(self.chat_shown_key()),
-                        Request::ChatFind {
-                            question: text.trim().to_owned(),
-                            agent: None,
-                            workspace: None,
-                        },
-                    );
-                }
-            }
-            PromptKind::ChatFolder(id) => {
-                if !text.trim().is_empty() {
-                    self.chat_folder(id, text.trim());
-                }
-            }
-            PromptKind::ChatRetitle(id) => {
-                self.request(
-                    Pending::Done("retitled".into()),
-                    Request::ChatUpdate {
-                        chat: id,
-                        title: Some(text.trim().to_owned()),
-                        pinned: None,
-                        archived: None,
-                        agent: None,
-                        folders: None,
-                        confirmed: false,
-                        auto_title: false,
-                    },
-                );
-            }
             PromptKind::ShellMove(id) => self.shell_move_typed(id, &text),
             PromptKind::ShellJoin(id) => self.window_join_typed(id, &text),
             PromptKind::ShellMatch(id) => {
@@ -6149,12 +5916,8 @@ impl App {
                             self.set_sel(&rows, row);
                             self.toggle_quick(Some(id), None, None);
                         }
-                        Some(r @ (Row::Chat(_) | Row::ChatNew(_) | Row::ChatAll(_))) => {
-                            self.set_sel(&rows, row);
-                            self.chat_row_open(&r);
-                        }
                         // SHELLS: its `＋` starts a shell in that workspace (SPEC §23.6).
-                        Some(Row::Shells(_)) if x - side.x > crate::chats::HEADING_PLUS => {
+                        Some(Row::Shells(_)) if x - side.x > crate::shells::HEADING_PLUS => {
                             self.set_sel(&rows, row);
                             self.focus = Focus::Sidebar;
                             self.shells_new(None, false);
@@ -6164,15 +5927,8 @@ impl App {
                             self.focus = Focus::Sidebar;
                             self.shells_new(None, false);
                         }
-                        // Its `＋` starts a chat in that workspace; the rest of it folds.
-                        Some(Row::Chats(_)) if x - side.x >= crate::chats::HEADING_PLUS => {
-                            self.set_sel(&rows, row);
-                            self.focus = Focus::Sidebar;
-                            self.new_chat();
-                        }
                         Some(
-                            r @ (Row::Chats(_)
-                            | Row::Shells(_)
+                            r @ (Row::Shells(_)
                             | Row::Workspace(_)
                             | Row::Project(_)
                             | Row::Worktree(_)),
@@ -6202,34 +5958,18 @@ impl App {
             }
             return;
         }
-        // The chat panel covers the panes: the wheel scrolls it, nothing reaches what's behind.
-        if self.chat_panel.is_some() && self.main_area().contains((x, y).into()) {
+        // The Library or Home covers the panes: the wheel scrolls it, nothing reaches what's
+        // behind.
+        if self.over.is_some() && self.main_area().contains((x, y).into()) {
             self.focus = Focus::Pane;
-            let area = self.main_area();
-            match &mut self.chat_panel {
-                Some(crate::chats::ChatPanel::View(v)) => match m.kind {
-                    K::ScrollUp => v.view.scroll_by(3),
-                    K::ScrollDown => v.view.scroll_by(-3),
-                    _ => {}
-                },
-                // A row clicked opens it; the wheel moves the selection.
-                Some(crate::chats::ChatPanel::List(_)) => match m.kind {
-                    K::Down(crossterm::event::MouseButton::Left) => {
-                        if let Some(i) = crate::chats::list_row_at(self, area, y) {
-                            self.list_clicked(i);
-                        }
-                    }
-                    K::ScrollUp => self.chat_key(KeyEvent::new(KeyCode::Up, Mods::NONE)),
-                    K::ScrollDown => self.chat_key(KeyEvent::new(KeyCode::Down, Mods::NONE)),
-                    _ => {}
-                },
-                Some(crate::chats::ChatPanel::Library(_)) => match m.kind {
+            match &mut self.over {
+                Some(crate::over::Over::Library(_)) => match m.kind {
                     K::Down(crossterm::event::MouseButton::Left) => self.library_mouse(y, None),
                     K::ScrollUp => self.library_mouse(y, Some(true)),
                     K::ScrollDown => self.library_mouse(y, Some(false)),
                     _ => {}
                 },
-                Some(crate::chats::ChatPanel::Home(_)) => match m.kind {
+                Some(crate::over::Over::Home(_)) => match m.kind {
                     K::Down(crossterm::event::MouseButton::Left) => self.home_mouse(y, None),
                     K::ScrollUp => self.home_mouse(y, Some(true)),
                     K::ScrollDown => self.home_mouse(y, Some(false)),
@@ -6356,8 +6096,6 @@ impl App {
             collapsed: &self.collapsed,
             show: self.show,
             scope: self.scope_shown(),
-            chats: &self.chat_list,
-            recent: self.config.chat.enabled.then_some(self.config.chat.recent as usize),
             shells: self.config.shell.section,
         }
     }
@@ -6446,13 +6184,7 @@ impl App {
                     let root = first.as_deref().and_then(|p| self.root_of(p));
                     return (first, root);
                 }
-                Row::Group(_)
-                | Row::Chats(_)
-                | Row::Chat(_)
-                | Row::ChatNew(_)
-                | Row::ChatAll(_)
-                | Row::Shells(_)
-                | Row::ShellNew(_) => return (None, None),
+                Row::Group(_) | Row::Shells(_) | Row::ShellNew(_) => return (None, None),
             }
         }
         if let Some(s) = self.focused_session().and_then(|id| self.session(id)) {
@@ -7309,11 +7041,6 @@ mod tests {
         app.tick();
         assert!(app.quit.is_none(), "waits for the dialog");
         app.overlay = None;
-        // A chat draft is kept too: it waits.
-        app.chat_drafts.insert("c1".into(), "half a thought".into());
-        app.tick();
-        assert!(app.quit.is_none(), "waits for the draft");
-        app.chat_drafts.clear();
         // Someone typed a moment ago: it waits for a quiet moment.
         app.last_input = Instant::now();
         app.tick();
@@ -8040,8 +7767,8 @@ mod tests {
         assert_eq!(app.focus, Focus::Sidebar);
     }
 
-    /// BOOT9: an agent that isn't installed (a session or a chat refused for it) offers the setup
-    /// checklist with it ticked, on `toast.act`; no agent at all offers the checklist's defaults.
+    /// BOOT9: an agent that isn't installed (a session refused for it) offers the setup
+    /// checklist with it ticked, on `toast.act`.
     #[test]
     fn a_missing_agent_offers_the_setup_checklist() {
         let mut app = app();
@@ -8057,14 +7784,6 @@ mod tests {
             panic!("{}", toast.text)
         };
         assert_eq!((cmd.action, cmd.arg.as_deref()), ("app.setup", Some("codex")));
-        // A chat with no agent to answer it: the checklist as it opens by itself.
-        app.chat_not_made(0, "hello".into(), ptyro_agents::locate::no_chat_agent());
-        let toast = app.toast.take().unwrap();
-        assert!(toast.text.ends_with("· C-q u set up agents (the checklist)"), "{}", toast.text);
-        let Some(Offer { then: Then::Run(cmd), .. }) = toast.offer else {
-            panic!("{}", toast.text)
-        };
-        assert_eq!((cmd.action, cmd.arg), ("app.setup", None));
     }
 
     /// No message the TUI writes tells you to type a command (UX1.17): it offers the fix.
@@ -8120,9 +7839,7 @@ mod tests {
         app.prefix_at = Some(Instant::now() - Duration::from_secs(1));
         let shown = screen(&app);
         assert!(shown.contains("C-q then…"), "{shown}");
-        for want in
-            ["n a task", "m chat", "a who needs you", "g chats", ". its actions", "? all keys"]
-        {
+        for want in ["n a task", "a who needs you", "L library", ". its actions", "? all keys"] {
             assert!(shown.contains(want), "{want}: {shown}");
         }
         // Rebinding shows: `y` now zooms.
@@ -8749,6 +8466,7 @@ mod tests {
             " Agents",
             "[x] Codex",
             "OpenAI's coding agent",
+            "[x] Antigravity",
             "then log in",
             "[ ] OpenCode",
             " Tools",
@@ -8757,24 +8475,25 @@ mod tests {
             " Already here",
             "✓ Claude Code",
             "your default agent",
-            "⏎ install 3 and use these",
+            "⏎ install 4 and use these",
             "s not now",
         ] {
             assert!(shown.contains(want), "{want:?}:\n{shown}");
         }
         let k = |app: &mut App, code| app.first_run_key(KeyEvent::new(code, Mods::NONE));
-        // Down to OpenCode (after Codex), Space ticks it.
+        // Down to OpenCode (after Codex and Antigravity), Space ticks it.
+        k(&mut app, KeyCode::Char { c: 'j' });
         k(&mut app, KeyCode::Char { c: 'j' });
         k(&mut app, KeyCode::Char { c: ' ' });
         let shown = screen_at(&app, 140);
         assert!(shown.contains("[x] OpenCode"), "{shown}");
-        assert!(shown.contains("⏎ install 4 and use these"), "{shown}");
+        assert!(shown.contains("⏎ install 5 and use these"), "{shown}");
         k(&mut app, KeyCode::Enter);
         assert!(app.first_run.is_none());
         let words = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
         assert_eq!(
             app.last_cli,
-            Some(words(&["install", "codex", "opencode", "git", "gh", "--confirmed"])),
+            Some(words(&["install", "codex", "agy", "opencode", "git", "gh", "--confirmed"])),
             "what's ticked, as the CLI plans it"
         );
         assert!(Config::path(&app.paths).exists(), "the first run's config is written too");
@@ -9060,7 +8779,7 @@ mod tests {
         });
         let shown = screen(&app);
         assert!(shown.contains("Set up this computer"), "{shown}");
-        assert!(shown.contains("⏎ install 4 · Space toggle"), "{shown}");
+        assert!(shown.contains("⏎ install 5 · Space toggle"), "{shown}");
         assert!(!shown.contains("repositories"), "{shown}");
         app.first_run_key(KeyEvent::new(KeyCode::Char { c: 's' }, Mods::NONE));
         assert!(app.first_run.is_none());
@@ -10614,117 +10333,13 @@ mod tests {
         );
     }
 
-    fn chat_info(id: &str) -> ptyro_core::chats::ChatInfo {
-        serde_json::from_value(serde_json::json!({
-            "id": id, "handle": id, "workspace": "main", "title": format!("chat {id}"),
-            "title_src": "user", "agent": "claude", "profile": "default", "tools": "chat",
-            "pinned": false, "archived": false, "incognito": false,
-            "nodes": 2, "unread": 0, "created_ms": 0, "last_ms": 0, "cost_micro_usd": 0,
-        }))
-        .unwrap()
-    }
-
-    fn shown_chat(app: &App) -> Option<String> {
-        match &app.chat_panel {
-            Some(crate::chats::ChatPanel::View(v)) => v.id.clone(),
-            _ => None,
-        }
-    }
-
-    fn chat_token(app: &App) -> u64 {
-        let Some(crate::chats::ChatPanel::View(v)) = &app.chat_panel else { panic!("no chat") };
-        v.token
-    }
-
     fn toast_text(app: &App) -> String {
         app.toast.as_ref().map(|t| t.text.clone()).unwrap_or_default()
-    }
-
-    #[test]
-    fn a_reply_to_a_message_sent_in_one_chat_never_reopens_it_from_another() {
-        let mut app = app();
-        app.chat_list = vec![chat_info("aaaa"), chat_info("bbbb")];
-        app.open_chat("aaaa");
-        // Sent in A, then B opened before the reply came: B stays.
-        app.open_chat("bbbb");
-        let sent = Pending::ChatSent { chat: "aaaa".into(), text: "hi".into() };
-        app.handle_reply(sent, Ok(Reply::Chat { info: chat_info("aaaa") }));
-        assert_eq!(shown_chat(&app).as_deref(), Some("bbbb"));
-    }
-
-    #[test]
-    fn retry_replaces_the_last_answer_and_edit_says_the_last_message_again() {
-        let mut app = app();
-        app.chat_list = vec![chat_info("aaaa")];
-        app.open_chat("aaaa");
-        let answer = |id: &str, text: &str| {
-            ptyro_core::chat::ChatItem::new(
-                id,
-                ptyro_core::chat::ChatBody::Assistant { text: text.into(), streaming: false },
-            )
-        };
-        app.chat_live(
-            "aaaa".into(),
-            1,
-            true,
-            vec![
-                user_item("n1", "first"),
-                answer("a1", "one"),
-                user_item("n2", "second"),
-                answer("a2", "two"),
-            ],
-        );
-        // Edit: the last message, at once (no picker), its text ready to change.
-        act(&mut app, "chat.edit");
-        let Some(Overlay::Prompt { kind: PromptKind::ChatEdit(c, n), text, title }) = &app.overlay
-        else {
-            panic!("asks for the new words")
-        };
-        assert_eq!((c.as_str(), n.as_str(), text.as_str()), ("aaaa", "n2", "second"));
-        assert!(title.contains("replaced"), "{title}");
-        app.overlay = None;
-        asked(&mut app);
-        act(&mut app, "chat.retry");
-        assert!(asked(&mut app).iter().any(
-            |p| matches!(p, Pending::Done(m) if m == "asked again: the new answer replaces the last one")
-        ));
     }
 
     /// A key typed at the terminal, through everything that routes it.
     fn press(app: &mut App, c: char, mods: crossterm::event::KeyModifiers) {
         app.on_key(&crossterm::event::KeyEvent::new(crossterm::event::KeyCode::Char(c), mods));
-    }
-
-    fn draft(app: &App) -> (String, usize) {
-        let Some(crate::chats::ChatPanel::View(v)) = &app.chat_panel else { panic!("no chat") };
-        (v.draft.clone(), v.at.min(v.draft.chars().count()))
-    }
-
-    #[test]
-    fn the_chats_heading_folds_like_a_project_and_a_chat_opened_from_the_sidebar_takes_the_keys() {
-        use crossterm::event::KeyModifiers as M;
-        let mut app = app();
-        with_project(&mut app);
-        app.focus = Focus::Sidebar;
-        let rows = app.rows();
-        let at = rows.iter().position(|r| *r == Row::Chats("main".into())).expect("CHATS");
-        app.set_sel(&rows, at);
-        let key = crate::tree::chats_key("main");
-        app.run(&Command { action: "nav.open", arg: None });
-        assert!(app.collapsed.contains(&key), "⏎ folds it");
-        assert!(app.chat_panel.is_none() && app.focus == Focus::Sidebar, "and opens nothing");
-        app.run(&Command { action: "nav.select", arg: None });
-        assert!(!app.collapsed.contains(&key), "Space unfolds it");
-        // `m` in the sidebar: the new chat has the keyboard, not the sidebar it came from.
-        press(&mut app, 'm', M::NONE);
-        assert!(matches!(app.chat_panel, Some(crate::chats::ChatPanel::View(_))));
-        assert_eq!(app.focus, Focus::Pane);
-        press(&mut app, 'j', M::NONE);
-        assert_eq!(draft(&app).0, "j", "typed into the chat, not a sidebar move");
-        // The list opened from there too.
-        app.focus = Focus::Sidebar;
-        app.run(&Command { action: "chat.list", arg: None });
-        assert_eq!(app.focus, Focus::Pane);
     }
 
     #[test]
@@ -10766,7 +10381,6 @@ mod tests {
                 Row::Workspace("main".into()),
                 Row::Project("p1".into()),
                 Row::Shells("main".into()),
-                Row::Chats("main".into()),
                 Row::Workspace("side".into()),
             ]
         );
@@ -10818,13 +10432,12 @@ mod tests {
         app.sessions = vec![a.clone()];
         press(&mut app, 'Z', M::SHIFT);
         assert_eq!(app.rows(), [Row::Workspace("main".into())]);
-        // A worktree and chats turned on, under the folded workspace: still all folded, so `Z`
-        // opens it all, those too.
+        // A worktree under the folded workspace: still all folded, so `Z` opens it all, that
+        // too.
         let mut wt = root("p1");
         wt.id = "p1-two".into();
         wt.is_root = false;
         app.worktrees.push(wt);
-        app.config.chat.enabled = !app.config.chat.enabled;
         press(&mut app, 'Z', M::SHIFT);
         let rows = app.rows();
         assert!(rows.contains(&Row::Session(a.id)), "{rows:?}");
@@ -10858,12 +10471,8 @@ mod tests {
         assert_eq!(app.selected_row(), Some(Row::Workspace("main".into())));
         // ⏎ on its header opens it, its levels still folded; h folds it again, l opens it.
         app.run(&Command { action: "nav.open", arg: None });
-        let open = [
-            Row::Workspace("main".into()),
-            Row::Project("p1".into()),
-            Row::Shells("main".into()),
-            Row::Chats("main".into()),
-        ];
+        let open =
+            [Row::Workspace("main".into()), Row::Project("p1".into()), Row::Shells("main".into())];
         assert_eq!(app.rows(), open);
         app.run(&Command { action: "nav.collapse", arg: None });
         assert_eq!(app.rows(), [Row::Workspace("main".into())]);
@@ -10928,166 +10537,6 @@ mod tests {
         assert!(app.collapsed.is_empty() && app.folded_before.is_none());
     }
 
-    #[test]
-    fn backtick_goes_back_and_forth_between_a_chat_and_the_session_under_it() {
-        use crossterm::event::KeyModifiers as M;
-        let mut app = app();
-        let (a, b) = with_agents(&mut app);
-        app.show(a, None);
-        app.chat_list.push(chat_info("cccc"));
-        app.open_chat("cccc");
-        press(&mut app, 'h', M::NONE);
-        press(&mut app, 'i', M::NONE);
-        act(&mut app, "session.last");
-        assert!(app.chat_panel.is_none(), "the session under it");
-        assert_eq!((app.focused_session(), app.focus), (Some(a), Focus::Pane));
-        act(&mut app, "session.last");
-        assert_eq!(draft(&app).0, "hi", "the chat back, as it was left");
-        assert_eq!(app.focus, Focus::Pane);
-        // A session shown from the chat (the sidebar, a finder): ` brings the chat back too.
-        app.show(b, None);
-        assert!(app.chat_panel.is_none() && app.chat_aside.is_some());
-        act(&mut app, "session.last");
-        assert_eq!(draft(&app).0, "hi");
-        // One shown from the panes ends the way back: ` is the previous session again.
-        act(&mut app, "session.last");
-        app.show(a, None);
-        assert!(app.chat_aside.is_none());
-        act(&mut app, "session.last");
-        assert!(app.chat_panel.is_none());
-        assert_eq!(app.focused_session(), Some(b));
-    }
-
-    #[test]
-    fn a_slash_that_isnt_a_command_is_sent_or_kept_never_lost() {
-        let mut app = app();
-        let enter = |app: &mut App, text: &str| {
-            app.new_chat();
-            app.chat_paste(text);
-            app.chat_key(KeyEvent::new(KeyCode::Enter, Mods::NONE));
-        };
-        let sent = |app: &App| match &app.chat_panel {
-            Some(crate::chats::ChatPanel::View(v)) => {
-                v.view.items.iter().find_map(|i| match &i.body {
-                    ptyro_core::chat::ChatBody::User { text } => Some(text.clone()),
-                    _ => None,
-                })
-            }
-            _ => None,
-        };
-        // A path is a message; `//` sends one `/`.
-        enter(&mut app, "/etc/hosts: what is it?");
-        assert_eq!(sent(&app).as_deref(), Some("/etc/hosts: what is it?"));
-        enter(&mut app, "//retry is a word");
-        assert_eq!(sent(&app).as_deref(), Some("/retry is a word"));
-        // A mistyped command stays in the composer, with how to send it.
-        enter(&mut app, "/agnet codex");
-        assert_eq!(sent(&app), None);
-        assert_eq!(draft(&app).0, "/agnet codex");
-        assert!(toast_text(&app).contains("//"), "{}", toast_text(&app));
-    }
-
-    #[test]
-    fn an_at_in_the_composer_offers_the_chats_folders() {
-        use crossterm::event::KeyModifiers as M;
-        let mut app = app();
-        let mut c = chat_info("cccc");
-        c.folders = vec!["~/notes".into(), "/srv/docs".into()];
-        app.chat_list.push(c);
-        app.open_chat("cccc");
-        for ch in "look in @".chars() {
-            press(&mut app, ch, M::NONE);
-        }
-        let suggest = |app: &App| match &app.chat_panel {
-            Some(crate::chats::ChatPanel::View(v)) => v.view.suggest.clone().unwrap_or_default(),
-            _ => String::new(),
-        };
-        assert!(suggest(&app).contains("[~/notes]  /srv/docs"), "{}", suggest(&app));
-        app.chat_key(KeyEvent::new(KeyCode::Down, Mods::NONE));
-        assert!(suggest(&app).contains("[/srv/docs]"), "{}", suggest(&app));
-        app.chat_key(KeyEvent::new(KeyCode::Tab, Mods::NONE));
-        assert_eq!(draft(&app).0, "look in /srv/docs ");
-        assert_eq!(suggest(&app), "", "done: no more suggestion");
-        // Narrowed by what follows the `@`; none matching says so; ⏎ puts one in, not sends.
-        for ch in "and @no".chars() {
-            press(&mut app, ch, M::NONE);
-        }
-        assert!(suggest(&app).starts_with("[~/notes]"), "{}", suggest(&app));
-        app.chat_key(KeyEvent::new(KeyCode::Enter, Mods::NONE));
-        assert_eq!(draft(&app).0, "look in /srv/docs and ~/notes ");
-        press(&mut app, '@', M::NONE);
-        press(&mut app, 'z', M::NONE);
-        assert!(suggest(&app).contains("no folder"), "{}", suggest(&app));
-    }
-
-    #[test]
-    fn the_chat_composer_edits_like_a_shell_line() {
-        use crossterm::event::KeyModifiers as M;
-        let mut app = app();
-        app.new_chat();
-        for c in "world".chars() {
-            press(&mut app, c, M::NONE);
-        }
-        press(&mut app, 'a', M::CONTROL);
-        assert_eq!(draft(&app), ("world".into(), 0), "C-a: the start");
-        for c in "hello ".chars() {
-            press(&mut app, c, M::NONE);
-        }
-        assert_eq!(draft(&app), ("hello world".into(), 6), "typed at the cursor");
-        press(&mut app, 'k', M::CONTROL);
-        assert_eq!(draft(&app), ("hello ".into(), 6), "C-k: to the end");
-        press(&mut app, 'w', M::CONTROL);
-        assert_eq!(draft(&app), ("".into(), 0), "C-w: the word before");
-        for c in "one two".chars() {
-            press(&mut app, c, M::NONE);
-        }
-        app.chat_key(KeyEvent::new(KeyCode::Left, Mods::NONE));
-        app.chat_key(KeyEvent::new(KeyCode::Left, Mods::NONE));
-        app.chat_key(KeyEvent::new(KeyCode::Backspace, Mods::NONE));
-        assert_eq!(draft(&app), ("one wo".into(), 4), "←, then ⌫ before the cursor");
-        press(&mut app, 'e', M::CONTROL);
-        // A second line: the keys keep to the cursor's line.
-        app.chat_key(KeyEvent::new(KeyCode::Char { c: 'j' }, Mods(Mods::CTRL)));
-        for c in "three".chars() {
-            press(&mut app, c, M::NONE);
-        }
-        press(&mut app, 'a', M::CONTROL);
-        assert_eq!(draft(&app), ("one wo\nthree".into(), 7), "C-a: this line's start");
-        app.chat_key(KeyEvent::new(KeyCode::End, Mods::NONE));
-        press(&mut app, 'u', M::CONTROL);
-        assert_eq!(draft(&app), ("one wo\n".into(), 7), "C-u: this line only");
-        // The cursor is drawn where it is: on the first line, after `one`.
-        app.chat_key(KeyEvent::new(KeyCode::Backspace, Mods::NONE));
-        press(&mut app, 'a', M::CONTROL);
-        for _ in 0..3 {
-            app.chat_key(KeyEvent::new(KeyCode::Right, Mods::NONE));
-        }
-        let Some(crate::chats::ChatPanel::View(v)) = &app.chat_panel else { panic!() };
-        let area = ratatui::layout::Rect::new(0, 0, 40, 10);
-        let mut buf = ratatui::buffer::Buffer::empty(area);
-        let cur = crate::chat::draw(&v.view, &mut buf, area, &app.theme, app.depth, true);
-        assert_eq!(cur, Some(ratatui::layout::Position::new(5, 9)), "`› one` then the cursor");
-        // A paste goes in at the cursor.
-        app.chat_paste("!");
-        assert_eq!(draft(&app), ("one! wo".into(), 4));
-    }
-
-    #[test]
-    fn the_chat_lists_search_operators_arent_title_text() {
-        let mut app = app();
-        app.chat_list = vec![chat_info("aaaa"), chat_info("cccc")];
-        app.open_chat_list(None);
-        let count = |app: &App| match &app.chat_panel {
-            Some(crate::chats::ChatPanel::List(l)) => app.list_rows(l).len(),
-            _ => 0,
-        };
-        assert_eq!(count(&app), 2);
-        if let Some(crate::chats::ChatPanel::List(l)) = &mut app.chat_panel {
-            l.query = "by:meaning chat aaaa".into();
-        }
-        assert_eq!(count(&app), 1);
-    }
-
     /// What the TUI asked the daemon since the last call (not connected: each comes back).
     fn asked(app: &mut App) -> Vec<Pending> {
         let mut out = Vec::new();
@@ -11097,486 +10546,6 @@ mod tests {
             }
         }
         out
-    }
-
-    fn view(app: &App) -> &crate::chats::ChatViewState {
-        let Some(crate::chats::ChatPanel::View(v)) = &app.chat_panel else { panic!("no chat") };
-        v
-    }
-
-    fn ckey(app: &mut App, code: KeyCode) {
-        app.chat_key(KeyEvent::new(code, Mods::NONE));
-    }
-
-    fn user_item(id: &str, text: &str) -> ptyro_core::chat::ChatItem {
-        ptyro_core::chat::ChatItem::new(id, ptyro_core::chat::ChatBody::User { text: text.into() })
-    }
-
-    #[test]
-    fn a_new_chat_made_late_finds_its_own_composer_not_the_next_one() {
-        let mut app = app();
-        app.new_chat();
-        app.chat_paste("hello");
-        let first = chat_token(&app);
-        ckey(&mut app, KeyCode::Enter);
-        // Esc at once, and another new chat with its own choices.
-        ckey(&mut app, KeyCode::Esc);
-        assert!(app.chat_panel.is_none());
-        app.new_chat();
-        app.chat_picked("codex".into(), None);
-        app.overlay = None;
-        app.chat_paste("second");
-        app.handle_reply(
-            Pending::ChatMade { text: "hello".into(), token: first },
-            Ok(Reply::Chat { info: chat_info("aaaa") }),
-        );
-        let v = view(&app);
-        assert!(v.id.is_none() && v.agent.as_deref() == Some("codex") && v.draft == "second");
-        assert!(toast_text(&app).contains("open it"), "{}", toast_text(&app));
-        // A refusal of the first is no business of this composer either.
-        app.chat_not_made(first, "hello".into(), "refused".into());
-        assert_eq!(view(&app).draft, "second");
-        // Its own reply makes it that chat, with what was typed meanwhile kept.
-        let mine = chat_token(&app);
-        app.handle_reply(
-            Pending::ChatMade { text: "second".into(), token: mine },
-            Ok(Reply::Chat { info: chat_info("bbbb") }),
-        );
-        assert_eq!(view(&app).id.as_deref(), Some("bbbb"));
-        assert_eq!(view(&app).draft, "second", "the draft stays");
-    }
-
-    #[test]
-    fn a_slow_reply_is_offered_and_each_chat_keeps_its_draft() {
-        let mut app = app();
-        app.chat_list = vec![chat_info("aaaa"), chat_info("bbbb")];
-        app.open_chat("aaaa");
-        let origin = app.chat_shown_key();
-        app.open_chat("bbbb");
-        app.chat_paste("half a thought");
-        // A fork asked for in A arrives while B is being typed in: B stays.
-        app.handle_reply(Pending::ChatOpen(origin), Ok(Reply::Chat { info: chat_info("cccc") }));
-        assert_eq!(shown_chat(&app).as_deref(), Some("bbbb"));
-        assert_eq!(view(&app).draft, "half a thought");
-        assert!(toast_text(&app).contains("ready"), "{}", toast_text(&app));
-        act(&mut app, "toast.act");
-        assert_eq!(shown_chat(&app).as_deref(), Some("cccc"), "the offer opens it");
-        // B's draft waited for it.
-        app.open_chat("bbbb");
-        assert_eq!(view(&app).draft, "half a thought");
-        // Asked from what is still shown: it opens at once.
-        let origin = app.chat_shown_key();
-        app.handle_reply(Pending::ChatOpen(origin), Ok(Reply::Chat { info: chat_info("dddd") }));
-        assert_eq!(shown_chat(&app).as_deref(), Some("dddd"));
-    }
-
-    #[test]
-    fn an_archived_chat_keeps_its_header_and_only_its_own_view_closes() {
-        let mut app = app();
-        with_project(&mut app);
-        let mut a = chat_info("aaaa");
-        a.cost_micro_usd = 12_000;
-        app.chat_list = vec![a.clone(), chat_info("bbbb")];
-        app.open_chat("aaaa");
-        // Archived elsewhere (the CLI): it leaves the list but the view still knows it.
-        let mut archived = a.clone();
-        archived.archived = true;
-        app.chat_updated(archived.clone());
-        let shown = screen(&app);
-        assert!(shown.contains("chat aaaa") && shown.contains("$0.012"), "{shown}");
-        assert!(!shown.contains("new chat"), "{shown}");
-        // `x` on another chat's row archives that one; this view stays.
-        app.chat_updated(a);
-        app.focus = Focus::Sidebar;
-        let rows = app.rows();
-        let at = rows.iter().position(|r| *r == Row::Chat("bbbb".into())).unwrap();
-        app.set_sel(&rows, at);
-        asked(&mut app);
-        press(&mut app, 'x', crossterm::event::KeyModifiers::NONE);
-        assert_eq!(shown_chat(&app).as_deref(), Some("aaaa"));
-        assert!(asked(&mut app).iter().any(|p| matches!(p, Pending::Done(m) if m == "archived")));
-        // An archived chat's `x` brings it back, whatever list is shown.
-        app.chat_updated(archived);
-        app.focus = Focus::Pane;
-        act(&mut app, "chat.archive");
-        assert!(
-            asked(&mut app)
-                .iter()
-                .any(|p| matches!(p, Pending::Done(m) if m == "back from the archive"))
-        );
-        assert!(app.chat_panel.is_none(), "its own view goes");
-    }
-
-    #[test]
-    fn edit_on_a_chat_row_opens_it_then_asks_for_its_last_message_again() {
-        let mut app = app();
-        with_project(&mut app);
-        app.chat_list = vec![chat_info("aaaa"), chat_info("bbbb")];
-        app.open_chat("aaaa");
-        app.focus = Focus::Sidebar;
-        let rows = app.rows();
-        let at = rows.iter().position(|r| *r == Row::Chat("bbbb".into())).unwrap();
-        app.set_sel(&rows, at);
-        act(&mut app, "chat.edit");
-        assert_eq!(shown_chat(&app).as_deref(), Some("bbbb"), "the row's chat, not the one open");
-        assert!(app.overlay.is_none(), "its messages aren't here yet");
-        app.chat_live("bbbb".into(), 1, true, vec![user_item("n1", "how do lifetimes work")]);
-        let Some(Overlay::Prompt { kind: PromptKind::ChatEdit(c, n), text, .. }) = &app.overlay
-        else {
-            panic!("asks for the new words")
-        };
-        assert_eq!(
-            (c.as_str(), n.as_str(), text.as_str()),
-            ("bbbb", "n1", "how do lifetimes work")
-        );
-        // Find in a chat from the list: that chat opens and the answer is found there.
-        app.overlay = None;
-        app.open_chat_list(None);
-        act(&mut app, "chat.find_in");
-        let Some(Overlay::Prompt { kind: PromptKind::ChatFindIn(c), .. }) = &app.overlay else {
-            panic!("asks what")
-        };
-        let c = c.clone();
-        app.overlay = None;
-        app.find_in_chat(&c, "lifetimes");
-        assert!(view(&app).view.highlight.is_some());
-    }
-
-    #[test]
-    fn the_chat_lists_message_hits_are_selected_scrolled_to_and_clicked() {
-        let mut app = app();
-        app.chat_list = (0..30).map(|i| chat_info(&format!("c{i:03}"))).collect();
-        app.open_chat_list(None);
-        let hit: ptyro_core::chats::ChatHit = serde_json::from_value(serde_json::json!({
-            "chat": chat_info("c007"), "node": "n9", "kind": "user", "snippet": "the needle",
-            "how": "words", "rank": 1, "at_ms": 0,
-        }))
-        .unwrap();
-        if let Some(crate::chats::ChatPanel::List(l)) = &mut app.chat_panel {
-            l.hits = vec![hit];
-            l.sel = 30;
-        }
-        let shown = screen(&app);
-        assert!(shown.contains("the needle"), "the hit is scrolled to: {shown}");
-        let y = shown.lines().position(|l| l.contains("the needle")).unwrap() as u16;
-        let area = app.main_area();
-        assert_eq!(crate::chats::list_row_at(&app, area, y), Some(30));
-        let click = crossterm::event::MouseEvent {
-            kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
-            column: area.x + 4,
-            row: y,
-            modifiers: crossterm::event::KeyModifiers::NONE,
-        };
-        app.on_mouse(&click);
-        assert_eq!(shown_chat(&app).as_deref(), Some("c007"));
-        assert_eq!(view(&app).focus.as_deref(), Some("n9"), "at that message");
-    }
-
-    #[test]
-    fn a_machine_going_offline_is_said_once_and_coming_back_follows_again() {
-        use ptyro_core::model::MachineState as S;
-        let mut app = app();
-        with_laptop2(&mut app, S::Online);
-        let mut c = chat_info("rrrr");
-        c.machine = Some("laptop2".into());
-        c.workspace = "laptop2:work".into();
-        app.chat_list = vec![c];
-        app.open_chat("rrrr");
-        let notices = |app: &App| view(app).view.items.len();
-        for state in [S::Offline, S::Connecting, S::Offline, S::Connecting, S::Offline] {
-            app.on_event(DomainEvent::MachineUpdated { info: machine("laptop2", state) });
-        }
-        assert_eq!(notices(&app), 1, "one notice for one outage");
-        app.on_event(DomainEvent::MachineUpdated { info: machine("laptop2", S::Online) });
-        app.on_event(DomainEvent::MachineUpdated { info: machine("laptop2", S::Offline) });
-        assert_eq!(notices(&app), 2, "a new outage is news");
-        // Its row in the list says since when.
-        app.open_chat_list(None);
-        assert!(screen(&app).contains("offline since"), "{}", screen(&app));
-        app.open_chat("rrrr");
-        // Hidden with its workspace there: said so, not "deleted".
-        let mut m = machine("laptop2", S::Online);
-        m.hidden = vec!["work".into()];
-        app.on_event(DomainEvent::MachineUpdated { info: m });
-        app.on_event(DomainEvent::ChatRemoved {
-            id: "rrrr".into(),
-            machine: Some("laptop2".into()),
-        });
-        assert!(shown_chat(&app).is_none(), "back to the list it was opened from");
-        assert!(toast_text(&app).contains("hidden"), "{}", toast_text(&app));
-    }
-
-    #[test]
-    fn session_keys_over_the_chat_panel_never_reach_the_hidden_session() {
-        use crossterm::event::KeyModifiers as M;
-        let mut app = app();
-        let (a, _) = with_agents(&mut app);
-        app.chat_list = vec![chat_info("aaaa")];
-        app.open_chat_list(None);
-        press(&mut app, 'q', M::CONTROL);
-        press(&mut app, 'X', M::SHIFT);
-        let Some(Overlay::Confirm { text, .. }) = &app.overlay else { panic!("asks") };
-        assert!(text.contains("chat aaaa"), "the list's chat: {text}");
-        app.overlay = None;
-        app.new_chat();
-        press(&mut app, 'q', M::CONTROL);
-        press(&mut app, 'x', M::NONE);
-        assert!(app.overlay.is_none(), "no stop asked for");
-        assert!(app.session(a).is_some());
-    }
-
-    #[test]
-    fn ctrl_c_stops_a_working_answer_whatever_the_draft_and_card_letters_are_typed() {
-        use crossterm::event::KeyModifiers as M;
-        let mut app = app();
-        let mut c = chat_info("aaaa");
-        c.status = Some(ptyro_core::status::AgentStatus::Working);
-        app.chat_list = vec![c];
-        app.open_chat("aaaa");
-        app.chat_paste("next question");
-        asked(&mut app);
-        press(&mut app, 'c', M::CONTROL);
-        assert_eq!(view(&app).draft, "next question", "kept");
-        assert!(asked(&mut app).iter().any(|p| matches!(p, Pending::Done(m) if m == "stopped")));
-        // Idle: C-c clears the draft.
-        app.chat_list[0].status = Some(ptyro_core::status::AgentStatus::Idle);
-        press(&mut app, 'c', M::CONTROL);
-        assert_eq!(view(&app).draft, "");
-        // A card waiting: `y` is a letter, `a` answers.
-        let card = ptyro_core::chat::ChatItem::new(
-            "p",
-            ptyro_core::chat::ChatBody::Permission {
-                request: "r".into(),
-                tool: "Bash".into(),
-                title: "ls".into(),
-                options: ptyro_core::chat::PermOption::standard(),
-                decided: None,
-            },
-        );
-        app.chat_live("aaaa".into(), 1, true, vec![card]);
-        press(&mut app, 'y', M::NONE);
-        assert_eq!(view(&app).draft, "y", "typing \"yes\" isn't an answer");
-        ckey(&mut app, KeyCode::Esc);
-        asked(&mut app);
-        press(&mut app, 'a', M::NONE);
-        assert_eq!(view(&app).draft, "");
-        assert!(asked(&mut app).iter().any(|p| matches!(p, Pending::Done(m) if m.is_empty())));
-    }
-
-    #[test]
-    fn esc_goes_back_where_the_chat_was_opened_from() {
-        let mut app = app();
-        app.chat_list = vec![chat_info("aaaa")];
-        // A chat opened from the list: back to the list.
-        app.open_chat_list(Some("main".into()));
-        app.open_chat("aaaa");
-        ckey(&mut app, KeyCode::Esc);
-        assert!(matches!(app.chat_panel, Some(crate::chats::ChatPanel::List(_))));
-        // A new chat started from the list: back to the list.
-        app.open_chat_list(Some("main".into()));
-        press(&mut app, 'm', crossterm::event::KeyModifiers::NONE);
-        assert!(view(&app).id.is_none());
-        ckey(&mut app, KeyCode::Esc);
-        assert!(matches!(app.chat_panel, Some(crate::chats::ChatPanel::List(_))));
-    }
-
-    #[test]
-    fn a_new_chat_takes_its_agent_title_and_a_folder_before_its_first_message() {
-        let mut app = app();
-        app.new_chat();
-        for line in ["/agent codex", "/title release notes"] {
-            app.chat_paste(line);
-            ckey(&mut app, KeyCode::Enter);
-        }
-        assert_eq!(view(&app).agent.as_deref(), Some("codex"));
-        assert_eq!(view(&app).title.as_deref(), Some("release notes"));
-        // C-o: the agent, then a folder.
-        press(&mut app, 'o', crossterm::event::KeyModifiers::CONTROL);
-        assert!(matches!(
-            app.overlay,
-            Some(Overlay::Picker { purpose: Purpose::ChatAgent(None), .. })
-        ));
-        app.overlay = None;
-        app.chat_picked("claude".into(), None);
-        assert!(matches!(
-            app.overlay,
-            Some(Overlay::Prompt { kind: PromptKind::ChatFolder(None), .. })
-        ));
-        app.overlay = None;
-        // Its first message: ⏎ waits for it.
-        app.chat_paste("hi");
-        ckey(&mut app, KeyCode::Enter);
-        assert!(view(&app).sending);
-    }
-
-    #[test]
-    fn the_chat_lists_paste_searches_and_its_filters_and_tab_keep_its_workspace() {
-        let mut app = app();
-        let mut pinned = chat_info("pppp");
-        pinned.pinned = true;
-        app.chat_list = vec![pinned, chat_info("aaaa")];
-        app.open_chat_list(Some("main".into()));
-        asked(&mut app);
-        app.chat_paste("redis");
-        assert!(asked(&mut app).iter().any(|p| matches!(p, Pending::ChatHits(q) if q == "redis")));
-        ckey(&mut app, KeyCode::Esc);
-        let rows = |app: &App| match &app.chat_panel {
-            Some(crate::chats::ChatPanel::List(l)) => app.list_rows(l).len(),
-            _ => 0,
-        };
-        assert_eq!(rows(&app), 2);
-        // `s`: needs you (none), working (none), unread (none), pinned (one).
-        for _ in 0..4 {
-            press(&mut app, 's', crossterm::event::KeyModifiers::NONE);
-        }
-        assert_eq!(rows(&app), 1);
-        assert!(screen(&app).contains("pinned only"));
-        // Tab: every workspace, then back to the one it was opened for.
-        app.workspace = "elsewhere".into();
-        let ws = |app: &App| match &app.chat_panel {
-            Some(crate::chats::ChatPanel::List(l)) => l.workspace.clone(),
-            _ => None,
-        };
-        ckey(&mut app, KeyCode::Tab);
-        assert_eq!(ws(&app), None);
-        ckey(&mut app, KeyCode::Tab);
-        assert_eq!(ws(&app).as_deref(), Some("main"));
-        // The selected chat's preview, under it.
-        app.got_preview(
-            "pppp",
-            vec![
-                serde_json::from_value(serde_json::json!({
-                    "id": "n1", "at_ms": 0, "t": "user", "text": "what about redis"
-                }))
-                .unwrap(),
-            ],
-        );
-        assert!(screen(&app).contains("› what about redis"), "{}", screen(&app));
-        // ⏎ while typing opens what is selected.
-        press(&mut app, '/', crossterm::event::KeyModifiers::NONE);
-        ckey(&mut app, KeyCode::Enter);
-        assert_eq!(shown_chat(&app).as_deref(), Some("pppp"));
-    }
-
-    #[test]
-    fn the_chat_keys_are_rebindable_and_the_hints_follow() {
-        let c = Config::parse(
-            "[keys]\n\"chat:C-y\" = \"chat.find_in\"\n\"chat:C-f\" = \"none\"\n\"chatlist:p\" = \"chat.pin\"\n",
-        )
-        .unwrap();
-        let (map, errors) = Keymap::new(&c);
-        assert!(errors.is_empty(), "{errors:?}");
-        let mut app = app();
-        app.keymap = map;
-        app.chat_list = vec![chat_info("aaaa")];
-        app.open_chat("aaaa");
-        assert!(screen(&app).contains("C-y find"), "{}", screen(&app));
-        press(&mut app, 'y', crossterm::event::KeyModifiers::CONTROL);
-        assert!(matches!(
-            app.overlay,
-            Some(Overlay::Prompt { kind: PromptKind::ChatFindIn(_), .. })
-        ));
-        app.overlay = None;
-        app.open_chat_list(None);
-        asked(&mut app);
-        press(&mut app, 'p', crossterm::event::KeyModifiers::NONE);
-        assert!(asked(&mut app).iter().any(|p| matches!(p, Pending::Done(m) if m == "pinned")));
-    }
-
-    #[test]
-    fn menus_offer_what_applies_and_toasts_offer_the_fix() {
-        let mut app = app();
-        app.chat_list = vec![chat_info("aaaa")];
-        let a = app.chat_actions_for("aaaa");
-        for x in ["chat.retry", "chat.edit", "chat.cite", "chat.find_in", "chat.task"] {
-            assert!(a.contains(&x), "{x}");
-        }
-        assert!(!a.contains(&"chat.stop"), "nothing to stop");
-        // A new chat's menu: its own choices.
-        app.new_chat();
-        act(&mut app, "row.menu");
-        let Some(Overlay::Picker { palette, .. }) = &app.overlay else { panic!("a menu") };
-        assert_eq!(palette.item(0).label, "chat.agent");
-        app.overlay = None;
-        app.close_chat();
-        // Nothing selected: the list is offered; chats off: switching them on is.
-        act(&mut app, "chat.rename");
-        assert!(matches!(
-            app.toast.as_ref().and_then(|t| t.offer.as_ref()).map(|o| &o.then),
-            Some(Then::Run(Command { action: "chat.list", .. }))
-        ));
-        app.config.chat.enabled = false;
-        app.new_chat();
-        assert!(matches!(
-            app.toast.as_ref().and_then(|t| t.offer.as_ref()).map(|o| &o.then),
-            Some(Then::Set { key, .. }) if key == "chat.enabled"
-        ));
-    }
-
-    #[test]
-    fn the_chats_headings_plus_starts_a_chat_there() {
-        let mut app = app();
-        with_project(&mut app);
-        app.chat_list = vec![chat_info("ffff")];
-        let y = sidebar(&app).iter().position(|l| l.contains("CHATS")).unwrap() as u16;
-        let side = app.sidebar_area().unwrap();
-        let click = crossterm::event::MouseEvent {
-            kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
-            column: side.x + crate::chats::HEADING_PLUS + 2,
-            row: y,
-            modifiers: crossterm::event::KeyModifiers::NONE,
-        };
-        app.on_mouse(&click);
-        assert!(view(&app).id.is_none(), "a new chat");
-        assert_eq!(view(&app).workspace, "main");
-        assert!(!app.collapsed.contains(&crate::tree::chats_key("main")), "not folded");
-        // Empty, incognito: says nothing is kept.
-        act(&mut app, "chat.incognito");
-        assert!(screen(&app).contains("Incognito: nothing of it is kept"), "{}", screen(&app));
-    }
-
-    #[test]
-    fn a_refused_message_goes_back_in_front_of_what_was_typed_since() {
-        let mut app = app();
-        app.chat_list = vec![chat_info("aaaa")];
-        app.open_chat("aaaa");
-        app.chat_paste("first");
-        ckey(&mut app, KeyCode::Enter);
-        app.chat_paste("more");
-        app.chat_sent("aaaa", "first".into(), Some("refused".into()));
-        assert_eq!(view(&app).draft, "first\nmore");
-        // Refused while another chat is shown: kept for when it opens again.
-        app.close_chat();
-        app.chat_sent("aaaa", "again".into(), Some("refused".into()));
-        app.open_chat("aaaa");
-        assert_eq!(view(&app).draft, "again\nfirst\nmore");
-    }
-
-    #[test]
-    fn chats_switched_off_or_on_in_the_file_take_effect_at_once() {
-        let home = tempfile::tempdir().unwrap();
-        let h = home.path().to_path_buf();
-        let paths = Paths::resolve(|k| (k == "PTYRO_HOME").then(|| h.clone())).unwrap();
-        let connect = ConnectOptions::new(paths.clone(), ptyro_protocol::ClientKind::Tui);
-        let mut app = App::new(
-            Options::default(),
-            connect,
-            paths.clone(),
-            Config::default(),
-            false,
-            Rect::new(0, 0, 100, 30),
-        );
-        let file = Config::path(&paths);
-        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-        app.chat_list = vec![chat_info("aaaa")];
-        app.open_chat("aaaa");
-        std::fs::write(&file, "[chat]\nenabled = false\n").unwrap();
-        app.reload_config_with(false);
-        assert!(app.chat_panel.is_none(), "off: the open chat goes");
-        asked(&mut app);
-        std::fs::write(&file, "[chat]\nenabled = true\n").unwrap();
-        app.reload_config_with(false);
-        assert!(asked(&mut app).iter().any(|p| matches!(p, Pending::Chats)), "on: fetched");
     }
 
     // ── SHELLS (SPEC §23.6, ROADMAP SH.2) ──────────────────────────────────────
@@ -11611,10 +10580,6 @@ mod tests {
         let at = rows.iter().position(|r| *r == Row::Shells("main".into())).expect("SHELLS");
         assert_eq!(rows[at + 1], Row::Session(one.id), "by number, not by age");
         assert_eq!(rows[at + 2], Row::Session(two.id));
-        assert!(
-            rows.iter().position(|r| *r == Row::Chats("main".into())).is_none_or(|c| c > at),
-            "before CHATS"
-        );
         // `C-q 1…9` count the other sessions; a shell's number is its own.
         let numbered = app.numbered();
         assert_eq!(numbered.first(), Some(&agent));
@@ -11648,14 +10613,14 @@ mod tests {
         let alt3 = KeyEvent::new(KeyCode::Char { c: '3' }, Mods(Mods::ALT));
         let c = app.keymap.lookup(Table::Global, alt3).expect("M-3");
         assert_eq!((c.action, c.number()), ("shells.go", Some(3)));
-        // Global means anywhere: a chat that has the keyboard doesn't swallow them, and the
-        // chat waits aside for `session.last`.
-        app.run(&Command { action: "chat.new", arg: None });
-        assert!(app.chat_panel.is_some() && app.focus == Focus::Pane);
+        // Global means anywhere: the Library, which has the keyboard, doesn't swallow them, and
+        // waits aside for `session.last`.
+        app.run(&Command { action: "kb.open", arg: None });
+        assert!(app.over.is_some() && app.focus == Focus::Pane);
         press(&mut app, '2', crossterm::event::KeyModifiers::ALT);
-        assert!(app.chat_panel.is_none(), "the chat stepped aside");
+        assert!(app.over.is_none(), "the Library stepped aside");
         assert_eq!(app.focused_session(), Some(two.id));
-        assert!(app.chat_aside.is_some(), "`session.last` brings it back");
+        assert!(app.over_aside.is_some(), "`session.last` brings it back");
         let mut config = Config::default();
         config.shell.alt_digits = false;
         let (off, _) = crate::keymap::Keymap::new(&config);

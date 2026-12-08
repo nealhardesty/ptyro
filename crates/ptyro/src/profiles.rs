@@ -75,7 +75,8 @@ pub enum ProfileCmd {
         #[arg(long)]
         json: bool,
     },
-    /// Log in: run the tool's own login flow under the profile (claude, codex, opencode, gh)
+    /// Log in: run the tool's own login flow under the profile (claude, codex, opencode, gh;
+    /// agy has one account, the default profile's)
     Login {
         #[arg(add = ArgValueCandidates::new(crate::complete::profiles), value_parser = addr)]
         name: String,
@@ -527,11 +528,19 @@ pub(crate) async fn login(
     attaching: bool,
 ) -> Result<(ptyro_client::Client, ptyro_core::session::SessionInfo), Error> {
     let argv = ptyro_agents::login_argv(target).ok_or_else(|| {
-        Error::invalid(format!("can't log in to {target:?}: use claude, codex, opencode or gh"))
+        Error::invalid(format!(
+            "can't log in to {target:?}: use claude, codex, agy, opencode or gh"
+        ))
     })?;
     let config = load(ctx)?;
     if !profile::exists(&config, name) {
         return Err(missing(name, profile::names(&config)));
+    }
+    // Nothing relocates Antigravity's folder: its one sign-in is every profile's.
+    if target == "agy" && name != DEFAULT_PROFILE {
+        return Err(Error::invalid(format!(
+            "Antigravity has one account per user, shared by every profile (nothing moves its ~/.gemini), so profile {name} can't have its own: `ptyro login agy` signs it in"
+        )));
     }
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| "/".into());
     let c = ctx.connect(true).await?;

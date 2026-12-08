@@ -172,18 +172,12 @@ impl Daemon {
                         ProcessState::Exited { signal: Some(_), .. } | ProcessState::Failed { .. }
                     );
                 // `[ui] agent_exit = "close"`: an agent that exited cleanly, or that someone
-                // stopped, goes; a crashed one stays to be looked at. Not a chat's engine, and not
-                // while the daemon itself stops.
+                // stopped, goes; a crashed one stays to be looked at. Not while the daemon itself
+                // stops.
                 let agent_closes = kind == SessionKind::Agent
                     && state != ProcessState::Dormant
                     && !s.hibernating.load(Ordering::Relaxed)
                     && !s.is_quick()
-                    && s.meta
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .place
-                        .chat
-                        .is_none()
                     && !*self.shutdown.borrow()
                     && self.config.reading().ui.agent_exit == ptyro_core::config::AgentExit::Close
                     && (s.stop_asked.load(Ordering::Relaxed)
@@ -301,15 +295,6 @@ impl Daemon {
                         changed = true;
                     }
                 }
-                // A chat's engine: its messages are chat text, which lives in `chat.db` only
-                // (SPEC §22.4), never in this session's row.
-                Signal::Prompt { .. }
-                    if s.meta
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .place
-                        .chat
-                        .is_some() => {}
                 Signal::Prompt { text } => {
                     let first = {
                         let mut m =
@@ -398,12 +383,9 @@ impl Daemon {
     }
 
     /// Whether its turns are the agent's own turn ends (`Signal::TurnEnd`: hooks, `notify`,
-    /// OSC 7501 `done`, a structured driver) rather than every working → idle. Startup noise
+    /// OSC 7501 `done`) rather than every working → idle. Startup noise
     /// (output, an agent's own "working" while it loads) then never counts as a turn.
     pub(crate) fn counts_turn_ends(&self, s: &Session) -> bool {
-        if s.structured.is_some() {
-            return true;
-        }
         if s.kind() != SessionKind::Agent {
             return false;
         }
@@ -501,7 +483,7 @@ impl Daemon {
         kind: AttentionKind,
         text: String,
     ) {
-        if self.watched(s.id) || !self.chat_wants(s, kind) {
+        if self.watched(s.id) {
             return;
         }
         // A quick terminal is quiet (UX1.25), but an agent started in it that waits for you
@@ -676,14 +658,6 @@ impl Daemon {
     /// recognises the input box, or (for programs that never sent a confident status) the screen
     /// has been quiet for 1.5 s after output. Never while it's blocked on a dialog.
     fn readiness(&self, s: &Session) -> Readiness {
-        // A structured session says exactly when it's ready (M10).
-        if s.structured.is_some() {
-            return match s.status() {
-                Some(AgentStatus::Idle | AgentStatus::Done) => Readiness::Ready,
-                Some(AgentStatus::Blocked) => Readiness::Blocked,
-                _ => Readiness::NotYet,
-            };
-        }
         let adapter = ptyro_agents::adapter(&s.adapter().unwrap_or_else(|| "generic".into()));
         let (record, never_high) = {
             let e = s.engine.locked();
@@ -726,7 +700,7 @@ impl Daemon {
         }
         s.record_event("prompt", serde_json::json!({ "chars": text.chars().count() }));
         let _ = self.events.send(DomainEvent::SessionUpdated { info: self.info(s) });
-        if enter && s.structured.is_none() && !text.is_empty() && !text.contains('\n') {
+        if enter && !text.is_empty() && !text.contains('\n') {
             self.check_taken(s, text);
         }
     }
@@ -914,15 +888,6 @@ impl Daemon {
         if !s.is_live() {
             return;
         }
-        if let Some(st) = &s.structured {
-            // End a turn in progress, give it a moment, then stop the process.
-            if s.status() == Some(AgentStatus::Working) {
-                st.interrupt();
-                let _ = tokio::time::timeout(Duration::from_secs(3), s.wait_exit()).await;
-            }
-            let _ = s.kill(None).await;
-            return;
-        }
         if s.kind() == SessionKind::Agent
             && let Some(a) = s.adapter()
         {
@@ -1011,11 +976,6 @@ impl Daemon {
                     resume: Some(conv),
                     prompt: None,
                     command: None,
-                    // Only a chat's engine runs structured: a session someone started
-                    // structured before that was removed (2026-11-17) comes back in its
-                    // agent's own terminal UI, in the same conversation.
-                    structured: m.structured.is_some() && m.place.chat.is_some(),
-                    params: None,
                 }),
             })
             .await?;
@@ -1052,12 +1012,7 @@ impl Daemon {
             )));
         }
         let adapter = s.adapter().unwrap_or_else(|| "generic".into());
-        if let Some(st) = &s.structured {
-            // Through the protocol: an exact decision (M10).
-            if !st.answer(decision) {
-                return Err(Error::conflict("no permission request is open"));
-            }
-        } else if adapter == "opencode" {
+        if adapter == "opencode" {
             self.opencode_answer(&s, decision).await?;
         } else if adapter == "claude" && self.answer_held(s.id, decision) {
             // Exact, through the held hook (M9.5).
@@ -1224,11 +1179,6 @@ impl Daemon {
         let now = now_ms();
         for s in self.sessions() {
             if s.kind() != SessionKind::Agent || !s.is_live() {
-                continue;
-            }
-            // A chat's engine hibernates by `[chat] hibernate_after` (`chats.rs`).
-            if s.meta.lock().unwrap_or_else(std::sync::PoisonError::into_inner).place.chat.is_some()
-            {
                 continue;
             }
             let (agent, viewers, conv) = {

@@ -20,8 +20,7 @@
 //! and workspaces' `profile` say, SPEC §16.4b), so [`Scope::profile`] is that name and
 //! [`Scope::profile_name`] the one people read (`work`).
 //!
-//! A chat's engine (SPEC §22.2) is hidden from the session tree, so it neither makes a tab nor
-//! counts on one. A quick terminal (UX1.25) goes with its worktree: it never makes a tab nor
+//! A quick terminal (UX1.25) goes with its worktree: it never makes a tab nor
 //! counts on one (and, in the clients, going to it never switches the tab).
 //!
 //! [`Show`]: crate::session::Show
@@ -119,7 +118,7 @@ pub fn tabs(workspaces: &[WorkspaceInfo], sessions: &[SessionInfo], here: &str) 
     let mut scopes: Vec<Scope> = workspaces
         .iter()
         .map(Scope::of_workspace)
-        .chain(sessions.iter().filter(|s| listed(s) && !s.quick).map(Scope::of))
+        .chain(sessions.iter().filter(|s| !s.quick).map(Scope::of))
         .collect();
     let key =
         |s: &Scope| (s.machine.clone(), s.profile_name() != DEFAULT_PROFILE, s.profile.clone());
@@ -159,11 +158,11 @@ pub fn resolve(saved: Option<&Scope>, tabs: &[Tab]) -> Option<Scope> {
     (drawn(tabs) && tabs.iter().any(|t| t.scope == *saved)).then(|| saved.clone())
 }
 
-/// (blocked, working) among `sessions`: running real sessions only (not quick terminals, not
-/// chats' engines). Over every session, it is what `all` carries.
+/// (blocked, working) among `sessions`: running sessions only. Over every session, it is what
+/// `all` carries.
 pub fn count<'a>(sessions: impl IntoIterator<Item = &'a SessionInfo>) -> (usize, usize) {
     let mut n = (0, 0);
-    for s in sessions.into_iter().filter(|s| listed(s) && s.is_running()) {
+    for s in sessions.into_iter().filter(|s| s.is_running()) {
         match s.status.as_ref().map(|r| r.status) {
             Some(AgentStatus::Blocked) => n.0 += 1,
             Some(AgentStatus::Working) => n.1 += 1,
@@ -171,11 +170,6 @@ pub fn count<'a>(sessions: impl IntoIterator<Item = &'a SessionInfo>) -> (usize,
         }
     }
     n
-}
-
-/// Shown in the session tree: anything but a chat's engine.
-fn listed(s: &SessionInfo) -> bool {
-    s.chat.is_none()
 }
 
 #[cfg(test)]
@@ -327,8 +321,6 @@ mod tests {
         let w = [ws(None, "main", "default"), ws(None, "job", "work")];
         let mut quick = with(session(None, "q", "work"), AgentStatus::Blocked);
         quick.quick = true;
-        let mut chat = with(session(None, "c", "work"), AgentStatus::Working);
-        chat.chat = Some("c1".into());
         let mut gone = with(session(None, "g", "work"), AgentStatus::Blocked);
         gone.state = crate::session::ProcessState::Exited { code: Some(0), signal: None };
         let s = [
@@ -338,7 +330,6 @@ mod tests {
             with(session(None, "w2", "default"), AgentStatus::Working),
             with(session(None, "i", "default"), AgentStatus::Idle),
             quick,
-            chat,
             gone,
         ];
         let t = tabs(&w, &s, "laptop1");
@@ -348,12 +339,8 @@ mod tests {
     }
 
     #[test]
-    fn a_profile_in_use_only_by_a_session_has_a_tab_and_a_chat_engine_makes_none() {
+    fn a_profile_in_use_only_by_a_session_has_a_tab() {
         let w = [ws(None, "main", "default")];
-        let mut engine = session(None, "c", "ghost");
-        engine.chat = Some("c1".into());
-        let t = tabs(&w, &[engine], "laptop1");
-        assert_eq!(labels(&t), ["[default]"]);
         let t = tabs(&w, &[session(None, "x", "solo")], "laptop1");
         assert_eq!(labels(&t), ["[default]", "[solo]"]);
     }

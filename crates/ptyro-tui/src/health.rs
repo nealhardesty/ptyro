@@ -624,6 +624,15 @@ mod tests {
         assert_eq!(fix("agents", "mine", "problem", "my-agent not found"), None);
     }
 
+    /// What the removed chats left (2026-12-08): the fix is the doctor's own, in a split.
+    #[test]
+    fn the_chats_leftover_is_deleted_by_the_doctors_fix() {
+        let text = "/d/chat.db holds your old chats (4.0 KiB), which nothing reads since chats were removed (2026-12-08): `ptyro doctor --fix` deletes it, for good";
+        let f = finding(&check("chats", "leftover", "warn", text)).unwrap();
+        assert_eq!(f.fix, Some(Fix::Cli(vec!["doctor".into(), "--fix".into()])));
+        assert_eq!(backed_up(vec!["doctor".into(), "--fix".into()]), ["doctor", "--fix"]);
+    }
+
     #[test]
     fn findings_carry_the_fix_their_text_implies() {
         assert!(finding(&check("terminal", "TERM", "ok", "xterm")).is_none());

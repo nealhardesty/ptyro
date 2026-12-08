@@ -1,5 +1,4 @@
-//! Redaction (SPEC §25.7): secrets out of text before it is stored in the knowledge base, or
-//! sent to the small model that titles a chat.
+//! Redaction (SPEC §25.7): secrets out of text before it is stored in the knowledge base.
 //!
 //! What is replaced:
 //! - the **exact values of the profile's secrets**, by `<secret:NAME>`;
@@ -17,7 +16,6 @@
 //! It is a net, not a proof (§25.7): a secret in no known shape gets through. It is also not a
 //! shredder: the knowledge base is read by people, so what merely looks a little like a secret
 //! stays (a git SHA, a UUID, `token = get_token()`, `max_tokens=4096`, "the bearer of news").
-//! The titler's text leaves the machine, so [`Redactor::strict`] keeps none of those doubts.
 //!
 //! Redacting what was already redacted changes nothing, and counts nothing.
 
@@ -47,7 +45,6 @@ pub struct Redactor {
     /// (the real value, what to show instead).
     secrets: Vec<(String, String)>,
     own: Vec<Regex>,
-    strict: bool,
 }
 
 impl Redactor {
@@ -68,19 +65,12 @@ impl Redactor {
                 }
             })
             .collect();
-        (Self { secrets: usable(secrets), own, strict: false }, errors)
-    }
-
-    /// For text that leaves the machine (a chat's title prompt): every doubt is redacted, so
-    /// also any word after `Bearer`, any value of a key with a secret's name anywhere in it,
-    /// and any long mixed run (a git SHA too).
-    pub fn strict(secrets: Vec<(String, String)>) -> Self {
-        Self { secrets: usable(secrets), own: Vec::new(), strict: true }
+        (Self { secrets: usable(secrets), own }, errors)
     }
 
     /// The same rules for another profile's secrets (the patterns are not compiled again).
     pub fn with_secrets(&self, secrets: Vec<(String, String)>) -> Self {
-        Self { secrets: usable(secrets), own: self.own.clone(), strict: self.strict }
+        Self { secrets: usable(secrets), own: self.own.clone() }
     }
 
     /// `text` with every secret replaced.
@@ -97,7 +87,7 @@ impl Redactor {
         if let Some(t) = pem(&text, &mut hits) {
             text = Cow::Owned(t);
         }
-        if let Some(t) = shapes(&text, self.strict, &mut hits) {
+        if let Some(t) = shapes(&text, &mut hits) {
             text = Cow::Owned(t);
         }
         for re in &self.own {
@@ -109,11 +99,6 @@ impl Redactor {
         }
         Redacted { text: text.into_owned(), hits }
     }
-}
-
-/// `text` as a chat's titler may see it: [`Redactor::strict`], for one call.
-pub fn for_model(text: &str, secrets: &[(String, String)]) -> String {
-    Redactor::strict(secrets.to_vec()).redact(text).text
 }
 
 /// One of the user's patterns (`kb.redact`), compiled; the error says which and why.
@@ -194,17 +179,12 @@ fn pem(text: &str, hits: &mut usize) -> Option<String> {
 
 /// Every shape in one expression, so the text is walked once. The arm that matched is told by
 /// its group; `decide` then says what of the match goes, if anything.
-fn rules(strict: bool) -> Option<Regex> {
-    // A key that names a secret. For the knowledge base it must *end* in the word, so that
-    // `max_tokens`, `token_count` and `secret_santa` are not keys; strictly, anywhere will do.
-    // (One list of words for both: the strict rules are never the weaker ones.)
+fn rules() -> Option<Regex> {
+    // A key that names a secret. It must *end* in the word, so that `max_tokens`,
+    // `token_count` and `secret_santa` are not keys.
     const WORDS: &str = "password|passwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key";
-    let key = if strict {
-        format!("[A-Za-z0-9_.-]*(?i:{WORDS})[A-Za-z0-9_.-]*")
-    } else {
-        format!("[A-Za-z0-9_.-]*(?i:{WORDS})")
-    };
-    let run = if strict { r"[A-Za-z0-9_+=.-]{32,}" } else { r"[A-Za-z0-9_+-]{32,}" };
+    let key = format!("[A-Za-z0-9_.-]*(?i:{WORDS})");
+    let run = r"[A-Za-z0-9_+-]{32,}";
     let all = [
         r"(?P<jwt>(?-u:\b)eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*)".to_owned(),
         r"(?P<pre>(?-u:\b)(?:sk-|sk_live_|rk_live_|ghp_|gho_|ghs_|ghu_|ghr_|github_pat_|glpat-|xox[abposr]-|AKIA|ASIA|AIza)[A-Za-z0-9_+/=.-]{8,})".to_owned(),
@@ -215,12 +195,11 @@ fn rules(strict: bool) -> Option<Regex> {
         ),
         format!("(?P<run>{run})"),
     ];
-    // (Built from constants: a test holds that both compile.)
+    // (Built from constants: a test holds that it compiles.)
     Regex::new(&all.join("|")).ok()
 }
 
-static LOOSE: LazyLock<Option<Regex>> = LazyLock::new(|| rules(false));
-static STRICT: LazyLock<Option<Regex>> = LazyLock::new(|| rules(true));
+static RULES: LazyLock<Option<Regex>> = LazyLock::new(rules);
 
 /// What to do with a match: replace `cut` (byte offsets in the text), or nothing; and where to
 /// look next (a value that is left alone is still looked at by the other rules).
@@ -229,14 +208,14 @@ struct Verdict {
     next: usize,
 }
 
-fn shapes(text: &str, strict: bool, hits: &mut usize) -> Option<String> {
-    let re = if strict { STRICT.as_ref() } else { LOOSE.as_ref() }?;
+fn shapes(text: &str, hits: &mut usize) -> Option<String> {
+    let re = RULES.as_ref()?;
     let mut out: Option<String> = None;
     let (mut at, mut copied) = (0, 0);
     while at <= text.len()
         && let Some(caps) = re.captures_at(text, at)
     {
-        let v = decide(text, &caps, strict);
+        let v = decide(text, &caps);
         if let Some((from, to)) = v.cut {
             let out = out.get_or_insert_with(|| String::with_capacity(text.len()));
             out.push_str(&text[copied..from]);
@@ -262,7 +241,7 @@ fn placeholder(v: &str) -> bool {
     v.starts_with(['<', '$', '{', '%'])
 }
 
-fn decide(text: &str, caps: &regex::Captures<'_>, strict: bool) -> Verdict {
+fn decide(text: &str, caps: &regex::Captures<'_>) -> Verdict {
     let whole = caps.get(0).map_or((0, 0), |m| (m.start(), m.end()));
     let keep = |next: usize| Verdict { cut: None, next };
     let cut = |from: usize, to: usize| Verdict { cut: Some((from, to)), next: to };
@@ -273,7 +252,7 @@ fn decide(text: &str, caps: &regex::Captures<'_>, strict: bool) -> Verdict {
         // (A sentence's full stop is not the token's.)
         let token = m.as_str().trim_end_matches('.');
         let digit = token.bytes().any(|b| b.is_ascii_digit());
-        if token.len() < 16 || !(strict || digit) {
+        if token.len() < 16 || !digit {
             return keep(m.end());
         }
         return cut(m.start(), m.start() + token.len());
@@ -287,7 +266,7 @@ fn decide(text: &str, caps: &regex::Captures<'_>, strict: bool) -> Verdict {
         // capital in it, or a long one, is.
         let tokenish =
             w.bytes().any(|b| b.is_ascii_digit() || b.is_ascii_uppercase()) || w.len() >= 20;
-        if strict || (tokenish && !placeholder(w)) {
+        if tokenish && !placeholder(w) {
             return cut(m.start(), m.end());
         }
         return keep(m.start());
@@ -305,7 +284,7 @@ fn decide(text: &str, caps: &regex::Captures<'_>, strict: bool) -> Verdict {
         if key.as_str() == "secret" && text[..key.start()].ends_with('<') {
             return keep(whole.1);
         }
-        return match value(key.as_str(), sep.as_str(), val.as_str(), strict) {
+        return match value(key.as_str(), sep.as_str(), val.as_str()) {
             Some((from, to)) => cut(val.start() + from, val.start() + to),
             None => keep(val.start()),
         };
@@ -314,10 +293,7 @@ fn decide(text: &str, caps: &regex::Captures<'_>, strict: bool) -> Verdict {
         let before = text.as_bytes()[..m.start()].last().copied();
         let after = text.as_bytes().get(m.end()).copied();
         // Part of a path or a URL is a name, not a key.
-        if before == Some(b'/')
-            || after == Some(b'/')
-            || !long_run(text, m.start(), m.as_str(), strict)
-        {
+        if before == Some(b'/') || after == Some(b'/') || !long_run(text, m.start(), m.as_str()) {
             return keep(m.end());
         }
         return cut(m.start(), m.end());
@@ -326,15 +302,12 @@ fn decide(text: &str, caps: &regex::Captures<'_>, strict: bool) -> Verdict {
 }
 
 /// The part of a secret key's value to replace (offsets in `val`), or `None` to leave it.
-fn value(key: &str, sep: &str, val: &str, strict: bool) -> Option<(usize, usize)> {
+fn value(key: &str, sep: &str, val: &str) -> Option<(usize, usize)> {
     let quoted = val.len() >= 2 && val.starts_with(['"', '\'']);
     let (from, to) = if quoted { (1, val.len() - 1) } else { (0, val.len()) };
     let inner = &val[from..to];
     if inner.is_empty() || inner.starts_with("<secret:") || inner == MARK {
         return None;
-    }
-    if strict {
-        return Some((from, to));
     }
     if placeholder(inner) {
         return None;
@@ -368,16 +341,13 @@ fn value(key: &str, sep: &str, val: &str, strict: bool) -> Option<(usize, usize)
     ((inner.len() >= 6 && digit && letter) || inner.len() >= 20).then_some((from, to))
 }
 
-/// Whether a run of 32 or more is a key: enough digits and letters, and (for the knowledge
-/// base) not a hash, a UUID, inline base64 data or a long name made of words.
-fn long_run(text: &str, start: usize, run: &str, strict: bool) -> bool {
+/// Whether a run of 32 or more is a key: enough digits and letters, and not a hash, a UUID,
+/// inline base64 data or a long name made of words.
+fn long_run(text: &str, start: usize, run: &str) -> bool {
     let digits = run.bytes().filter(u8::is_ascii_digit).count();
     let letters = run.bytes().filter(u8::is_ascii_alphabetic).count();
     if digits < 4 || letters < 8 {
         return false;
-    }
-    if strict {
-        return true;
     }
     if run.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
         return false; // a git SHA, a checksum, a UUID

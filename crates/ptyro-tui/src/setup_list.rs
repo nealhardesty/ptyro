@@ -275,8 +275,11 @@ pub(crate) mod tests {
         let s = one(&[("git", "2.43.0")]);
         let ticked: Vec<&str> =
             s.rows().iter().filter(|e| e.picked).map(|e| e.id.as_str()).collect();
-        assert_eq!(ticked, ["claude", "codex", "gh"], "git is here already");
-        assert_eq!(s.command().unwrap(), ["install", "claude", "codex", "gh", "--confirmed"]);
+        assert_eq!(ticked, ["claude", "codex", "agy", "gh"], "git is here already");
+        assert_eq!(
+            s.command().unwrap(),
+            ["install", "claude", "codex", "agy", "gh", "--confirmed"]
+        );
     }
 
     #[test]

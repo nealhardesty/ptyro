@@ -40,7 +40,7 @@ impl Standing {
 pub struct Binding {
     /// What `[keys]` calls it: `d`, `nav:j`, `global:M-1`. The name every change uses.
     pub name: String,
-    /// `prefix`, `nav`, `chat`, `chatlist` or `global`.
+    /// `prefix`, `nav` or `global`; or a table a removed feature had ([`RETIRED_TABLES`]).
     pub table: &'static str,
     /// When it works, in words.
     pub when: &'static str,
@@ -59,10 +59,20 @@ pub struct Binding {
     pub fixed: bool,
 }
 
+/// Tables of `[keys]` a removed feature had: a chat's and the chat list's (chats, removed
+/// 2026-12-08). A line in one still loads and does nothing; `ptyro doctor` offers to remove it.
+pub const RETIRED_TABLES: &[&str] = &["chat", "chatlist"];
+
+/// Whether `[keys]` name `name` is in one of the [`RETIRED_TABLES`] (`chat:C-o`).
+pub fn retired_table(name: &str) -> bool {
+    RETIRED_TABLES.iter().any(|t| name.strip_prefix(t).is_some_and(|r| r.starts_with(':')))
+}
+
 /// `(table, spec)` of a `[keys]` name.
 fn table_of(name: &str) -> (&'static str, &str) {
-    ["global", "nav", "chat", "chatlist"]
+    ["global", "nav"]
         .into_iter()
+        .chain(RETIRED_TABLES.iter().copied())
         .find_map(|t| name.strip_prefix(t).and_then(|s| s.strip_prefix(':')).map(|s| (t, s)))
         .unwrap_or(("prefix", name))
 }
@@ -72,8 +82,7 @@ pub fn when(table: &str) -> &'static str {
     match table {
         "nav" => "in the sidebar",
         "global" => "anywhere",
-        "chat" => "in a chat",
-        "chatlist" => "in the chat list",
+        "chat" | "chatlist" => "nowhere: chats were removed",
         _ => "after the prefix",
     }
 }
@@ -89,7 +98,8 @@ pub fn slot(name: &str) -> (&'static str, String) {
 /// The `[keys]` name for `key` in `table`.
 pub fn name_in(table: &str, key: &str) -> String {
     match table {
-        "nav" | "global" | "chat" | "chatlist" => format!("{table}:{key}"),
+        "nav" | "global" => format!("{table}:{key}"),
+        t if RETIRED_TABLES.contains(&t) => format!("{table}:{key}"),
         _ => key.to_owned(),
     }
 }
@@ -165,7 +175,7 @@ pub fn bindings(root: &Value, lk: &Lookups) -> Vec<Binding> {
         let a = if b.action == "none" { b.default.as_deref().unwrap_or("") } else { &b.action };
         lk.actions.iter().position(|(id, _)| id == word(a)).unwrap_or(usize::MAX)
     };
-    let tables = ["prefix", "nav", "chat", "chatlist", "global"];
+    let tables = ["prefix", "nav", "global", "chat", "chatlist"];
     out.sort_by_cached_key(|b| {
         (tables.iter().position(|t| *t == b.table), order(b), b.fixed, b.key.clone())
     });

@@ -152,7 +152,8 @@ pub struct Plan {
     pub dirs: Vec<Dir>,
     /// Agent logins in ptyro-managed profile directories go with the data directory.
     pub logins: bool,
-    /// The size of `chat.db`, your chats' text, which goes with the data directory (SPEC §22.4).
+    /// The size of `chat.db`, the old chats' text left from before chats were removed
+    /// (2026-12-08), which goes with the data directory.
     #[serde(default)]
     pub chats: Option<u64>,
     /// The size of `kb.db`, the knowledge base: what was kept of your agents' sessions, which
@@ -668,7 +669,8 @@ pub fn render(plan: &Plan, env: &Env) -> String {
     if let Some(bytes) =
         plan.chats.filter(|_| !plan.dirs.iter().any(|d| d.name == "data" && d.keep))
     {
-        let _ = writeln!(s, "  chats         every chat you kept, chat.db ({})", human(bytes));
+        let _ =
+            writeln!(s, "  old chats     left from the removed chats, chat.db ({})", human(bytes));
     }
     if let Some(bytes) =
         plan.knowledge.filter(|_| !plan.dirs.iter().any(|d| d.name == "data" && d.keep))

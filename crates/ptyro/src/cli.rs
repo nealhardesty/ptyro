@@ -292,7 +292,7 @@ async fn dispatch(
                 ptyro_tui::Options { raw, view_only, workspace, restarted, ..Default::default() };
             attach_with(&ctx, client, info, tui).await
         }
-        Some(Cmd::List { json, all, status, project, workspace, machine, profile, chats }) => {
+        Some(Cmd::List { json, all, status, project, workspace, machine, profile }) => {
             if all && (machine.is_some() || profile.is_some()) {
                 Err(Error::invalid(
                     "ls --all lists the history, which keeps no machine or profile: leave out --machine and --profile, or --all",
@@ -300,7 +300,7 @@ async fn dispatch(
             } else if all {
                 history(&ctx, json).await
             } else {
-                let f = Filter { status, project, workspace, machine, profile, chats };
+                let f = Filter { status, project, workspace, machine, profile };
                 list(&ctx, json, f).await
             }
         }
@@ -463,9 +463,8 @@ async fn dispatch(
         }
         Some(Cmd::Project { cmd }) => crate::projects::project(&ctx, cmd).await,
         Some(Cmd::Checkpoint { cmd }) => crate::checkpoint::checkpoint(&ctx, cmd).await,
-        Some(Cmd::Mcp { chat }) => crate::mcp::serve(&ctx, chat).await,
+        Some(Cmd::Mcp) => crate::mcp::serve(&ctx).await,
         Some(Cmd::Proxy) => crate::remote::proxy(&ctx).await,
-        Some(Cmd::Chat { cmd, new }) => crate::chat::run(&ctx, cmd, new).await,
         Some(Cmd::Recall { args }) => crate::kb::recall(&ctx, args).await,
         Some(Cmd::Ingest { args }) => crate::ingest::run(&ctx, args).await,
         Some(Cmd::Kb { cmd, json }) => crate::kb::run(&ctx, cmd, json).await,
@@ -1194,8 +1193,6 @@ pub struct Filter {
     pub machine: Option<String>,
     /// The profile its sessions run as.
     pub profile: Option<String>,
-    /// Chats' engines too (SPEC §22.2).
-    pub chats: bool,
 }
 
 impl Filter {
@@ -1224,7 +1221,7 @@ impl Filter {
             (None, Some(p)) => s.profile == p || bare(&s.profile, s.machine.as_deref()) == p,
             (None, None) => true,
         };
-        status_ok && project_ok && ws_ok && scope_ok && (self.chats || s.chat.is_none())
+        status_ok && project_ok && ws_ok && scope_ok
     }
 }
 

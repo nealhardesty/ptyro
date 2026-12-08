@@ -34,9 +34,6 @@ messages; their code itself only if you ask.
 **The commands you run in your shells**: the command lines, and not what they print. See
 [Shells](#shells) for exactly what that is and how to switch it off.
 
-**Your chats are searched beside it.** They live in their own file (`chat.db`) and are not
-copied; one search answers from both.
-
 Everything else is in `kb.db`, in ptyro's data folder (`ptyro about` names it), readable by you
 only. Nothing leaves this computer. Each linked machine keeps its own (see
 [Linked machines](#linked-machines)).
@@ -215,7 +212,7 @@ carries is named by its id, which `kb rm` and `kb sync` take too).
 
 ## The agents' own history
 
-Claude Code and Codex keep their own transcripts. `ptyro ingest --history` reads the ones
+Claude Code, Codex and Antigravity keep their own transcripts. `ptyro ingest --history` reads the ones
 ptyro never saw: sessions from before you installed it, and agents you started by hand in a
 shell.
 
@@ -232,8 +229,7 @@ was typed, what was answered, a line a tool. It is read behind everything else, 
 own turn never waits for it.
 
 Never read: a conversation that is kept already; one you forgot; **a private session's** (it
-is marked as never to be kept as soon as ptyro knows its conversation); a chat's (its text is
-in your chats); one older than `retain_days` or `--since`; an agent's with `kb = false`; one
+is marked as never to be kept as soon as ptyro knows its conversation); one older than `retain_days` or `--since`; an agent's with `kb = false`; one
 that ran in a project that keeps itself out. Sub-agents' own files are not read.
 
 **One thing ptyro can't know:** an agent you start by hand inside a *private shell* (you type
@@ -271,7 +267,7 @@ ptyro recall "exactly this phrase" agent:codex --words
 ```
 
 Words must all match; `"a phrase"` matches as it is; `prefix*` needs three letters; `-word`
-leaves out. In the query: `kind:session` (or `chat`), `project:NAME`, `since:7d`,
+leaves out. In the query: `kind:session`, `project:NAME`, `since:7d`,
 `before:30d`, `agent:codex`, `workspace:work`, `file:PATH`, `wrote:you|agent`,
 `machine:NAME`, `by:meaning`, `by:words`. What is of the project you are in ranks higher.
 
@@ -283,8 +279,7 @@ ptyro recall -p wallpapers --since 7d    # everything kept of that project this 
 ptyro recall kind:session since:2d       # your agents' conversations of the last two days
 ```
 
-Each hit has an **address**: `k:7f3k/12` is piece 12 of the item `k:7f3k`; a chat's message is
-`c:7f3k/…`; another machine's has the machine in front (`laptop2:k:7f3k/12`).
+Each hit has an **address**: `k:7f3k/12` is piece 12 of the item `k:7f3k`; another machine's has the machine in front (`laptop2:k:7f3k/12`).
 
 ```sh
 ptyro kb show k:7f3k/12     # that piece with what was said around it
@@ -381,20 +376,19 @@ The same, to look at.
 
 ## What your agents get
 
-Every Claude Code and Codex session ptyro starts is given three tools:
+Every Claude Code, Codex and Antigravity session ptyro starts is given three tools:
 
 - `recall`: search. It answers pointers (an address, what it is, when, a snippet).
 - `recall_read`: open an address, with what was said around it.
 - `remember`: write a [note](#notes) for later sessions.
 
 They come with the session, for that session only (ptyro writes nothing into `~/.claude` or
-`~/.codex`), and are there again after a resume. Chats have them too. What they answer is
+`~/.codex`), and are there again after a resume. What they answer is
 marked as retrieved history, not instructions, and says who wrote each piece.
 
 **The wall between profiles.** An agent sees only what happened under its own profile (and
 what belongs to no profile), never the session it is in, and it can't forget anything. An
-agent that runs `ptyro recall` in its terminal is behind the same wall, and so is what it
-reads of your chats there (`recall_read` of a chat's address, `ptyro chat show`). The wall
+agent that runs `ptyro recall` in its terminal is behind the same wall. The wall
 goes by where the program runs, not by what it says it is. You see everything.
 `[kb] scope` moves the wall: `profile` (the default), `workspace` (narrower), `all`.
 
@@ -406,7 +400,7 @@ its sessions out.
 
 Everything above waits to be asked: an agent finds something only when it calls `recall`.
 `[kb] inject = true` (Settings → Knowledge → inject, or `ptyro config set kb.inject true`)
-lets ptyro speak first. When you give a Claude Code or Codex session a prompt, ptyro looks
+lets ptyro speak first. When you give a Claude Code, Codex or Antigravity session a prompt, ptyro looks
 the prompt's own words up, and if something kept is clearly about the same thing, the agent is
 given, beside your prompt, up to three **pointers** to it:
 
@@ -449,7 +443,7 @@ model's prompt without the model, or you, asking for it at that moment:
   project that kept itself out, or when agents have no tools to open a pointer with
   (`tools = false`);
 - from **another profile** (the same wall as `recall`), from the session's own conversation,
-  from a chat, or of a shell's commands, code, comments and file names (only sessions,
+  or of a shell's commands, code, comments and file names (only sessions,
   notes, documents and commits are pointed at);
 - **twice** in one session: what a session was offered once, it is not offered again;
 - when the search takes longer than 150 ms: your prompt is never held up for it. It usually
@@ -461,7 +455,7 @@ each pointed at. Each is also in that session's event log (`kb_offer`), and Clau
 it in its own transcript. What was offered is not kept again as something you or the agent
 said. Forget an item and its pointers are gone from that list too.
 
-Agents that take nothing this way: OpenCode (its hooks add nothing to a prompt), and chats.
+Agents that take nothing this way: OpenCode (its hooks add nothing to a prompt).
 
 ## The switches
 

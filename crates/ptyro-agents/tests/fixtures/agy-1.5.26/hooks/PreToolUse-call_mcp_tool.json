@@ -1,0 +1,25 @@
+{
+  "artifactDirectoryPath": "/home/u/.gemini/antigravity-cli/brain/3470cd82-2d9f-4e9e-a91e-c1da9ce5c12a",
+  "conversationId": "3470cd82-2d9f-4e9e-a91e-c1da9ce5c12a",
+  "cwd": "/home/u/src/demo",
+  "hookEventName": "PreToolUse",
+  "lastUserInput": "Call the MCP tool recall with query \"zz-no-such-thing\" once, then reply with exactly ALLOWED if the call ran, or DENIED plus the error text if it was refused.",
+  "modelName": "gemini-4-neon-high",
+  "rootConversationId": "3470cd82-2d9f-4e9e-a91e-c1da9ce5c12a",
+  "stepIdx": 4,
+  "toolCall": {
+    "args": {
+      "Arguments": {
+        "query": "zz-no-such-thing"
+      },
+      "ServerName": "ptyro_kb",
+      "ToolName": "recall"
+    },
+    "id": "call_12343182919984911786",
+    "name": "call_mcp_tool"
+  },
+  "transcriptPath": "/home/u/.gemini/antigravity-cli/brain/3470cd82-2d9f-4e9e-a91e-c1da9ce5c12a/.system_generated/logs/transcript_full.jsonl",
+  "workspacePaths": [
+    "/home/u/src/demo"
+  ]
+}

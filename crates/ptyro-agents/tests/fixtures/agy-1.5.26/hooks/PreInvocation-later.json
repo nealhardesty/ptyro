@@ -1,0 +1,15 @@
+{
+  "artifactDirectoryPath": "/home/u/.gemini/antigravity-cli/brain/3470cd82-2d9f-4e9e-a91e-c1da9ce5c12a",
+  "conversationId": "3470cd82-2d9f-4e9e-a91e-c1da9ce5c12a",
+  "cwd": "/home/u/src/demo",
+  "hookEventName": "PreInvocation",
+  "initialNumSteps": 3,
+  "invocationNum": 1,
+  "lastUserInput": "Call the MCP tool recall with query \"zz-no-such-thing\" once, then reply with exactly ALLOWED if the call ran, or DENIED plus the error text if it was refused.",
+  "modelName": "gemini-4-neon-high",
+  "rootConversationId": "3470cd82-2d9f-4e9e-a91e-c1da9ce5c12a",
+  "transcriptPath": "/home/u/.gemini/antigravity-cli/brain/3470cd82-2d9f-4e9e-a91e-c1da9ce5c12a/.system_generated/logs/transcript_full.jsonl",
+  "workspacePaths": [
+    "/home/u/src/demo"
+  ]
+}

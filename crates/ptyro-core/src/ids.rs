@@ -74,6 +74,11 @@ impl FromStr for SessionId {
     }
 }
 
+/// A new id for a stored row (a ULID, lowercase like session ids).
+pub fn new_id() -> String {
+    SessionId::new().full()
+}
+
 /// Shortest suffix of `id` (≥ [`MIN_HANDLE`]) that no other id in `all` shares
 /// ([`crate::lookup::handle`]).
 pub fn short_handle(id: &SessionId, all: &[SessionId]) -> String {

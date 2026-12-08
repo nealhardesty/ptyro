@@ -529,8 +529,8 @@ export function autoFocus(o) {
 /// types one of the layout's own characters (a German Mac's Option+5 is `[`, a British one's
 /// Option+3 is `#`: `keyOf` sends those as typed); elsewhere Alt types none (AltGr does, and is
 /// left out). Not with Ctrl (AltGr on Windows), Shift, Cmd or AltGr, not while composing, on a Mac
-/// not in another field (a chat's box, a form: Option-digit types there; off a Mac Alt types
-/// nothing, so a chat's box gives them up as the TUI's does), not under a dialog, and not with
+/// not in another field (a form: Option-digit types there; off a Mac Alt types nothing, so a
+/// field gives them up as the TUI's does), not under a dialog, and not with
 /// `[shell] alt_digits` off (`on`), which leaves them to the program.
 export function shellDigit(e, where) {
     if (!where.on || where.dialog || (where.mac && where.focus === "field" && !where.terminal))

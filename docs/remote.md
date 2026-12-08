@@ -397,8 +397,7 @@ reaches Claude as an exact decision, not keystrokes.
 
 Holding costs nothing at the terminal. Claude keeps showing its own permission dialog while
 the hook waits, and whoever answers first wins: answer in the dialog and Claude ignores the
-hook (verified on Claude Code 2.1.305). Other agents are answered with their dialog's keys, or
-through their protocol for a chat's agent.
+hook (verified on Claude Code 2.1.305). Other agents are answered with their dialog's keys.
 
 ## Threat model
 

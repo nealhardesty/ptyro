@@ -26,7 +26,7 @@ use std::io::Read as _;
 use std::path::Path;
 use std::time::Instant;
 
-use ptyro_core::chats::parse_kb_query;
+use ptyro_core::kb::search::parse_kb_query;
 use ptyro_core::kb::search::{HitKind, KbHit, rank};
 use ptyro_meaning::synthetic::{self, Rng};
 use ptyro_meaning::{Found, MIN_SCORE, Model, RRF_K, fuse_lists};
@@ -1009,8 +1009,8 @@ fn as_built(
     kb.pragma_update(None, "user_version", 1)?;
     chat.pragma_update(None, "user_version", 1)?;
     let rt = tokio::runtime::Builder::new_current_thread().build().expect("a runtime");
-    let kbdb = KbDb::open(kb_path, None).expect("KbDb opens the spike's kb.db");
-    let chatdb = KbDb::open(chat_path, None).expect("KbDb opens the stand-in");
+    let kbdb = KbDb::open(kb_path).expect("KbDb opens the spike's kb.db");
+    let chatdb = KbDb::open(chat_path).expect("KbDb opens the stand-in");
     let fts = |q: &str| parse_kb_query(q, 0).expect("a query").fts;
     let timed = |n: usize, f: &mut dyn FnMut(usize)| -> Vec<f64> {
         (0..n)
@@ -1082,8 +1082,7 @@ fn as_built(
         }
         // A hit in the lists: its file, its item, its chunk.
         type Key = (usize, String, u32);
-        let key =
-            |file: usize, h: &KbHit| -> Key { (file / 2, h.item.clone(), h.idx.unwrap_or(0)) };
+        let key = |file: usize, h: &KbHit| -> Key { (file / 2, h.item.clone(), h.idx) };
         let keys: Vec<(Found, Vec<Key>)> = lists
             .iter()
             .enumerate()

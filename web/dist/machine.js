@@ -104,16 +104,13 @@ export function keepsWorkspace(t, w, under) {
             return true;
     return false;
 }
-/// Shown in the session tree: anything but a chat's engine.
-const listed = (s) => !s.chat;
-/// Makes a tab: shown in the tree, and not a quick terminal (it goes with its worktree).
-const ownsTab = (s) => listed(s) && !s.quick;
-/// [blocked, working] among `sessions`: running real sessions only (not quick terminals, not
-/// chats' engines).
+/// Makes a tab: not a quick terminal (it goes with its worktree).
+const ownsTab = (s) => !s.quick;
+/// [blocked, working] among `sessions`: running real sessions only (not quick terminals).
 export function count(sessions) {
     const n = [0, 0];
     for (const s of sessions) {
-        if (!listed(s) || s.quick || !(s.state.t === "running" || s.state.t === "starting"))
+        if (s.quick || !(s.state.t === "running" || s.state.t === "starting"))
             continue;
         if (s.status?.status === "blocked")
             n[0]++;

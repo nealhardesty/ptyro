@@ -278,6 +278,8 @@ pub enum Source {
     PlainText,
     /// nodejs.org's `dist/index.json`: the newest release whose `lts` isn't `false`.
     NodeDist,
+    /// Antigravity's per-platform manifest: `{"version": …, "url": …, "sha512": …}`.
+    AgyManifest,
 }
 
 /// Where an item's newest version comes from.
@@ -343,7 +345,7 @@ impl Latest {
                 .ok_or_else(|| bad(&format!("no {k}")))
         };
         let v = match self.source {
-            Source::Npm => field(&json()?, "version")?,
+            Source::Npm | Source::AgyManifest => field(&json()?, "version")?,
             Source::GithubRelease => {
                 let tag = field(&json()?, "tag_name")?;
                 let p = self.tag_prefix.as_deref().unwrap_or("");
@@ -541,7 +543,7 @@ mod tests {
         }
         assert!(load("[[item]]\nid = \"x\"\n").is_err(), "a row missing its fields is an error");
         let ids: Vec<&str> = items().iter().map(|i| i.id.as_str()).collect();
-        assert_eq!(ids, ["claude", "codex", "opencode", "git", "gh", "node"]);
+        assert_eq!(ids, ["claude", "codex", "agy", "opencode", "git", "gh", "node"]);
         // Every built-in agent has its row, under its built-in name and program.
         for (name, prog) in crate::BUILTIN {
             let i = item(name).unwrap_or_else(|| panic!("{name} has no row"));
@@ -549,6 +551,7 @@ mod tests {
             assert_eq!(i.kind, Kind::Agent);
         }
         assert_eq!(by_program("opencode").map(|i| i.id.as_str()), Some("opencode"));
+        assert_eq!(by_program("agy").map(|i| i.id.as_str()), Some("agy"));
     }
 
     #[test]
@@ -697,6 +700,7 @@ mod tests {
         assert_eq!(parse("claude", "claude-latest.txt").unwrap(), "2.1.319");
         assert_eq!(parse("codex", "codex-latest.json").unwrap(), "0.167.0");
         assert_eq!(parse("opencode", "opencode-latest.json").unwrap(), "1.19.5");
+        assert_eq!(parse("agy", "agy-latest-darwin_arm64.json").unwrap(), "1.5.26");
         assert_eq!(parse("gh", "gh-latest.json").unwrap(), "2.103.3");
         // The newest LTS, not the newer alpha above it.
         assert!(fixture("node-latest.json").contains("alpha"));
@@ -723,6 +727,9 @@ mod tests {
         assert_eq!(src.url(Platform::Linux, Arch::X64), format!("{base}linux_amd64.json"));
         assert_eq!(src.url(Platform::Wsl, Arch::Arm64), format!("{base}linux_arm64.json"));
         assert_eq!(src.url(Platform::Macos, Arch::Arm64), format!("{base}darwin_arm64.json"));
+        let agy = item("agy").unwrap().latest.clone().unwrap();
+        assert_eq!(agy.source, Source::AgyManifest);
+        assert!(agy.url(Platform::Wsl, Arch::X64).ends_with("/manifests/linux_amd64.json"));
         let node = item("node").unwrap();
         let dist = node.methods.iter().find(|m| m.via == Via::NodeDist).unwrap();
         assert_eq!(

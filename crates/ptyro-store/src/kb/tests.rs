@@ -59,8 +59,9 @@ async fn found(db: &KbDb, word: &'static str) -> usize {
 async fn a_new_file_is_private_in_wal_mode_and_keeps_its_machine() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("kb.db");
-    let db = KbDb::open(&path, Some("machine-from-chat")).unwrap();
-    assert_eq!(db.machine_id, "machine-from-chat");
+    let db = KbDb::open(&path).unwrap();
+    let machine = db.machine_id.clone();
+    assert_eq!(machine.len(), 26, "a ULID");
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -85,17 +86,15 @@ async fn a_new_file_is_private_in_wal_mode_and_keeps_its_machine() {
         .unwrap();
     assert_eq!((mode.as_str(), fk), ("wal", 1));
     drop(db);
-    // Opened without chat.db's id: its own is kept. With another: that one, from then on.
-    assert_eq!(KbDb::open(&path, None).unwrap().machine_id, "machine-from-chat");
-    assert_eq!(KbDb::open(&path, Some("m2")).unwrap().machine_id, "m2");
-    assert_eq!(KbDb::open(&path, None).unwrap().machine_id, "m2");
+    // Opened again: its own is kept.
+    assert_eq!(KbDb::open(&path).unwrap().machine_id, machine);
 }
 
 #[test]
 fn a_newer_schema_is_refused_untouched() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("kb.db");
-    drop(KbDb::open(&path, None).unwrap());
+    drop(KbDb::open(&path).unwrap());
     let newer = MIGRATIONS.len() as i64 + 3;
     {
         let c = Connection::open(&path).unwrap();
@@ -103,7 +102,7 @@ fn a_newer_schema_is_refused_untouched() {
         c.execute_batch("CREATE TABLE from_the_future (x);").unwrap();
     }
     let before = std::fs::read(&path).unwrap();
-    let Err(e) = KbDb::open(&path, None) else { panic!("it opened") };
+    let Err(e) = KbDb::open(&path) else { panic!("it opened") };
     assert!(matches!(e, StoreError::TooNew { found, .. } if found == newer), "{e}");
     assert!(e.fix("kb.db").unwrap().contains("newer ptyro"));
     assert_eq!(std::fs::read(&path).unwrap(), before, "not a byte changed");
@@ -359,7 +358,7 @@ fn in_files(dir: &Path, needle: &str) -> Vec<String> {
 async fn forgetting_leaves_no_byte_of_the_text() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("kb.db");
-    let db = KbDb::open(&path, None).unwrap();
+    let db = KbDb::open(&path).unwrap();
     // Other items around it, so that its pages are not simply the file's last.
     for n in 0..30 {
         let text =
@@ -467,7 +466,7 @@ async fn forgetting_leaves_no_byte_of_the_text() {
 #[tokio::test]
 async fn a_replaced_chunk_leaves_no_byte_either() {
     let dir = tempfile::tempdir().unwrap();
-    let db = KbDb::open(&dir.path().join("kb.db"), None).unwrap();
+    let db = KbDb::open(&dir.path().join("kb.db")).unwrap();
     db.write(doc("file:///a.md", "# H\n\nthe zqoldxyzzy text\n\n# Keep\n\nkept")).await.unwrap();
     db.checkpoint().await.unwrap();
     assert!(!in_files(dir.path(), "zqoldxyzzy").is_empty());
@@ -806,7 +805,7 @@ async fn a_forget_that_was_interrupted_is_finished_at_the_next_open() {
     let path = dir.path().join("kb.db");
     let uri = "session://claude/half";
     let id = {
-        let db = KbDb::open(&path, None).unwrap();
+        let db = KbDb::open(&path).unwrap();
         db.write(doc("file:///kept.md", "# Kept\n\nordinary filler words")).await.unwrap();
         let turns = (0..DELETE_BATCH + 20)
             .map(|n| turn(ChunkKind::Assistant, &format!("a{n}"), "zqhalfxyzzy stays", 1))
@@ -829,7 +828,7 @@ async fn a_forget_that_was_interrupted_is_finished_at_the_next_open() {
         id
     };
     std::fs::copy(&path, dir.path().join("kb.db.bak-v0")).unwrap();
-    let db = KbDb::open(&path, None).unwrap();
+    let db = KbDb::open(&path).unwrap();
     assert_eq!(found(&db, "zqhalfxyzzy").await, 0);
     assert!(texts(&db, &id).await.is_empty());
     let tomb = db.item(id).await.unwrap().unwrap();
@@ -936,7 +935,7 @@ async fn an_unchanged_document_that_changes_hands_is_stamped_again() {
 async fn a_write_waits_for_another_writer() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("kb.db");
-    let db = KbDb::open(&path, None).unwrap();
+    let db = KbDb::open(&path).unwrap();
     db.write(doc("file:///a.md", "# A\n\nthe first")).await.unwrap();
     let other = Connection::open(&path).unwrap();
     other.execute_batch("BEGIN IMMEDIATE").unwrap();

@@ -9,7 +9,7 @@
 
 **A terminal-native home for your coding agents.**
 
-ptyro runs Claude Code, Codex and OpenCode side by side, each in its own git
+ptyro runs Claude Code, Codex, Antigravity and OpenCode side by side, each in its own git
 worktree, inside the terminal you already use. A background daemon owns every session, so you
 can detach, close the terminal or lose SSH, and the agents keep working. ptyro knows which agent
 is working, which is blocked on a permission prompt and which is done, and one key takes you to
@@ -33,8 +33,7 @@ the one that needs you.
 Pre-1.0 (version 0.0.x), public for early testing. Every
 feature milestone (M1–M10) is built and covered by tests, most of them against scripted fake
 agents. Day-to-day use so far is mainly Claude Code on Linux. Some features have not been run
-against the real thing yet: the phone app on a real phone, OpenCode and Codex chat
-answers, and macOS by hand. [`docs/compat.md`](docs/compat.md) records what has
+against the real thing yet: the phone app on a real phone and macOS by hand. [`docs/compat.md`](docs/compat.md) records what has
 been tried, and [`ROADMAP.md`](ROADMAP.md) what's next. Bug reports are very welcome.
 
 ptyro is an independent project. It is not affiliated with or endorsed by Anthropic, OpenAI,
@@ -129,9 +128,9 @@ script again, then `ptyro daemon upgrade`, does the same by hand.
 ### Agents and tools: `ptyro setup`
 
 A new machine needs only ptyro: `ptyro setup` installs the rest. It shows one checklist of the
-coding agents (Claude Code, Codex, OpenCode) and the tools (git, the GitHub CLI, Node.js), with
+coding agents (Claude Code, Codex, Antigravity, OpenCode) and the tools (git, the GitHub CLI, Node.js), with
 what is already here.
-Claude Code, Codex, git and the GitHub CLI are ticked unless you have them. Type the numbers to
+Claude Code, Codex, Antigravity, git and the GitHub CLI are ticked unless you have them. Type the numbers to
 tick or untick, then press Enter: each one installs with its output as it runs, ends ✓ or ✗ with
 the fix, and one failure doesn't stop the rest. Then it logs you in to each one (below), and
 asks about the rest: the accounts it found (as profiles), your prefix key, where worktrees go,
@@ -189,7 +188,7 @@ ptyro login --check                           # where each login stands, changin
   CLI it installed, one after another, through the tool's own sign-in: a page in your browser,
   or a link and a code to enter, right there in your terminal (Ctrl+C skips one). ptyro never
   sees a credential: whether it worked is the tool's own status command saying so (`claude auth
-  status`, `codex login status`, `gh auth status`). OpenCode names no
+  status`, `codex login status`, `agy usage --json`, `gh auth status`). OpenCode names no
   such command, so it signs in when it starts; `ptyro login opencode` starts it now. Later,
   `ptyro login` does the same for anything not logged in (`ptyro login gh` for one). In the TUI
   it's `app.login`; on the web, Settings → Agents and
@@ -211,17 +210,19 @@ ptyro login --check                           # where each login stands, changin
   or the TUI; the web shows the command. `ptyro doctor`, the health badge and the web's Health
   page offer the move too.
 - **Something missing? It says so, with the fix.** Anything that finds no agent, or an agent
-  or tool that isn't installed (a new chat, a session of an agent you don't have, `ptyro
+  or tool that isn't installed (a session of an agent you don't have, `ptyro
   doctor`, the health badge, an issue to start from without `gh`), offers setup rather than a command to
   copy: in a terminal, `ptyro setup` or `ptyro install codex`; in the TUI, `Ctrl-Q u` on its
   message opens the checklist with it ticked; on the web, a Set up button does the same.
 - **More accounts are profiles.** Setup logs in one account each. For a second (work and
   personal), make a profile and log it in: `ptyro profile new work`, then
-  `ptyro profile login work claude`. Each profile keeps its own logins.
+  `ptyro profile login work claude`. Each profile keeps its own logins. Antigravity is the
+  exception: it keeps one account per user (nothing moves its `~/.gemini`), shared by every
+  profile.
 
 ### Keeping your agents, and ptyro, up to date: `ptyro update`
 
-ptyro looks for newer versions of your agents (Claude Code, Codex, OpenCode), and of ptyro itself, once a day, in the background, and tells you when one is out: once per new version when
+ptyro looks for newer versions of your agents (Claude Code, Codex, Antigravity, OpenCode), and of ptyro itself, once a day, in the background, and tells you when one is out: once per new version when
 `ptyro` starts ("Codex 0.170.0 is out (you have 0.162.1)": press `Ctrl-Q u` while the note shows,
 or use the palette's `app.update`), in the health badge (`Ctrl-Q M`), on the web app's Health
 page, and in `ptyro doctor`, which always looks afresh. Each says what the update runs. Nothing
@@ -246,7 +247,7 @@ ptyro machine update      # just the linked machines behind this one, each updat
   an administrator can write (`/usr/local/bin`), `ptyro update ptyro` in a terminal asks for your
   password (sudo); the web app shows the command to run there instead.
 - **Everything at once.** After the update every open TUI restarts into the new ptyro by itself,
-  once it's idle (not while a dialog or a chat draft is open), keeping its panes and selection.
+  once it's idle (not while a dialog is open), keeping its panes and selection.
   The machines linked here (`ptyro machine`) on an older ptyro are offered in the same question;
   each updates itself, with the same checks, and its link comes back by itself (`--here`: only
   this machine). One left behind is brought up later with `ptyro machine update`, the TUI's row
@@ -549,6 +550,17 @@ profile, then start a new session.
 `~/.claude-*` dirs). Profiles prevent accidents; they are not a security sandbox. Details:
 [`docs/config.md`](docs/config.md#profiles-one-identity-per-context).
 
+### Antigravity (`agy`)
+
+Google's agent for a Google account runs like Claude Code and Codex: `ptyro new agy` (or
+`antigravity`), with its status, permission prompts you answer from anywhere, its conversation
+resumed, its usage meters, and the knowledge base's tools. `ptyro install agy` installs it and
+`ptyro login agy` signs it in; setup does both. Its hooks and tools come from a plugin folder ptyro
+writes, `~/.gemini/config/plugins/ptyro`, which does nothing outside a ptyro session.
+`ptyro doctor` checks it, and turns it back on if it was switched off in agy (`ptyro doctor --fix`,
+or the TUI's health list and the web's Health page). It keeps one account per user, so every
+profile shares it.
+
 ### Agent status and notifications
 
 ptyro adds its hooks to each agent *for that launch only*, so your agent config is never
@@ -593,52 +605,15 @@ request's branch.
 Every agent turn that changed the worktree leaves a checkpoint you can diff and restore
 (`ptyro checkpoint ls`, `ptyro checkpoint diff`, `ptyro checkpoint restore`).
 
-### Chats
-
-A quick, general chat with the agents you already run, on their accounts, kept and searchable,
-like the Claude and ChatGPT desktop apps. On by default; nothing to set up:
-
-```bash
-ptyro chat "what's the borrow checker complaining about here?"   # asks, streams the answer, keeps it
-git diff | ptyro chat ask "review this"     # one answer on stdout, nothing kept (--no-stdin in a loop)
-ptyro chat ls                               # pinned first, then the newest
-ptyro chat send @last "and in async code?"  # carry on
-ptyro chat set @last --agent codex          # switch agents: the conversation carries over
-ptyro chat retry @last                      # a new answer replaces the last one
-ptyro chat search 'retry policy since:7d -draft'    # every chat, on every linked machine
-ptyro chat find "what did we decide about the retry policy?"   # an agent answers from your history, with citations
-ptyro chat --folder ~/notes "what's left on the launch list?"    # it reads that folder, and nothing else
-ptyro chat task @last -p myrepo             # an agent carries the chat out in a new worktree
-ptyro chat search --meaning "pets"          # by what messages are about, not their words (opt-in, below)
-ptyro chat new --json "a question"           # waits, then the chat and its answer as JSON (as `send`, `retry`, `find --json`)
-```
-
-In the TUI every workspace has a **CHATS** section in the sidebar; `C-q m` starts a chat and
-`C-q g` lists them. The web app has a **Chats** tab. A chat can search the web and touch no
-file; give it a folder (`--folder`, `/folder`) and it reads that folder and nothing else. Where
-an agent can't enforce that by itself the chat says `best effort`. `chat task` (`/task`) hands a chat's plan to an agent in a new worktree (not an
-incognito chat's, which keeps nothing; ptyro asks first when the project runs under another profile
-than the chat). An agent
-works even when it is only an `npx` alias: ptyro finds it in npm's cache, nvm or the npm prefix
-(`ptyro doctor` shows where, and offers its install command). Its agent stops when idle and picks up again from the saved conversation,
-after a restart too. A linked machine's chats show under its workspaces and are used from here
-(they run there, on its agents). In a chat, `C-f` finds in it, `/` in the composer lists commands
-(`/retry` and `/edit` replace the last answer or your last message, `/agent`…) and `C-q C-g`
-searches every chat; `Tab` (or `C-i`) makes a new chat incognito (nothing kept). A chat can look up your earlier
-chats itself (`[chat] history_tool`), only those of its own profile unless `[kb] scope` says
-otherwise. Chats live in their own file, `chat.db` (`ptyro doctor` checks it). Settings:
-`[chat]` in the config (the Chat section of the settings panel).
-
-**The knowledge base** is one memory of your work, for you and your agents to search. ptyro keeps it in one file, `kb.db`, beside `chat.db`, and **your agent sessions
+**The knowledge base** is one memory of your work, for you and your agents to search. ptyro keeps it in one file, `kb.db`, and **your agent sessions
 go into it as they happen**, with nothing for you to do: at the end of each turn ptyro reads
-what Claude Code or Codex wrote in its own transcript and keeps what you typed, what the agent
+what Claude Code, Codex or Antigravity wrote in its own transcript and keeps what you typed, what the agent
 answered and one line for each tool it used (`Bash: cargo test`), under one entry a
 conversation, with a short card (the task, the outcome, the files changed). It never keeps the
-agent's thinking, what a tool printed, or a chat (chats have their own file, and are searched
-beside it). It stays on this computer.
+agent's thinking or what a tool printed. It stays on this computer.
 
 ```sh
-ptyro recall retry policy            # search everything kept, and your chats
+ptyro recall retry policy            # search everything kept
 ptyro recall flaky test kind:session since:30d -p myrepo
 ptyro recall retry policy --here     # this computer only (linked machines are searched too, otherwise)
 ptyro recall -p myrepo --since 7d    # no words: the newest of what the filters let through
@@ -660,7 +635,7 @@ ptyro kb show k:7f3k/12 --open       # its source: the session, your editor at t
 (by heading), the names of its files, the comments in its code and its commit messages become
 searchable; its code itself only with `[kb] code = true`. Only what git doesn't ignore, never a
 file of keys, never a worktree. `ptyro ingest PATH` reads any other folder and keeps it
-current; `ptyro ingest --history` brings in the conversations Claude Code and Codex kept
+current; `ptyro ingest --history` brings in the conversations Claude Code, Codex and Antigravity kept
 before ptyro did (never a private session's, never one you forgot).
 
 **Notes are what someone wrote down**: a decision and its reason, a fact, a how-to. `ptyro kb
@@ -673,7 +648,7 @@ and never overwrites another (it *replaces* one, and the old file is kept aside)
 remember = false` stops agents writing them. Uninstalling ptyro leaves your notes where they
 are.
 
-**Your agents search it too.** Every Claude Code and Codex session ptyro starts is given three
+**Your agents search it too.** Every Claude Code, Codex and Antigravity session ptyro starts is given three
 tools, `recall` (search: it answers pointers), `recall_read` (open one with what was said
 around it) and `remember` (write a note), so an agent can look up what was done before instead
 of working it out again.
@@ -716,7 +691,7 @@ private session is marked `◌`. It still has the tools to search with.
 **In the TUI it is the Library**: `Ctrl-Q L` (`L` in the sidebar; `kb.open` in the palette). With
 nothing typed it is the history, by day: what your agents did, newest first. `/` searches as you
 type, and the selected hit's text is beside the list with what was said around it. `Tab` reaches
-the filters (kind, project, since, who wrote it). `⏎` opens it: a chat at its message, a
+the filters (kind, project, since, who wrote it). `⏎` opens it: a
 session in the reader (the stored conversation, read only; `/` finds in it), a note or a file
 in your editor (a file at the line that was found), a commit as `git show`. `2` is the
 **Notes** tab: the notes by project, `n` writes one (a form with every
@@ -766,10 +741,9 @@ its own session, and can't forget anything. `ptyro doctor` and `ptyro about` nam
 and `ptyro uninstall` lists it (and leaves your notes folder in place unless `--delete-notes`).
 
 **Meaning search** is opt-in: `[kb] meaning = true` (the settings panel's Knowledge section, or say
-yes when `chat search --meaning`, `by:meaning` in the TUI's or web's search box, offers it; `[chat]
-meaning`, its old name, still switches it on) downloads a small model once (model2vec
-`potion-base-8M`, 31 MB, MIT) and reads every chat, and what the knowledge base keeps, in the
-background, on this machine only. Searches then also find messages *about* what you typed, marked
+yes when `recall --meaning`, `by:meaning` in the TUI's or web's search box, offers it) downloads
+a small model once (model2vec `potion-base-8M`, 31 MB, MIT) and reads what the knowledge base
+keeps, in the background, on this machine only. Searches then also find what is *about* what you typed, marked
 `≈`, merged with the keyword hits; `--words` (`by:words`) leaves them out. `ptyro recall` searches
 the same way. `ptyro doctor` and `ptyro kb` show how far it is.
 
@@ -867,7 +841,6 @@ All after the prefix, `Ctrl-Q` or `Ctrl-Space`. The full list is in [`docs/keys.
 | `f` | sidebar filter: all → only running sessions → only active ones (working, waiting for you, running a command); or click `all` / `running` / `active` under the sidebar title |
 | `[` | copy mode: scroll back, search (`/`), select (`v`), copy (`y`) |
 | `w` / `o` / `r` | switch workspace / open in an editor, the file manager, a terminal app or a shell / run the default run script |
-| `m` / `g` | a new chat / the chat list |
 
 **Copy and paste.** What you copy in ptyro (`y` in copy mode, or a mouse drag) goes to two places:
 your terminal's clipboard and ptyro's own paste buffer. Paste with your terminal's paste
@@ -952,7 +925,9 @@ notifications, profiles and where ptyro keeps its files, is [`docs/config.md`](d
   CPU is busy. The web app shows them beside the machine's name. `[ui] load = false` hides them.
 - **Something odd?** A `⚕` in the status bar means the doctor found something: `Ctrl-Q M` lists
   it, each with its fix (tmux options, a login, a daemon upgrade). Or run
-  `ptyro doctor` (`--fix` makes its config fixes, the file backed up first). `ptyro daemon logs` shows the daemon's log, and
+  `ptyro doctor` (`--fix` makes its config fixes, the file backed up first). Chats were removed
+  from ptyro on 2026-12-08; while an old `chat.db` is still there the doctor says so, and
+  `ptyro doctor --fix` (⏎ on it in the TUI's Health, Delete chat.db on the web's) deletes it. `ptyro daemon logs` shows the daemon's log, and
   `PTYRO_LOG=debug` makes it chatty. `Ctrl-Q C-l` redraws the screen.
 - **Which version is this, and where do I report it?** `ptyro about` (`Ctrl-Q I` in the TUI,
   More → About on the web): the version, the repository and issues links, the licence, where the
@@ -1012,14 +987,11 @@ never raw `cargo`, so local runs and CI behave the same.
 | `make reset` | start ptyro over, to try the first run again: lists what it removes (sessions, worktrees with any uncommitted work flagged, the login service, config, data, state), then asks. `YES=1` skips the question unless uncommitted work would be lost (then you type `delete`). Your repositories and their branches stay. With `PTYRO_HOME` set it resets that home only. Run it from a plain terminal, not inside ptyro |
 | `make verify-claude` | check the Claude adapter against the real Claude Code on your machine (one tiny turn) |
 | `make verify-shells` | press Alt-1 and see whether this terminal sends Alt (SHELLS' `Alt-1…9`), or what to change so it does |
-| `make verify-structured` | check structured mode, what chats run on, against the real agents here (one tiny chat each) |
 | `make verify-kb` (`ARGS="claude"`, `ARGS=--fixtures`, `ARGS=--built`, `ARGS=--offer`, `ARGS=--offer-built`) | check what the knowledge base rests on against the real Claude Code and Codex here (`--built`: only that they take the tools exactly as ptyro gives them, from the real `ptyro mcp`; two tiny turns. `--offer`: only that a prompt hook's added context reaches the model, what it costs and what the transcript keeps of it; four tiny turns. `--offer-built`: only what ptyro itself offers at a prompt with `kb.inject` on: its hook timed as a process, then each real agent answering as a session of a throwaway daemon; two tiny turns): that `Stop` names the transcript and when the file holds the turn, resume and compaction, the transcript formats, and that ptyro's own reader keeps the conversation of those transcripts and nothing else, and that an MCP server given by flags is started, allowed and cheap (about twenty tiny turns, a few cents; nothing in your agents' settings is touched, and the sessions it makes are removed). `--fixtures` also writes sanitized transcripts for the installed versions to `crates/ptyro-agents/tests/fixtures/` |
 | `make test-wsl` (`DISTRO=…`, `WSL_DIR=…`) | CI's main job (`make check`) inside WSL2, which CI also runs on a hosted Windows runner (the `wsl` job): inside the distro it checks this checkout; on Windows (Git Bash, MSYS2) it runs it in the distro through `wsl.exe` (default `~/dev/ptyro`) |
 | `make spike-wsl` (`ARGS="start [label]"`, `check`, `clean`) | ROADMAP WIN0.1, run inside WSL2: three heartbeats (a plain process, a ptyro daemon started on demand, one run by a systemd user unit), then close every WSL terminal; an hour later `check` says how long each lived and writes a report with the WSL version and settings |
-| `make spike-chat` (`ARGS="claude codex"`) / `make spike-chat-fts` (`NODES=…`) | try the chat engine's claims against the real agents here (a few cents of tokens; OpenCode if installed) / FTS5 and a 100k-node chat index in SQLite |
-| `make spike-chat-meaning` (`NODES=…`) | meaning search's cost over 100k chat messages with a synthetic model the real one's size: embedding, the backfill, a search's scan, the vectors' size (nothing downloaded) |
 | `make spike-kb` (`CHUNKS=…`) | ROADMAP KB0.1: what the knowledge base's search costs over 500k (or `CHUNKS=1000000`) made-up chunks in SPEC §25.4's schema: by words, by meaning with each filter, each fallback with its recall, the merged search, the same through the search as built (KB1.5), the file's size by part, an ingest and a forget (a synthetic model the real one's size, nothing downloaded; about 2 minutes) |
-| `make kb-eval` (`KB_EVAL_VERBOSE=1`) / `make kb-eval-real` (`PTYRO_KB_EVAL_MODEL=…`) | ROADMAP KB1.6: the knowledge base's golden set: 300 made-up items of every kind in two profiles, a few chats, and 63 questions, each with what must be among the first five hits and what must never be found (another profile's, a forgotten one), through the real ingest and search. Prints recall at 5 and the mean reciprocal rank by words alone and with meaning, and fails when one drops two points under the committed numbers (a synthetic model, nothing downloaded, a second; `make test` runs it too) / the same with the real model if it is already on this machine (it reports only, and downloads nothing) |
+| `make kb-eval` (`KB_EVAL_VERBOSE=1`) / `make kb-eval-real` (`PTYRO_KB_EVAL_MODEL=…`) | ROADMAP KB1.6: the knowledge base's golden set: 300 made-up items of every kind in two profiles and 62 questions, each with what must be among the first five hits and what must never be found (another profile's, a forgotten one), through the real ingest and search. Prints recall at 5 and the mean reciprocal rank by words alone and with meaning, and fails when one drops two points under the committed numbers (a synthetic model, nothing downloaded, a second; `make test` runs it too) / the same with the real model if it is already on this machine (it reports only, and downloads nothing) |
 | `make spike-kb-comments` (`ARGS="<folder>…"`, `SAMPLE=…`) | ROADMAP KB0.4: the comment table (SPEC §25.6.3) run over real code, read-only: files by extension, comment blocks kept and dropped by each rule (licence headers, tools' directives, code switched off, too short), and a sample of each to judge by eye |
 | `make headless CMD=… ARGS=…` | run a program in ptyro's emulator without a terminal; prints screen and status |
 | `make fixture NAME=… SIZE=… CMD=…` / `make snapshots` | record a golden-test fixture (sanitise it!) / accept golden snapshots (screens, `--json` shapes, rc-file detection) |

@@ -297,12 +297,6 @@ pub const SECTIONS: &[Section] = &[
         scope: Scope::User,
     },
     Section {
-        id: "chat",
-        title: "Chat",
-        blurb: "Quick conversations with your agents, kept and searchable.",
-        scope: Scope::User,
-    },
-    Section {
         id: "knowledge",
         title: "Knowledge",
         blurb: "One memory of your work for you and your agents, kept on this computer.",
@@ -401,7 +395,7 @@ pub const COLLECTIONS: &[Collection] = &[
         layout: Layout::Tables,
         reserved: &["default"],
         title: "Your agents",
-        empty: "None added. claude, codex and opencode work as they are: add one only to change how an agent starts, or to run another program.",
+        empty: "None added. claude, codex, agy and opencode work as they are: add one only to change how an agent starts, or to run another program.",
     },
     Collection {
         path: "profiles",
@@ -546,14 +540,9 @@ const START_AGENTS: &[Choice] = &[
 const ADAPTERS: &[Choice] = &[
     c("claude", "Claude Code"),
     c("codex", "Codex"),
+    c("agy", "Antigravity"),
     c("opencode", "OpenCode"),
     c("generic", "any other program"),
-];
-const PROTOCOLS: &[Choice] = &[
-    c("stream-json", "Claude's stream-json"),
-    c("app-server", "Codex's app server"),
-    c("acp", "the Agent Client Protocol (any agent that speaks it)"),
-    c("opencode", "OpenCode's server"),
 ];
 const GUARD: &[Choice] = &[
     c("confirm", "ask before using it on another profile's repository"),
@@ -602,10 +591,6 @@ const SCRIPT_SHELL: &[Choice] = &[
     c("sh", "sh"),
 ];
 
-const CHAT_TITLE: &[Choice] = &[
-    c("auto", "a short title from a small model after the first answer"),
-    c("off", "the first line of the first message"),
-];
 const KB_SHELL: &[Choice] = &[
     c("off", "nothing of your shells is kept"),
     c("commands", "the command lines you run, not what they print"),
@@ -617,15 +602,10 @@ const KB_SHELL: &[Choice] = &[
 const KB_SCOPE: &[Choice] = &[
     c(
         "profile",
-        "what happened under the same profile (account), and what belongs to none: a work agent never sees a personal session or chat",
+        "what happened under the same profile (account), and what belongs to none: a work agent never sees a personal session",
     ),
     c("workspace", "of those, only the same workspace's"),
     c("all", "everything on this machine"),
-];
-const CHAT_NOTIFY: &[Choice] = &[
-    c("blocked", "when a chat needs you (a permission, an error)"),
-    c("all", "also when an answer arrives while no screen shows the chat"),
-    c("off", "never"),
 ];
 
 const fn dynamic(source: Source) -> Kind {
@@ -706,29 +686,15 @@ pub const SETTINGS: &[Setting] = &[
     // ── Checkpoints ──
     s("orchestration.checkpoints", "orchestration", Kind::Bool, "Save a restore point (a checkpoint) after every agent turn that changed its worktree."),
     // ── Summaries ──
-    // ── Chat ──
-    s("chat.enabled", "chat", Kind::Bool, "Chats with your agents: a CHATS section under each workspace, `ptyro chat`, and the web's Chats page. Off hides them all; your chats stay saved.").also("ai assistant conversation history"),
-    s("chat.recent", "chat", int(1, 100), "How many chats show under CHATS in the sidebar, after the pinned ones.").unit("chats"),
-    s("chat.agent", "chat", dynamic(Source::Agents), "The agent new chats talk to; `agent@profile` picks its account too.").or("the workspace's default agent, else the first installed of claude, codex and opencode").new_only(),
-    s("chat.incognito", "chat", Kind::Bool, "New chats start incognito: nothing of them is kept or searchable, and they end when their agent stops (C-i in a new chat flips it).").new_only().also("private"),
-    s("chat.history_tool", "chat", Kind::Bool, "Chats can look up your other chats (\"as we said last week…\"): search, read and list them.").new_only().also("memory search"),
-    s("chat.hibernate_after", "chat", Kind::Duration, "An idle chat's agent stops after this long, so it costs nothing; the next message carries on.").new_only(),
-    s("chat.seed_tokens", "chat", int(1000, 1_000_000), "When an agent has to be told the conversation again (it was lost, or you switched agents), at most this much of it is sent.").unit("tokens").adv(),
-    s("chat.title", "chat", pick(CHAT_TITLE), "How a new chat gets its title."),
-    s("chat.title_command", "chat", Kind::Argv, "The titler: reads the prompt on stdin, prints the title, on the chat's own account. Empty: a chat is titled by its first line.").adv(),
-    s("chat.daily_cap", "chat", int(0, 100_000), "The most titles made for each profile in a day. 0 makes none (the first line is used).").unit("a day").adv(),
-    s("chat.index_tools", "chat", Kind::Bool, "Also make what tools returned searchable (2 KB of it a message), not just their titles.").adv(),
-    s("chat.notify", "chat", pick(CHAT_NOTIFY), "When a chat tells you something."),
-    s("chat.archive_purge_days", "chat", int(0, 36_500), "Delete archived chats after this many days. 0 keeps them.").unit("days"),
     s("kb.enabled", "knowledge", Kind::Bool, "The knowledge base: what happens in ptyro is kept in one file on this computer (`kb.db`), for you and your agents to search. Off: nothing more is kept and nothing is offered; what is already stored stays.").also("memory recall library history search ingest"),
-    s("kb.sessions", "knowledge", Kind::Bool, "Keep agent sessions: what you asked, what the agent answered and which tools it ran, read from the agent's own transcript as it happens (Claude Code and Codex; another agent's session is kept as one summary line). Off: no new session is kept; those already kept stay.").also("transcript history claude codex record"),
+    s("kb.sessions", "knowledge", Kind::Bool, "Keep agent sessions: what you asked, what the agent answered and which tools it ran, read from the agent's own transcript as it happens (Claude Code, Codex and Antigravity; another agent's session is kept as one summary line). Off: no new session is kept; those already kept stay.").also("transcript history claude codex agy antigravity record"),
     s("kb.shell", "knowledge", pick(KB_SHELL), "What the knowledge base keeps of your shells (the quick terminal, SHELLS, a shell session). `commands`: each command line you run, with its folder, exit code and how long it took; never what it printed. `output` also keeps what commands print: this is the one place where the contents of your terminal are stored, so it is off unless you choose it. Never kept either way: a private or unrecorded shell, a command typed with a space before it, one that names a key or credential file, what a full-screen program (an editor, a pager) showed, and anything a command showed that you typed into while it ran (a password prompt, a REPL, ssh). Tokens and passwords in a command are redacted. `off`: nothing more is kept; what was kept stays until you forget it.").also("shell command history output terminal capture record privacy"),
     s("kb.private", "knowledge", Kind::Bool, "New sessions start private: the knowledge base keeps nothing of them (the agent still keeps its own history). Each new session can say otherwise where it is created.").new_only().also("incognito privacy history record"),
     s("kb.tools", "knowledge", Kind::Bool, "Give agents the tools that search the knowledge base (`recall`, `recall_read`), so one can look up what was done before instead of working it out again.").new_only().also("mcp recall agents memory"),
     s("kb.remember", "knowledge", Kind::Bool, "Let agents write notes (the `remember` tool): a decision or a fact worth keeping, as a Markdown file in ptyro's notes folder that every later session finds first. Off: agents only read; you still write notes yourself.").new_only().also("mcp notes agents memory write"),
-    s("kb.inject", "knowledge", Kind::Bool, "Offer what is kept at a prompt: when you give an agent a prompt of four words or more, ptyro may add up to three pointers to what the knowledge base holds about it (an address, a date and a title each; never the text), which the agent can open with `recall_read` or ignore. Off unless you switch it on: it puts stored titles into the agent's prompt without the agent asking, costs about 185 to 300 tokens on a prompt that is offered something (never more than 1,024 bytes), and a pointer that is beside the point can distract. Claude Code and Codex only; never a private session, never across the wall between your accounts. `ptyro kb` and the Library's status show what was offered.").also("context pointers hook prompt memory recall automatic offer"),
-    s("kb.scope", "knowledge", pick(KB_SCOPE), "What an agent may see of the knowledge base and of your chats (a chat looking up other chats, `chat find`). You always see everything: this is the wall between your accounts' agents.").also("privacy wall profile history_scope"),
-    s("kb.meaning", "knowledge", Kind::Bool, "Meaning search: also find things by what they are about, not only by their words (marked ≈), in the knowledge base and in your chats. Switching it on downloads a small model once (potion-base-8M, 31 MB, from Hugging Face) into ptyro's data folder; nothing you keep leaves this machine.").also("semantic embeddings ai similar search chat"),
+    s("kb.inject", "knowledge", Kind::Bool, "Offer what is kept at a prompt: when you give an agent a prompt of four words or more, ptyro may add up to three pointers to what the knowledge base holds about it (an address, a date and a title each; never the text), which the agent can open with `recall_read` or ignore. Off unless you switch it on: it puts stored titles into the agent's prompt without the agent asking, costs about 185 to 300 tokens on a prompt that is offered something (never more than 1,024 bytes), and a pointer that is beside the point can distract. Claude Code, Codex and Antigravity only; never a private session, never across the wall between your accounts. `ptyro kb` and the Library's status show what was offered.").also("context pointers hook prompt memory recall automatic offer"),
+    s("kb.scope", "knowledge", pick(KB_SCOPE), "What an agent may see of the knowledge base. You always see everything: this is the wall between your accounts' agents.").also("privacy wall profile"),
+    s("kb.meaning", "knowledge", Kind::Bool, "Meaning search: also find things by what they are about, not only by their words (marked ≈), in the knowledge base. Switching it on downloads a small model once (potion-base-8M, 31 MB, from Hugging Face) into ptyro's data folder; nothing you keep leaves this machine.").also("semantic embeddings ai similar search"),
     s("kb.retain_days", "knowledge", int(0, 36_500), "Delete kept agent sessions and shell commands older than this many days, once a day. 0 keeps them for good. Notes and files are never aged out.").unit("days").also("retention expire delete old history"),
     s("kb.shell_skip", "knowledge", Kind::List, "Commands too trivial to keep, by their first word.").also("shell command ignore").or("none").eg("ls").adv(),
     s("kb.shell_output_days", "knowledge", int(0, 36_500), "Delete what shell commands printed after this many days, once a day (the command lines stay as long as `kb.retain_days` says). 0 keeps it as long as its command. Only matters with `kb.shell = \"output\"`.").unit("days").also("retention expire delete shell output").adv(),
@@ -787,10 +753,9 @@ pub const SETTINGS: &[Setting] = &[
     s("agents.*.dangerous", "agents", Kind::Bool, "Allow arguments that skip its permission prompts. Such sessions show a ⚠.").new_only(),
     s("agents.*.trust_worktrees", "agents", Kind::Bool, "Codex: trust new worktrees of projects you trusted.").new_only().adv(),
     s("agents.*.hooks", "agents", Kind::Bool, "Wire ptyro's hooks, plugin or notify into the agent.").new_only().or("on"),
-    s("agents.*.usage", "agents", Kind::Bool, "Report rate limits per profile.").new_only().or("on for Claude, off for Codex"),
+    s("agents.*.usage", "agents", Kind::Bool, "Report rate limits per profile.").new_only().or("on for Claude and Antigravity, off for Codex"),
     s("agents.*.record", "agents", Kind::Bool, "Record this agent's sessions.").new_only().or("on"),
     s("agents.*.kb", "agents", Kind::Bool, "Keep this agent's sessions in the knowledge base, and give it the tools that search it. Off: neither.").new_only().or("on").also("knowledge memory recall history"),
-    s("agents.*.protocol", "agents", pick(PROTOCOLS), "The structured protocol a chat speaks with it.").new_only().or("from its adapter"),
     // ── Profiles ──
     s("profiles.*.label", "profiles", Kind::Text, "A name to show.").new_only().or("the profile's name"),
     s("profiles.*.color", "profiles", Kind::Color, "Its colour on borders and badges.").new_only(),
@@ -870,33 +835,7 @@ pub fn read_by_client(key: &str) -> bool {
 }
 
 pub fn find(key: &str) -> Option<&'static Setting> {
-    let key = renamed(key);
     SETTINGS.iter().find(|s| matches(s.key, key))
-}
-
-/// Settings that have a new name (SPEC §25.13): the old one is still read from a file, and
-/// setting or unsetting it writes the new one and takes the old one out. Not retired keys:
-/// they still mean something.
-const RENAMED: &[(&str, &str)] =
-    &[("chat.meaning", "kb.meaning"), ("chat.history_scope", "kb.scope")];
-
-/// The name `key` has now.
-pub fn renamed(key: &str) -> &str {
-    RENAMED.iter().find(|(old, _)| *old == key).map_or(key, |(_, new)| new)
-}
-
-/// Take `key`'s old names out of the file. Returns whether one was there.
-fn drop_old_names(doc: &mut toml_edit::DocumentMut, key: &str) -> bool {
-    let mut gone = false;
-    for (old, _) in RENAMED.iter().filter(|(_, new)| *new == key) {
-        let seg = split(old);
-        if let (Some(name), Ok(Some(t))) =
-            (seg.last(), container_mut(doc.as_table_mut(), &seg, false))
-        {
-            gone |= t.remove(name).is_some();
-        }
-    }
-    gone
 }
 
 /// Split a concrete key into the segments of the file: a collection's names are one segment
@@ -950,7 +889,7 @@ pub fn options(source: Source, config: &Config, lk: &Lookups) -> Vec<(String, St
     match source {
         Source::Agents => {
             let mut names: BTreeSet<String> =
-                ["claude", "codex", "opencode"].map(String::from).into();
+                crate::config::BUILTIN_AGENTS.iter().map(|a| (*a).to_owned()).collect();
             names.extend(config.agents.keys().cloned());
             named(names.into_iter().collect(), "agent")
         }
@@ -1423,7 +1362,6 @@ pub fn set(
     lk: &Lookups,
     extra: Extra<'_>,
 ) -> Result<String, String> {
-    let key = renamed(key);
     let value = match target(scope, key)? {
         Target::Map(c, kind) => parse_input(&map_setting(c, kind), input, lk)?,
         Target::Setting(st) => {
@@ -1446,7 +1384,6 @@ pub fn set(
     };
     let mut doc = parse_doc(text)?;
     put(&mut doc, &split(key), value)?;
-    drop_old_names(&mut doc, key);
     finish(scope, key, doc.to_string(), extra)
 }
 
@@ -1460,10 +1397,8 @@ pub fn unset(scope: Scope, text: &str, key: &str, extra: Extra<'_>) -> Result<St
         }
         return finish(scope, key, doc.to_string(), extra);
     }
-    let key = renamed(key);
     target(scope, key)?;
     let mut doc = parse_doc(text)?;
-    let old_name = drop_old_names(&mut doc, key);
     let seg = split(key);
     let name = seg.last().ok_or("no key")?.clone();
     // An account with credentials is a table of its own: not removed by a reset.
@@ -1476,7 +1411,7 @@ pub fn unset(scope: Scope, text: &str, key: &str, extra: Extra<'_>) -> Result<St
         ));
     }
     let gone = container_mut(doc.as_table_mut(), &seg, false)?.and_then(|t| t.remove(&name));
-    if gone.is_none() && !old_name {
+    if gone.is_none() {
         return Err(format!("{key} isn't set in the file"));
     }
     finish(scope, key, doc.to_string(), extra)
@@ -1484,10 +1419,7 @@ pub fn unset(scope: Scope, text: &str, key: &str, extra: Extra<'_>) -> Result<St
 
 /// Whether the file sets `key`.
 pub fn is_set(text: &str, key: &str) -> bool {
-    let key = renamed(key);
-    let old = RENAMED.iter().filter(|(_, new)| *new == key).map(|(old, _)| *old);
-    parse_doc(text)
-        .is_ok_and(|d| std::iter::once(key).chain(old).any(|k| item_at(&d, &split(k)).is_some()))
+    parse_doc(text).is_ok_and(|d| item_at(&d, &split(key)).is_some())
 }
 
 /// The fields a new member of `path` must have to be valid: a sink's address, an editor's

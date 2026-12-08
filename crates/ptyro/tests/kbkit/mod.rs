@@ -101,9 +101,7 @@ pub fn shell_here(test: &str, shell: &str) -> bool {
 
 /// Every agent is the fake one, keeping a transcript; `env` is more of its environment.
 pub fn agents(env: &str) -> String {
-    let mut c = String::from(
-        "[chat]\ntitle_command = [\"sh\", \"-c\", \"cat >/dev/null; echo '\\\"A fake title.\\\"'\"]\n",
-    );
+    let mut c = String::new();
     for a in ["claude", "codex", "opencode"] {
         c.push_str(&format!(
             "[agents.{a}]\ncommand = ['{BIN}', \"fake-agent\", \"--as\", \"{a}\"]\n\
@@ -144,7 +142,7 @@ impl World {
     /// closed after it: this process also reads the file's bytes (`bytes_hold`), and closing
     /// any handle of a file gives up the locks a connection in the same process holds on it.
     pub fn db(&self) -> KbDb {
-        KbDb::open(&self.kb_db(), None).unwrap()
+        KbDb::open(&self.kb_db()).unwrap()
     }
 
     pub async fn sessions(&self) -> Vec<KbItem> {

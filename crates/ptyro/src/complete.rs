@@ -48,7 +48,6 @@ pub fn sessions() -> Vec<CompletionCandidate> {
     let Some(Reply::Sessions { sessions }) = ask(Request::List) else { return Vec::new() };
     let mut out: Vec<CompletionCandidate> = sessions
         .into_iter()
-        .filter(|s| s.chat.is_none())
         .map(|s| {
             let what =
                 s.status.as_ref().map_or_else(|| s.state.label(), |r| r.status.label().to_owned());
@@ -64,23 +63,6 @@ pub fn sessions() -> Vec<CompletionCandidate> {
     for sel in ptyro_core::selector::SELECTORS {
         out.push(candidate(format!("@{}", sel.name), Some(sel.help.into())));
     }
-    out
-}
-
-pub fn chats() -> Vec<CompletionCandidate> {
-    let req = Request::ChatList {
-        workspace: None,
-        all: true,
-        pinned: false,
-        archived: false,
-        limit: Some(50),
-    };
-    let Some(Reply::Chats { chats, .. }) = ask(req) else { return Vec::new() };
-    let mut out: Vec<CompletionCandidate> = chats
-        .into_iter()
-        .map(|c| candidate(format!("c:{}", c.handle), Some(c.label().to_owned())))
-        .collect();
-    out.push(candidate("@last".into(), Some("the chat used last".into())));
     out
 }
 

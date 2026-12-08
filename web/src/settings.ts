@@ -6,6 +6,7 @@ import { conn, host, store } from "./conn.js";
 import { aboutDoc, aboutText, data } from "./data.js";
 import { actions, NAME_HINT, ago, ask, badge, bar, Cache, confirm, download, enc, errText, facts, fixOf, form, go, h, menu, pending, poll, profileChoices, row, section, sheet, textSheet, tipOf, ui, views, webHref } from "./kit.js";
 import type { Item, Sheet } from "./kit.js";
+import { bytes } from "./libkit.js";
 import { qrMatrix } from "./qr.js";
 import { adminSteps, bannerWants, isHere, linkedBehind, moveOffer, movesOf, moveWords, noAgent, retryOf, runningAgent, selfUpdate, setupLabel, setupOffer, SetupLog, updateOffer, viaWords, waitsForAdmin, webSteps } from "./setupkit.js";
 import type { MoveOffer } from "./setupkit.js";
@@ -61,7 +62,7 @@ const ACTIONS = {
   "updates.self": "Update ptyro itself on the computer: the release is downloaded, checked against its SHA256SUMS and put in place, then the daemon is upgraded live (every session carries on); on Windows with WSL both halves. A binary only an administrator can replace shows the command to run there",
   "setup.move": "Move an agent installed another way (npm, Homebrew) to the vendor's recommended installer: the new one is installed and checked first, then the old copy is removed; settings and logins stay. Tick it in the checklist, or from its Health finding",
   "setup.keep": "Keep an agent installed another way as it is: the move isn't offered again, and it updates the way it's installed (Settings → Updates → keep_installer)",
-  "setup.offer": "An agent or tool that isn't installed (a chat, a new task, a Health finding) offers setup: the checklist opens with it ticked, to install on the computer",
+  "setup.offer": "An agent or tool that isn't installed (a new task, a Health finding) offers setup: the checklist opens with it ticked, to install on the computer",
   "updates.check": "Look for newer versions of your agents now (ptyro looks once a day by itself; Settings → Updates turns that off or skips one)",
 } as const;
 const tip = actions(ACTIONS);
@@ -153,6 +154,17 @@ function fixesFor(c: any): Item[] {
   if (c.data?.set) fix(`Set ${c.data.set} to ${c.data.value}`, c.data.hint ?? "ptyro no longer has the one it named", { t: "set", key: c.data.set, value: c.data.value }, `${c.data.set} is ${c.data.value}`);
   if (c.data?.unset) fix(`Unset ${c.data.unset}`, "ptyro no longer has the one it named", { t: "unset", key: c.data.unset }, `${c.data.unset} unset`);
   if (c.data?.remove) fix(`Remove [${c.data.remove}.${c.data.name}]`, "Or give it a command in the config, to run it as your own", { t: "remove", path: c.data.remove, name: c.data.name }, "Removed");
+  // The chats' file, left behind when chats were removed (2026-12-08): deleted, after asking, as
+  // `ptyro doctor --fix` deletes it.
+  if (c.section === "chats" && c.data?.delete === "chats") out.push({ label: "Delete chat.db", hint: "Your old chats: ptyro no longer reads them", run: () => confirm("Delete chat.db?", "It holds your old chats. ptyro no longer reads them, and they can't be brought back.", "Delete", async () => {
+    const r = await doHost("chats.delete");
+    if (!r) return;
+    ui.toast(`Deleted chat.db (${bytes(Number(r.freed) || 0)} freed)`);
+    health.reload("");
+  }) });
+  // Antigravity: its one sign-in (setup's login flow), and ptyro's plugin turned back on.
+  if (c.name === "agy sign-in" && c.level !== "ok") out.push({ label: "Sign in to Antigravity", hint: "Its own sign-in, in a session", run: () => startLogin("agy", "Antigravity") });
+  if (c.data?.enable === "agy plugin") out.push({ label: "Turn ptyro's plugin on", hint: "agy plugin enable ptyro", run: async () => { if (await doHost("agy.plugin.enable", {}, "ptyro's plugin is on in Antigravity")) health.reload(""); } });
   // A folder the knowledge base can't read (SPEC §25.6.3): the Library's Sources has it, with
   // Look at it again and Stop reading it….
   if (c.section === "knowledge base" && String(c.name).startsWith("root ")) out.push({ label: "The Library's sources", hint: "Look at it again, or stop reading it", run: () => go("#/library/sources") });

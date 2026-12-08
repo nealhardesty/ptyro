@@ -34,7 +34,10 @@ A setting of a feature ptyro no longer has doesn't break your file: it is ignore
 (`ptyro config unset KEY`, or Remove on the web). A misspelt setting is still an error. The
 same goes for a `[keys]` line bound to an action ptyro no longer has (it blocks no other change
 to the file, and its message names the `ptyro config unset` that removes it), and for a default
-agent (or `chat.agent`) that names one it no longer has built in: `ptyro doctor` names the change.
+agent that names one it no longer has built in: `ptyro doctor` names the change. Chats were removed
+on 2026-12-08, so the whole `[chat]` section and `[agents.X] protocol` (the protocol a chat spoke
+with an agent) are such settings: `ptyro config unset chat` removes the section. Meaning search is
+`[kb] meaning` alone.
 
 When the doctor's fix is made for you (`ptyro doctor --fix`, ⏎ in the TUI's health list, or the
 fix's button on the web's Health page), the file it changes is copied beside it first, as
@@ -94,10 +97,6 @@ command = "claude"
 # kb = false                              # keep none of this agent's sessions in the knowledge base
 env = { CLAUDE_CODE_MAX_OUTPUT_TOKENS = "64000" }
 
-[agents.my-acp-agent]
-command = ["my-acp-agent"]
-protocol = "acp"                          # a chat with it speaks the Agent Client Protocol
-
 [attention]
 scope = "current-first"                   # where `a` looks: current-first | current | global
 
@@ -136,7 +135,7 @@ approval_wait = "10m"                     # held Claude permission prompts wait 
 # sessions = false                        # don't keep agent sessions
 # private = true                          # new sessions start private: nothing of them is kept (each can say otherwise)
 # retain_days = 90                        # delete kept sessions older than this, once a day (default 0: keep them)
-# scope = "workspace"                     # what an agent may see of it and of your chats: profile (default) | workspace | all
+# scope = "workspace"                     # what an agent may see of it: profile (default) | workspace | all
 # tools = false                           # don't give agents the tools that search it
 # remember = false                        # agents may not write notes (you still do)
 # inject = true                          # offer an agent up to three pointers with a prompt that matches what is kept (default false)
@@ -171,8 +170,7 @@ sessions only (never a tombstone: a session that is carried on afterwards is kep
 `ptyro kb forget` deletes for good. Switched on again (or `sessions`), a session that goes on is
 read from where reading stopped, so what was said while it was off is kept then too: forget the
 session, or keep its agent or project out, when that is not what you want. `scope` is the wall
-between your accounts' agents (`[chat] history_scope` is its old name, still read; you always
-see everything yourself). `tools = false` gives no agent the tools that search it (`recall`,
+between your accounts' agents (you always see everything yourself). `tools = false` gives no agent the tools that search it (`recall`,
 `recall_read`); it is read when a session starts or resumes, so a running one keeps what it has.
 `inject = true` lets ptyro answer an agent's prompt with up to three pointers to what is kept about
 it (addresses, dates and titles, never the text); it is off unless you set it, because stored
@@ -332,7 +330,7 @@ ptyro follows the XDG directories:
 | Path | Holds |
 |---|---|
 | `~/.config/ptyro/` | `config.toml` |
-| `~/.local/share/ptyro/` | `ptyro.db`, `worktrees/`, `sessions/<id>/pty.log` (recordings), `chat.db` (your chats), `kb.db` (the knowledge base) |
+| `~/.local/share/ptyro/` | `ptyro.db`, `worktrees/`, `sessions/<id>/pty.log` (recordings), `kb.db` (the knowledge base); an old `chat.db` (chats, removed 2026-12-08) stays until `ptyro doctor --fix` deletes it |
 | `~/.local/state/ptyro/` | logs, `crashes/`, `versions.json` (the agents' newest versions, as last looked up) |
 | `$XDG_RUNTIME_DIR/ptyro/` | the daemon's socket (without `XDG_RUNTIME_DIR`, as on macOS: `$TMPDIR/ptyro-<uid>/`; a path too long for a socket falls back to `/tmp/ptyro-<uid>-<hash>/`) |
 
