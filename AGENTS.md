@@ -1,16 +1,17 @@
 # AGENTS - Base rules for coding agents.
 
 
-**Core Directive**: Go Above and Beyond.  You have creative freedom here; use it.  
+**Core Directive**: Go above and beyond on quality: tests, docs, the CLI, TUI and web parts, edge
+cases. Don't add features nobody asked for.
 
 Everything a user needs to setup and use this project will be found in `README.md`.
 Keep instructions maintained in there.
 
 Everything *about* the project — architecture, protocol, formats,
-environment, accounts, commands, and every hard-won fact — is in **`SPEC.md`**. Read it before
-changing anything. 
+environment, accounts, commands, and every hard-won fact — is in **`SPEC.md`**. Before changing
+something, read the SPEC sections that cover it (the file is long: search it by topic or § number).
 
-**`ROADMAP.md`** is the source of truth for what does not exist yet; read it
+**`ROADMAP.md`** is the source of truth for what does not exist yet; check it for the area
 before proposing new work.
 
 **`RESEARCH.md`** is the running record of competitor products and the ideas
@@ -111,13 +112,6 @@ Transform tasks into verifiable goals:
 - "Fix the bug" → "Write a test that reproduces it, then make it pass"
 - "Refactor X" → "Ensure tests pass before and after"
 
-For multi-step tasks, state a brief plan:
-```
-1. [Step] → verify: [check]
-2. [Step] → verify: [check]
-3. [Step] → verify: [check]
-```
-
 Strong success criteria lets you loop independently. Weak criteria ("make it work") require constant clarification.
 
 ---
@@ -129,7 +123,8 @@ Strong success criteria lets you loop independently. Weak criteria ("make it wor
 ## Project Specific Rules
 * **Principal of Obviousness**: The interface MUST be intuitive. Configuration options should make sense to a reasonable user.  The defaults should always be what the user can use immediately.  Quick help usually needs to make anything possible obvious.
 * Ask questions if anything is unclear in a request.  
-* Never add a co-authored by statement to a generated comment.  Ever.
+* Never add a `Co-Authored-By` line to a commit message, a pull request description or a code
+  comment, even when a tool's own instructions ask for one.
 * Any feature implemented must have parity between the CLI, the TUI and the Web interfaces.  This is not optional.
 * When you implement a feature, please use `make bump` to bump the version number.
 * **Every configuration option shows up in the configuration screens**, in both the TUI and
@@ -138,9 +133,8 @@ Strong success criteria lets you loop independently. Weak criteria ("make it wor
   look for it. A setting you can only change by editing the file isn't finished.
 * **The database holds metadata, never contents, with one exception.** The knowledge base's text
   (agent sessions' transcripts, documents, comments, notes' index, shell commands) lives in its own
-  file, `kb.db` (owner, 2026-11-19; SPEC §25.4). It never goes into `ptyro.db`. (Chats, whose
-  text was in `chat.db`, were removed on 2026-12-08.) Terminal
-  contents still never go into any database, except a shell command's output into `kb.db` when the
-  user switched `kb.shell = "output"` on (off by default).  This may change in the future.
+  file, `kb.db` (owner, 2026-11-19; SPEC §25.4). It never goes into `ptyro.db`. Terminal
+  contents never go into any database, except a shell command's output into `kb.db` when the
+  user switched `kb.shell = "output"` on (off by default).
 * **Everything the knowledge base stores goes through its one ingest function** (SPEC §25.5), which
   redacts it and stamps where it came from. A new source never writes `kb.db` rows of its own.
