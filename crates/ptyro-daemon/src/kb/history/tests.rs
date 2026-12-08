@@ -151,7 +151,7 @@ async fn what_the_agents_kept_is_counted_then_read_once() {
     )
     .await
     .unwrap_err();
-    assert!(e.message.contains("claude and codex"), "{}", e.message);
+    assert!(e.message.contains("only that of claude, codex and agy"), "{}", e.message);
 
     // Read: each conversation is an item written by `import`, under the profile whose folder
     // held it; the old chat's agent is passed over once its folder is known.

@@ -116,8 +116,9 @@ impl Daemon {
                 Some(a) => vec![*a],
                 None => {
                     return Err(Error::invalid(format!(
-                        "{a}'s history can't be read: only {}'s",
-                        AGENTS.join(", ")
+                        "{a}'s history can't be read: only that of {} and {}",
+                        AGENTS[..AGENTS.len() - 1].join(", "),
+                        AGENTS[AGENTS.len() - 1]
                     )));
                 }
             },
