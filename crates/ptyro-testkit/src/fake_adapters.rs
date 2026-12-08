@@ -1,4 +1,4 @@
-//! `ptyro fake-agent --as <adapter>`: the fake agent behaving like Claude Code, Codex or OpenCode
+//! `ptyro fake-agent --as <adapter>`: the fake agent behaving like Claude Code, Codex, Antigravity or OpenCode
 //! towards ptyro (M4.15), so CI covers every adapter without real agents.
 //!
 //! It reads the integration ptyro generated for it, exactly as the real agent would:
@@ -8,6 +8,11 @@
 //! - **codex**: `-c hooks.<Event>=[…]` and `-c notify=[…]`, `resume <id>`, and
 //!   `-c mcp_servers.ptyro.*` (without `default_tools_approval_mode="approve"` a call is
 //!   refused, as `codex exec` fails it);
+//! - **agy**: the plugin ptyro writes under `$HOME/.gemini/config/plugins/ptyro` (its
+//!   `hooks.json`, and the server of its `mcp_config.json`, whose calls run only when
+//!   `--settings` allows `mcp(ptyro_kb/*)`), `--conversation <id>`, agy's hook payloads
+//!   (`SessionStart` with the first prompt, the prompt as the first `PreInvocation`), OSC 7501,
+//!   and its permission prompt, answered with the arrow keys and Enter;
 //! - **opencode**: serves `GET /event` (SSE, basic auth with `OPENCODE_SERVER_PASSWORD`) on
 //!   `--port`, and the permissions API.
 //!
@@ -198,10 +203,11 @@ impl Fake {
             hooks: BTreeMap::new(),
             notify: Vec::new(),
             statusline: None,
-            psp: adapter == "claude" || adapter == "opencode",
+            psp: matches!(adapter.as_str(), "claude" | "opencode" | "agy"),
             oc: None,
+            // (agy sends SessionStart with the first prompt, always.)
             late_start: std::cell::Cell::new(
-                std::env::var_os("PTYRO_FAKE_LATE_SESSION_START").is_some(),
+                std::env::var_os("PTYRO_FAKE_LATE_SESSION_START").is_some() || adapter == "agy",
             ),
             laggy: ptyro_core::test_knob("PTYRO_FAKE_LAGGY_BOX")
                 .filter(|_| adapter == "claude")
@@ -337,6 +343,59 @@ impl Fake {
                     None => f.session = uuidish(),
                 }
             }
+            "agy" => {
+                let dir = std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
+                    .join(".gemini/config/plugins/ptyro");
+                let read = |name: &str| {
+                    std::fs::read_to_string(dir.join(name))
+                        .ok()
+                        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+                        .unwrap_or(Value::Null)
+                };
+                for (ev, entries) in
+                    read("hooks.json")["ptyro"].as_object().cloned().unwrap_or_default()
+                {
+                    let cmds = entries
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        // A tool hook's entry holds its hooks; any other is the hook.
+                        .flat_map(|e| {
+                            e["hooks"].as_array().cloned().unwrap_or_else(|| vec![e.clone()])
+                        })
+                        .filter_map(|h| h["command"].as_str().map(str::to_owned))
+                        .collect();
+                    f.hooks.insert(ev, cmds);
+                }
+                let kb = read("mcp_config.json")["mcpServers"]["kb"].clone();
+                if let Some(command) = kb["command"].as_str() {
+                    let allowed = arg_value(args, "--settings")
+                        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+                        .is_some_and(|s| {
+                            s["permissions"]["allow"]
+                                .as_array()
+                                .is_some_and(|a| a.iter().any(|r| r == "mcp(ptyro_kb/*)"))
+                        });
+                    f.mcp = Some(Mcp {
+                        command: command.to_owned(),
+                        args: kb["args"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|a| a.as_str().map(str::to_owned))
+                            .collect(),
+                        approve: allowed,
+                        ..Mcp::default()
+                    });
+                }
+                match arg_value(args, "--conversation") {
+                    Some(id) => {
+                        f.session = id;
+                        f.resumed = true;
+                    }
+                    None => f.session = uuidish(),
+                }
+            }
             "opencode" => {
                 match arg_value(args, "--session") {
                     Some(id) => {
@@ -387,9 +446,14 @@ impl Fake {
         let ms = started.elapsed().as_millis() as u64;
         let context = answer
             .as_ref()
-            .map(|a| &a["hookSpecificOutput"])
-            .filter(|h| h["hookEventName"] == "UserPromptSubmit")
-            .and_then(|h| h["additionalContext"].as_str())
+            .and_then(|a| {
+                let h = &a["hookSpecificOutput"];
+                if h["hookEventName"] == "UserPromptSubmit" {
+                    return h["additionalContext"].as_str();
+                }
+                // agy's: a system message beside the prompt.
+                a["injectSteps"][0]["systemMessage"]["systemMessage"].as_str()
+            })
             .map(str::to_owned);
         if let (Some(s), Some(text)) = (&self.script, &context) {
             s.context("UserPromptSubmit", text);
@@ -404,6 +468,9 @@ impl Fake {
 
     /// The hook commands for `event` and the payload they get.
     fn hook_prep(&self, event: &str, mut payload: Value) -> (Vec<String>, Value) {
+        if self.adapter == "agy" {
+            return self.agy_prep(event, &payload);
+        }
         payload["hook_event_name"] = json!(event);
         payload["cwd"] =
             json!(std::env::current_dir().map(|p| p.display().to_string()).unwrap_or_default());
@@ -416,6 +483,47 @@ impl Fake {
             payload["transcript_path"] = json!(s.path);
         }
         (cmds, payload)
+    }
+
+    /// [`Self::hook_prep`] as agy 1.5.26 does it: its names (the prompt is the turn's first
+    /// `PreInvocation`) and its camel-case payloads. An event agy has no hook for runs nothing.
+    fn agy_prep(&self, event: &str, p: &Value) -> (Vec<String>, Value) {
+        let ev = match event {
+            "UserPromptSubmit" => "PreInvocation",
+            e @ ("SessionStart" | "PreToolUse" | "PostToolUse" | "Stop") => e,
+            _ => return (Vec::new(), Value::Null),
+        };
+        let cwd = std::env::current_dir().map(|p| p.display().to_string()).unwrap_or_default();
+        let mut out = json!({ "conversationId": self.session, "rootConversationId": self.session,
+            "hookEventName": ev, "cwd": cwd, "workspacePaths": [cwd], "modelName": "gemini-4-neon-high" });
+        match ev {
+            "PreInvocation" => {
+                out["invocationNum"] = json!(0);
+                out["lastUserInput"] = p["prompt"].clone();
+            }
+            "PreToolUse" | "PostToolUse" => {
+                let (name, args) = match p["tool_name"].as_str() {
+                    Some("Bash") => {
+                        ("run_command", json!({ "CommandLine": p["tool_input"]["command"] }))
+                    }
+                    Some("Write") => {
+                        ("write_to_file", json!({ "TargetFile": p["tool_input"]["file_path"] }))
+                    }
+                    n => (n.unwrap_or("tool"), p["tool_input"].clone()),
+                };
+                out["toolCall"] = json!({ "id": "call_1", "name": name, "args": args });
+            }
+            "Stop" => {
+                out["fullyIdle"] = json!(true);
+                out["error"] = json!("");
+                out["terminationReason"] = json!("NO_TOOL_CALL");
+            }
+            _ => {}
+        }
+        if let Some(s) = &self.script {
+            out["transcriptPath"] = json!(s.path);
+        }
+        (self.hooks.get(ev).cloned().unwrap_or_default(), out)
     }
 
     /// A PreToolUse hook's denial reason, if it denied.
@@ -529,6 +637,11 @@ impl Fake {
         let dialog = |out: &mut std::io::Stdout| {
             if f.plain_dialog {
                 let _ = write!(out, "\r\nRun `{rest}`? Enter runs it, Esc refuses.\r\n");
+            } else if f.adapter == "agy" {
+                let _ = write!(
+                    out,
+                    "\r\n{RULE}\r\nRequesting permission for:\r\n   {rest}\r\nRun this command?\r\n> 1. Yes, run command\r\n  2. Yes, and always allow in this conversation for commands that start with '{rest}'\r\n  3. Yes, and always allow for commands that start with '{rest}' (Persist to settings.json)\r\n  4. No, cancel\r\n"
+                );
             } else {
                 let _ = write!(
                     out,
@@ -560,6 +673,8 @@ impl Fake {
         }
         let answer = if f.adapter == "opencode" {
             f.oc.as_ref().map_or("no", |s| s.wait_answer())
+        } else if f.adapter == "agy" {
+            agy_choice()
         } else if f.adapter == "claude" {
             match key_or_decision(&decided) {
                 Err(true) | Ok(b'1' | b'y') => "yes",
@@ -772,6 +887,34 @@ fn key_or_decision(rx: &std::sync::mpsc::Receiver<Option<Value>>) -> Result<u8, 
     r
 }
 
+/// agy's permission prompt answered: ↑/↓ move the choice, Enter takes it (1 yes, 2 and 3
+/// always, 4 no).
+fn agy_choice() -> &'static str {
+    let stdin = std::io::stdin();
+    let _raw = ptyro_pty::console::RawInput::new();
+    let mut lock = stdin.lock();
+    let mut key = || {
+        let mut b = [0u8; 1];
+        let _ = lock.read(&mut b);
+        b[0]
+    };
+    let mut at = 0usize;
+    loop {
+        match key() {
+            b'\r' | b'\n' => break,
+            // An arrow key (ptyro never sends agy a lone Esc). Read whole: stdin is buffered, so
+            // whether more is waiting can't be asked of the terminal.
+            0x1b => match (key(), key()) {
+                (b'[', b'B') => at = (at + 1).min(3),
+                (b'[', b'A') => at = at.saturating_sub(1),
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+    ["yes", "always", "always", "no"][at]
+}
+
 fn read_key() -> u8 {
     let stdin = std::io::stdin();
     let _raw = ptyro_pty::console::RawInput::new();
@@ -786,6 +929,7 @@ pub fn main(args: &[String]) -> i32 {
     let _ = writeln!(out, "fake {} session={} resumed={}", f.adapter, f.session, f.resumed);
     // Claude's SessionStart and every Codex hook name the model the agent runs.
     let model = if f.adapter == "claude" { "claude-opus-5-5" } else { "gpt-5.6-sol" };
+    // (agy's hooks name theirs, `modelName`, in `agy_prep`.)
     // `PTYRO_FAKE_START_GATE=<path>`: it loads (output, every 200 ms) until the file exists, then
     // starts: a test holds its first hook back for as long as it needs.
     if let Some(gate) = ptyro_core::test_knob("PTYRO_FAKE_START_GATE") {
@@ -832,7 +976,7 @@ pub fn main(args: &[String]) -> i32 {
         if held.is_none() {
             // Claude's input box sits under a rule, which is how ptyro tells it from the `❯`
             // lines of the conversation above it.
-            if f.adapter == "claude" {
+            if f.adapter == "claude" || f.adapter == "agy" {
                 let _ = write!(out, "{RULE}\r\n");
             }
             let _ = write!(out, "{}", if late_codex { "› " } else { "> " });

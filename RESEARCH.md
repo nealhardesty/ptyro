@@ -286,7 +286,7 @@ A19). Star counts checked on 2026-11-11 are in the entries.
 - **Maturity [V]:** 3,370★; v1.20.0 (2026-10-15); 169 open issues.
 - **Update [V 2026-11-11]:** 4,134★; v1.22.3 (2026-11-09) (https://github.com/agent-of-empires/agent-of-empires/releases). The "Structured View" is confirmed as **ACP** and is now the default where it can start (v1.22.1); **structured fork** through `claude-agent-acp` 0.94.0 and ACP sessions kept running while a background task is open (v1.22.0); subagent children folded under their parent (v1.21.0); **`acp switch-account`** and `restart --tool` switch a Claude account under a running session (v1.22.3); the CLI creates sessions through the daemon and the HTTP create call accepts a **parent session** (v1.22.1); resume of sandboxed Codex sessions from a verified private store (v1.22.3).
 - **What it is:** each agent in a tmux session; 16 agents auto-detected (deprecated CLIs flagged); worktrees; **multi-repo workspaces**; Docker, Podman or **Apple Containers** sandboxes with shared auth; web dashboard with mobile-friendly **"Structured View"** and `aoe acp doctor` (likely ACP; details [U]); diff view; resume and fork; profiles; repo hooks in `.agent-of-empires/config.toml`; MCP; "tool sessions", **"scratch sessions"**; push notifications; `t` toggles the paired shell.
-- **Gaps:** structured mobile view now (ptyro M9+M10); multi-repo (M11); containers incl. Apple Containers (backlog); HTTP API; scratch sessions; paired shell; ACP doctor.
+- **Gaps:** structured mobile view now (ptyro M9+M10; ptyro's structured sessions removed 2026-12-08); multi-repo (M11); containers incl. Apple Containers (backlog); HTTP API; scratch sessions; paired shell; ACP doctor.
 - **Weaknesses:** tmux; undocumented status detection; no ports or identity profiles found.
 - **Ideas:** companion-shell key per task with the same profile env (R-UX-03); scratch sessions (no project, temp dir); `ptyro doctor` covering hooks, per-profile `gh auth`, ACP, OSC support (M5); a read-only status web view before full M9 (R-REM-04).
 
@@ -416,7 +416,7 @@ The list (https://github.com/andyrewlee/awesome-agent-orchestrators) now holds a
 | Agent↔agent mailbox / handoff | herdr, tuios, thurbox, ccmux, Claude | M7 |
 | Web / PWA / mobile | AoE, agent-deck, mixpeek/amux, tuios-web, herdr (Moshi) | M9 |
 | SSH hosts in one list | herdr, agent-deck, tuios, thurbox | M9 |
-| Structured chat (ACP) | AoE Structured View (likely ACP) | M10 |
+| Structured chat (ACP) | AoE Structured View (likely ACP) | M10 (removed 2026-12-08) |
 | Multi-repo sessions | AoE, thurbox | M11 |
 | Container/VM sandbox | AoE, agent-deck, workmux (Lima), ccmanager, tsk | Backlog |
 | Trust gating for repo scripts | andyrewlee/amux, git-gtr, agent-deck | **Has** (SPEC §10.5) |
@@ -567,7 +567,7 @@ The list (https://github.com/andyrewlee/awesome-agent-orchestrators) now holds a
 #### B18. Zed — Parallel Agents & Terminal Threads
 - **URL:** https://zed.dev/docs/ai/parallel-agents.html · https://zed.dev/blog/terminal-threads (2026-05-20) [V]
 - **What it is:** Threads Sidebar grouped by project mixing Zed Agent threads, external **ACP** threads (Claude Code, Codex…), and **Terminal Threads** — a raw `claude`/`amp`/`codex` terminal becomes a sidebar entry with attention notifications. Amp uses `AMP_FORCE_BEL=1`.
-- **Special:** the only editor mixing structured ACP threads and raw terminal agents in one list — exactly ptyro's M10 vision.
+- **Special:** the only editor mixing structured ACP threads and raw terminal agents in one list — exactly ptyro's M10 vision (M10 removed 2026-12-08).
 - **Ideas:** document per-agent "force notification" env vars in generic launch plans; ensure the generic adapter maps BEL / OSC 9 / 777 to attention.
 
 #### B19. Kiro (AWS)
@@ -1298,6 +1298,14 @@ Agentastic Companion (iPhone + Mac host, E2E, TestFlight) · Nimbalyst Mobile (E
 - **Idea:** move this adapter ahead of Aider/Goose/Cursor/Copilot; map `Stop.fullyIdle=true` → idle, `PreInvocation` → working; resume on `conversationId`; M0-style spike for OSC 7501 and blocked detection (R-AGT-01).
 - **Update [V 2026-11-11]** (https://antigravity.google/docs/hooks): still six events and **still no permission or notification event**. But the page gives a way in: `PreToolUse` and `PostToolUse` take matchers, and the tools that ask the user are themselves matchable — **`ask_question`** and **`ask_permission`** — as are the subagent tools `invoke_subagent`, `define_subagent`, `send_message` and `manage_subagents`. `PreToolUse` can answer `"ask"` (prompt, respecting "Always Allow") or `"force_ask"` (always prompt). The page also says hooks in `~/.gemini/antigravity-cli/settings.json` are **not** loaded, which contradicts the config list above; the locations are `.agents/hooks.json`, `~/.gemini/config/hooks.json`, or a plugin's `hooks.json`. Antigravity is listed as a first-party AG-UI integration and is in the ACP registry [V].
 - **Ideas (2026-11-11):** → R-AGT-11 (blocked from a `PreToolUse` matcher on the asking tools).
+- **Checked live [V 2026-12-08, 1.5.26, macOS arm64, signed in]** (the facts in full are SPEC §20.3b; fixtures in `crates/ptyro-agents/tests/fixtures/agy-1.5.26`):
+  - **OSC 7501 answers the 2026-11-11 question.** With `AGY_CLI_OSC7501=on` it sends idle, working, `done`, `blocked:kind=permission` ("Approve Bash: <cmd>") and `blocked:kind=auth`. That is the blocked signal; R-AGT-11's matcher isn't needed.
+  - **A plugin folder works.** `~/.gemini/config/plugins/<name>/` (`plugin.json`, `hooks.json`, `mcp_config.json`) is found and enabled without asking, and its hooks and MCP server run. `--settings` takes no `hooks` key, and nothing adds hooks to one launch, so the folder is global.
+  - **Hook timing and output.** `SessionStart` comes with the first prompt, not at start. `UserPromptSubmit` never fired; the turn's first `PreInvocation` carries `lastUserInput`. A `PreToolUse` answering `{}` denies the tool, and empty output is no opinion. A `PreInvocation` answering `injectSteps[].systemMessage` reaches the model.
+  - **Per-launch settings.** `--settings` takes `permissions.allow` (`mcp(<server>/*)`) and `trustedWorkspaces`, for that session only.
+  - **Sign-in and usage.** `agy usage --json` is the sign-in check (exit 1 signed out) and gives the 5 h and weekly quotas.
+  - **One account per user.** `ANTIGRAVITY_GEMINI_DIR` and `ANTIGRAVITY_APP_DATA_DIR` relocate nothing; only `HOME` moves `~/.gemini`.
+  - **Promoted:** built in again as `agy`, at Claude's level (owner, 2026-12-08): ROADMAP AGY, R-AGT-01.
 
 #### G5. OpenCode (anomalyco, formerly sst)
 - **URL:** https://opencode.ai/docs · MIT · ≈218k★, v1.19.3 [V]
@@ -1399,7 +1407,7 @@ script or a third-party write-up; [U] = nothing documents it.
 
 ---
 
-### H. Chat clients and conversation history *(added 2026-10-29, for ROADMAP CHAT / SPEC §22)*
+### H. Chat clients and conversation history *(added 2026-10-29, for ROADMAP CHAT / SPEC §22; ptyro's chats were removed 2026-12-08, ROADMAP CHAT8: the facts below stand as research)*
 
 > **Headline (2026-10-29):** every chat app models history as either a **tree** (parent links and a
 > current leaf: Open WebUI, `llm`) or **copies** (a fork is a new conversation: Codex `thread/fork`,
@@ -3146,7 +3154,7 @@ Hygiene:
 | OpenCode | `prompt_async` / `/tui/append-prompt` + `submit-prompt` | same | SSE `session.status` | `POST …/permissions/:pid` |
 | Gemini / Antigravity | PTY at idle; ACP for structured workers | PTY | hooks + title (+ OSC 7501 if supported) | ACP when structured |
 
-**M10 structured sessions.**
+**M10 structured sessions** (built; removed 2026-12-08 with chats, ROADMAP CHAT8).
 - **One internal event model shaped like ACP v2:** `state_update` plus message, thought, tool_call, plan, usage and notice. Every driver maps onto it: Claude stream-json, Codex app-server, OpenCode SSE, ACP v1/v2.
 - **Hybrid first:** run the native TUI and a structured client side by side. Codex and OpenCode support this today; for Claude, use the socket in and hooks out.
 - **ACP client:** v1 now, v2 behind a capability flag. Use the registry for discovery. Render the four approval kinds generically.
@@ -3345,7 +3353,7 @@ ship themselves, in order:
 
 | ID | Idea | Seen in | Fit | Size | Pri | Status |
 |---|---|---|---|---|---|---|
-| R-AGT-01 | **Re-prioritise adapters:**<br>• Antigravity CLI (`agy`) first: `Stop.fullyIdle` → idle, `PreInvocation` → working, resume on `conversationId`; spike OSC 7501 and blocked detection<br>• Droid: Claude-compatible hooks, near-zero cost<br>• Copilot CLI: `COPILOT_HOME`, `permissionRequest` → blocked<br>• Cursor CLI<br>• Kilo and Qwen through parameterised OpenCode and Gemini adapters<br>• Aider downgraded to the generic adapter | G-segment | M4 / Backlog | M | ★★★ | Antigravity **built M4.21** from docs [U], built, removed 2026-11-17 (pare-down); the rest open (2026-10-20) |
+| R-AGT-01 | **Re-prioritise adapters:**<br>• Antigravity CLI (`agy`) first: `Stop.fullyIdle` → idle, `PreInvocation` → working, resume on `conversationId`; spike OSC 7501 and blocked detection<br>• Droid: Claude-compatible hooks, near-zero cost<br>• Copilot CLI: `COPILOT_HOME`, `permissionRequest` → blocked<br>• Cursor CLI<br>• Kilo and Qwen through parameterised OpenCode and Gemini adapters<br>• Aider downgraded to the generic adapter | G-segment | M4 / Backlog | M | ★★★ | Antigravity **built M4.21** from docs [U], removed 2026-11-17 (pare-down), **built again 2026-12-08 from a live 1.5.26 [V]** (ROADMAP AGY); the rest open (2026-10-20) |
 | R-AGT-02 | Ingest `claude agents --json` (and team configs) as foreign rows or child nodes; offer "adopt into ptyro" | Claude agent view | M4 | S | ★★ | partly built M4.18: `claude agents --json` as a status cross-check; foreign rows open (2026-10-20) |
 | R-AGT-03 | `ptyro adopt`: resume a session started outside ptyro (`~/.claude/projects`, Codex history) as a managed session | CloudCLI | M5 | M | ★ | new |
 | R-AGT-04 | `ptyro fork <session>`: new worktree from HEAD plus the agent's native conversation fork (Claude `--fork-session`, Codex `thread/fork`, OpenCode `--fork`) | agent-deck, Sculptor, Claude, Codex | M7 | M | ★★ | new |
@@ -3541,7 +3549,7 @@ ship themselves, in order:
 | R-EXT-02 | Out-of-process **browser bridge** (Playwright per worktree port; pick an element → agent) | Orca, Cursor, Superset, Claude desktop | Backlog | L | ★ | new |
 | R-EXT-03 | **tmux control-mode (`-CC`) facade** so iTerm2/WezTerm/Contour render ptyro sessions as native tabs | WezTerm, Contour | Backlog | L | ★ | new |
 | R-EXT-04 | zjbar/tmux-compatible status feed | Zellij plugins | Backlog | S | ★ | merged → Backlog "`ptyro status-line`" |
-| R-ACP-01 | **ACP-first M10**:<br>• internal event model shaped like ACP v2; v1 client now (1.26), v2 behind a flag<br>• registry discovery (`ptyro agents add <id>`), generic ACP profile<br>• subagent-tree rendering, `mcp/message` tunnelling of ptyro tools | ACP registry, JetBrains Air, Zed, Happier | M10 (earlier) | L | ★★ | **partly built M10** (2026-10-21): an ACP v1 client (`protocol = "acp"`); v2, registry discovery and subagent trees remain |
+| R-ACP-01 | **ACP-first M10**:<br>• internal event model shaped like ACP v2; v1 client now (1.26), v2 behind a flag<br>• registry discovery (`ptyro agents add <id>`), generic ACP profile<br>• subagent-tree rendering, `mcp/message` tunnelling of ptyro tools | ACP registry, JetBrains Air, Zed, Happier | M10 (earlier) | L | ★★ | **partly built M10** (2026-10-21): an ACP v1 client (`protocol = "acp"`); v2, registry discovery and subagent trees remain; removed 2026-12-08 with structured sessions, which only ran chats: chats removed (owner: rarely used; ROADMAP CHAT8) |
 | R-RES-01 | **Auto-shelve** idle unattached agent sessions after N minutes; native resume on attach | Claude agent view | M4 / M8 (hibernation) | S | ★★ | merged → M4 hibernation |
 
 
@@ -3569,27 +3577,27 @@ ship themselves, in order:
 | R-DD-18 | **Interop targets**: a ptyro backend for ccgram; attachable from Moshi, collie and herdr-web-ui (mobile layout at ≤64 columns); Agentchute-style Markdown inboxes as a mailbox transport. | herdr ecosystem | M9 / Backlog | M | ★ | new |
 | R-DD-19 | **Contribution policy for agent-generated PRs** (herdr auto-closes unsolicited PRs and runs an issue agent): decide early, and document it in AGENTS.md and a CONTRIBUTING.md. | herdr | now (docs) | S | ★ | new |
 
-#### Chat (R-CHAT) *(added 2026-10-29; owner's request, ROADMAP CHAT, SPEC §22)*
+#### Chat (R-CHAT) *(added 2026-10-29; owner's request, ROADMAP CHAT, SPEC §22. Every row removed or rejected 2026-12-08: chats removed (owner: rarely used; ROADMAP CHAT8))*
 
 | ID | Idea | Seen in | Fit | Size | Pri | Status |
 |---|---|---|---|---|---|---|
-| R-CHAT-01 | **A chat is ptyro's own durable record** (a tree of nodes in a separate `chat.db`); the agent's conversation is a replaceable engine, rebuilt by seed-replay when it can't resume or fork | Zed, Goose, `llm` (own stores); ADR 19–21 | CHAT1 | L | ★★★ | → CHAT1.1, CHAT1.3, CHAT1.4 |
-| R-CHAT-02 | **Branches and forks**: an in-chat tree (edit and retry as siblings, `‹ 2/3 ›`) plus copy-forks into new chats; native `thread/fork` or `--fork-session` where they exist | Open WebUI, LibreChat, ChatGPT, Codex, gptme | CHAT2 | M | ★★★ | → CHAT2; built, removed 2026-11-17 (pare-down): chat is linear, retry and edit replace the last turn |
-| R-CHAT-03 | **Switch agent mid-chat** (continue a claude chat on codex) by seeding from the record | none found [U] | CHAT2 | S | ★★ | → CHAT2 |
-| R-CHAT-04 | **Side chat**: a fork that reads the context and never writes back | Claude Desktop, Codex, Claude Code `/btw` | CHAT2 | S | ★★ | → CHAT2; built, removed 2026-11-17 (pare-down) |
-| R-CHAT-05 | **Incognito**: nothing stored or indexed; ends with the engine | Claude, ChatGPT temporary chat | CHAT2 | S | ★★ | → CHAT2 |
-| R-CHAT-06 | **Recent N in the sidebar** (default 5, configurable) with pinned first, plus an "all chats" list grouped by date; archive and pin as state | Codex `thread/list`, Claude and ChatGPT sidebars | CHAT1 | M | ★★★ | → CHAT1.7, CHAT1.8 |
-| R-CHAT-07 | **Keyword search**: FTS5 over typed text and tool titles, user text weighted above answers, snippets, filters | `llm logs -q`, Zed in-thread search | CHAT3 | M | ★★★ | → CHAT3 |
-| R-CHAT-08 | **Smart search through the agent**: `chat_search`, `chat_read` and `chat_list` as `ptyro mcp` tools, so any chat can look up its own past; scoped to the chat's **profile** so an account's history never reaches another's model | owner (2026-10-29); Claude chat search | CHAT3 | M | ★★★ | → CHAT3 |
-| R-CHAT-09 | **Tool presets** (`chat` = web search and fetch only in an empty directory, `read`, `none`, yours); web search is each agent's own tool, no MCP needed; tools the agent can't restrict show `best effort` | owner; all four agents ship search [V/S 2026-10-29] | CHAT4 | M | ★★★ | → CHAT4; presets built, removed 2026-11-17 (pare-down): every chat searches the web and reads its folders |
-| R-CHAT-10 | **Ask several agents one question**, compare, keep the winner as the branch | fan-out and compare (M7) | CHAT5 | M | ★★ | built (CHAT5, 2026-10-30), removed 2026-11-17 (pare-down) |
-| R-CHAT-11 | **Meaning search**, opt-in: model2vec (~30 MB, no ONNX) or fastembed bge-small (~130 MB, ONNX), merged with FTS by reciprocal-rank fusion | cel-memory-sqlite [S] | CHAT5 | M | ★ | **built 2026-10-30**, opt-in: model2vec potion-base-8M in pure Rust, RRF k=60 (SPEC §22.10 tier 3) |
-| R-CHAT-12 | **Import the agents' own histories** (Claude JSONL, Codex rollouts, Gemini chats, ACP `session/list`) as read-only chats | H6 | CHAT5 | M | ★ | built for Claude, Codex, Gemini (CHAT5, 2026-10-30), removed 2026-11-17 (pare-down): imported chats stay as ordinary chats |
-| R-CHAT-13 | **Chats in every workspace, including linked machines'**: the mirror lists them, a chat is made and run on its owner, offline chats stay listed | owner (2026-10-29); MM1 (R-REM-13) | CHAT1 | L | ★★★ | → CHAT1.9 |
-| R-CHAT-14 | **Merge chats across all connected machines** (CHAT6): schema ready now (ULIDs, immutable nodes, tombstones, LWW fields, `origin`); needs its own brainstorm | owner (2026-10-29) | CHAT6 | L+ | ★★ | → CHAT6, brainstorm first |
-| R-CHAT-15 | **Make it a task**: a chat becomes a worktree session whose first prompt carries the branch | Claude desktop "task chips" (B) | CHAT4 | S | ★★ | → CHAT4 |
-| R-CHAT-16 | **Per-workspace memory**: facts kept across chats and offered to new ones (Claude's memory refreshes about daily) | Claude memory [V] | Backlog | M | ★ | superseded by R-KB-07 (KB2) |
-| R-CHAT-17 | **Export** a chat as Markdown or JSON | every app | CHAT2 | S | ★★ | → CHAT2 |
+| R-CHAT-01 | **A chat is ptyro's own durable record** (a tree of nodes in a separate `chat.db`); the agent's conversation is a replaceable engine, rebuilt by seed-replay when it can't resume or fork | Zed, Goose, `llm` (own stores); ADR 19–21 | CHAT1 | L | ★★★ | → CHAT1.1, CHAT1.3, CHAT1.4; removed 2026-12-08: chats removed (owner: rarely used; ROADMAP CHAT8) |
+| R-CHAT-02 | **Branches and forks**: an in-chat tree (edit and retry as siblings, `‹ 2/3 ›`) plus copy-forks into new chats; native `thread/fork` or `--fork-session` where they exist | Open WebUI, LibreChat, ChatGPT, Codex, gptme | CHAT2 | M | ★★★ | → CHAT2; built, removed 2026-11-17 (pare-down): chat is linear, retry and edit replace the last turn; removed 2026-12-08: chats removed (owner: rarely used; ROADMAP CHAT8) |
+| R-CHAT-03 | **Switch agent mid-chat** (continue a claude chat on codex) by seeding from the record | none found [U] | CHAT2 | S | ★★ | → CHAT2; removed 2026-12-08: chats removed (owner: rarely used; ROADMAP CHAT8) |
+| R-CHAT-04 | **Side chat**: a fork that reads the context and never writes back | Claude Desktop, Codex, Claude Code `/btw` | CHAT2 | S | ★★ | → CHAT2; built, removed 2026-11-17 (pare-down); removed 2026-12-08: chats removed (owner: rarely used; ROADMAP CHAT8) |
+| R-CHAT-05 | **Incognito**: nothing stored or indexed; ends with the engine | Claude, ChatGPT temporary chat | CHAT2 | S | ★★ | → CHAT2; removed 2026-12-08: chats removed (owner: rarely used; ROADMAP CHAT8) |
+| R-CHAT-06 | **Recent N in the sidebar** (default 5, configurable) with pinned first, plus an "all chats" list grouped by date; archive and pin as state | Codex `thread/list`, Claude and ChatGPT sidebars | CHAT1 | M | ★★★ | → CHAT1.7, CHAT1.8; removed 2026-12-08: chats removed (owner: rarely used; ROADMAP CHAT8) |
+| R-CHAT-07 | **Keyword search**: FTS5 over typed text and tool titles, user text weighted above answers, snippets, filters | `llm logs -q`, Zed in-thread search | CHAT3 | M | ★★★ | → CHAT3; removed 2026-12-08: chats removed (owner: rarely used; ROADMAP CHAT8) |
+| R-CHAT-08 | **Smart search through the agent**: `chat_search`, `chat_read` and `chat_list` as `ptyro mcp` tools, so any chat can look up its own past; scoped to the chat's **profile** so an account's history never reaches another's model | owner (2026-10-29); Claude chat search | CHAT3 | M | ★★★ | → CHAT3; removed 2026-12-08: chats removed (owner: rarely used; ROADMAP CHAT8) |
+| R-CHAT-09 | **Tool presets** (`chat` = web search and fetch only in an empty directory, `read`, `none`, yours); web search is each agent's own tool, no MCP needed; tools the agent can't restrict show `best effort` | owner; all four agents ship search [V/S 2026-10-29] | CHAT4 | M | ★★★ | → CHAT4; presets built, removed 2026-11-17 (pare-down): every chat searches the web and reads its folders; removed 2026-12-08: chats removed (owner: rarely used; ROADMAP CHAT8) |
+| R-CHAT-10 | **Ask several agents one question**, compare, keep the winner as the branch | fan-out and compare (M7) | CHAT5 | M | ★★ | built (CHAT5, 2026-10-30), removed 2026-11-17 (pare-down); removed 2026-12-08: chats removed (owner: rarely used; ROADMAP CHAT8) |
+| R-CHAT-11 | **Meaning search**, opt-in: model2vec (~30 MB, no ONNX) or fastembed bge-small (~130 MB, ONNX), merged with FTS by reciprocal-rank fusion | cel-memory-sqlite [S] | CHAT5 | M | ★ | **built 2026-10-30**, opt-in: model2vec potion-base-8M in pure Rust, RRF k=60 (SPEC §22.10 tier 3); removed 2026-12-08: chats removed (owner: rarely used; ROADMAP CHAT8); meaning search lives on in the knowledge base (`[kb] meaning`) |
+| R-CHAT-12 | **Import the agents' own histories** (Claude JSONL, Codex rollouts, Gemini chats, ACP `session/list`) as read-only chats | H6 | CHAT5 | M | ★ | built for Claude, Codex, Gemini (CHAT5, 2026-10-30), removed 2026-11-17 (pare-down): imported chats stay as ordinary chats; removed 2026-12-08: chats removed (owner: rarely used; ROADMAP CHAT8) |
+| R-CHAT-13 | **Chats in every workspace, including linked machines'**: the mirror lists them, a chat is made and run on its owner, offline chats stay listed | owner (2026-10-29); MM1 (R-REM-13) | CHAT1 | L | ★★★ | → CHAT1.9; removed 2026-12-08: chats removed (owner: rarely used; ROADMAP CHAT8) |
+| R-CHAT-14 | **Merge chats across all connected machines** (CHAT6): schema ready now (ULIDs, immutable nodes, tombstones, LWW fields, `origin`); needs its own brainstorm | owner (2026-10-29) | CHAT6 | L+ | ★★ | → CHAT6, brainstorm first; rejected 2026-12-08: chats removed (owner: rarely used; ROADMAP CHAT6 dropped) |
+| R-CHAT-15 | **Make it a task**: a chat becomes a worktree session whose first prompt carries the branch | Claude desktop "task chips" (B) | CHAT4 | S | ★★ | → CHAT4; removed 2026-12-08: chats removed (owner: rarely used; ROADMAP CHAT8) |
+| R-CHAT-16 | **Per-workspace memory**: facts kept across chats and offered to new ones (Claude's memory refreshes about daily) | Claude memory [V] | Backlog | M | ★ | superseded by R-KB-07 (KB2); chats removed 2026-12-08 (owner: rarely used) |
+| R-CHAT-17 | **Export** a chat as Markdown or JSON | every app | CHAT2 | S | ★★ | → CHAT2; removed 2026-12-08: chats removed (owner: rarely used; ROADMAP CHAT8) |
 
 #### Knowledge base (R-KB) *(added 2026-11-19; owner's brainstorm, catalogue section I; promoted the same day to ROADMAP KB, SPEC §25)*
 
@@ -3606,7 +3614,7 @@ ship themselves, in order:
 | R-KB-09 | **Redaction before anything is stored**: rules for known credential shapes, the user's own patterns, and a file with many hits skipped whole | orch, Atuin | KB1 | S | ★★★ | → KB1.3 |
 | R-KB-10 | **A golden-set retrieval check** (`make kb-eval`): questions with the sources that must come back, run in CI, so ranking changes are measured | orch `rag eval` [V] | KB1 | S | ★★ | → KB1.6 |
 | R-KB-11 | **Ranking**: weights by source kind (a note above a transcript), recency with a floor, at most two hits a source, the project before everything else | orch [V] | KB1 | S | ★★ | → KB1.5 |
-| R-KB-12 | **A digest pass**: an LLM turns finished sessions into notes (Outcome / Decisions / Files / Open items), run as a visible chat on the profile's own account | orch, Codex memories [S] | later | M | ★ | later: the owner allowed it for after KB5 (2026-11-19); not designed (SPEC §25.18, §21.14) |
+| R-KB-12 | **A digest pass**: an LLM turns finished sessions into notes (Outcome / Decisions / Files / Open items), run as a visible chat on the profile's own account (chats removed 2026-12-08: it would need another form) | orch, Codex memories [S] | later | M | ★ | later: the owner allowed it for after KB5 (2026-11-19); not designed (SPEC §25.18, §21.14) |
 | R-KB-13 | **Code in three tiers**: file paths (always) and comments (by default, with the line of code they stand on) are ingested, so "where did I solve this before" works across repositories; full code only on request and by words only; one checkout a project, never its worktrees | the owner (2026-11-19); orch reads `*.md` only | KB3 | M | ★★ | → KB3.2 |
 | R-KB-14 | **A private session**: a switch where a session is created (CLI, TUI form, web); nothing of it is ingested, it can still recall; `kb forget` switches it on later | Claude's incognito chats, Atuin's filters; the owner (2026-11-19) | KB1 | M | ★★★ | → KB1.14 |
 
@@ -3665,7 +3673,7 @@ an idea, the row says so and marks it [U] rather than assuming.
 | R-ORC-49 | **Show the vendors' own orchestrators.** A Claude dynamic workflow (phases, agent counts, paused at a limit), a Claude team, a Codex command-center task, a Copilot `/fleet` or workflow, an OpenCode 2 background subagent: each appears as child rows under the session that hosts it, with state and a way to stop or attach where the vendor allows. Read-only first. ptyro then is the one list over every vendor's own list | Claude (F1, D11), Codex (F9), Copilot (F20), OpenCode 2 (G5), Paseo 0.16 beta (background tasks above the composer) [V] | M4 / M7 (extends R-AGT-02, R-ORC-01) | L | ★★★ | new |
 | R-AGT-10 | **Codex: the command center and managed worktrees.** List the tasks of Codex's shared server (unread results, pinned, status) as foreign rows; recognise a worktree Codex made with `--worktree` and adopt it into ptyro's lifecycle; check that ptyro's own app-server (R-ORC-35) and Codex's default shared server do not fight over one `CODEX_HOME`; look at the 0.167.0 host APIs ("wait for input activity without consuming it", inherited policy) | Codex CLI 0.167 (G2, F9) [V] | M4.19 follow-up | M | ★★★ | new |
 | R-AGT-11 | **Antigravity: `blocked` from the asking tools.** There is still no permission hook, but `PreToolUse` takes matchers and the tools that ask are matchable: `ask_permission` → blocked (permission), `ask_question` → blocked (question); `invoke_subagent`/`manage_subagents` → a subagent tree. Spike it | antigravity.google/docs/hooks (G4) [V] | M4.21 | S | ★★ | new (moot: the Antigravity adapter was built, removed 2026-11-17, pare-down) |
-| R-ACP-02 | **ACP 1.15–1.17 additions in the client:** `session/status`, archive/unarchive, `session/set_title`, `session/options`, auth status notifications, and v2's background work ("`session/cancel` only stops foreground work"). Map them onto ptyro's session state, titles and archive | ACP schema v1.31.0 / v2.0.0-alpha.15 (F14); AoE's default structured view [V] | M10 follow-up | M | ★★ | new |
+| R-ACP-02 | **ACP 1.15–1.17 additions in the client:** `session/status`, archive/unarchive, `session/set_title`, `session/options`, auth status notifications, and v2's background work ("`session/cancel` only stops foreground work"). Map them onto ptyro's session state, titles and archive | ACP schema v1.31.0 / v2.0.0-alpha.15 (F14); AoE's default structured view [V] | M10 follow-up | M | ★★ | rejected 2026-12-08: structured sessions removed with chats (owner: rarely used; ROADMAP CHAT8) |
 | R-REM-15 | **Coexist with the vendors' remote controls.** A per-profile switch that starts Claude sessions with Remote Control, registers the machine as a Copilot environment, or enables Codex `remote-control`, so the user's vendor phone apps can steer ptyro-hosted sessions; ptyro shows "steered from elsewhere" when input arrives that way | Claude Remote Control (E1), Codex (E9), GitHub Mobile (E10) [V] | M9 / MM1 | M | ★★ | new |
 | R-REM-16 | **Approval before agent mail leaves the machine.** A setting like Claude's `isolatePeerMachines`: mail between sessions on paired machines needs the human's approval the first time, or always, even in auto-approve modes. State in the docs that ptyro's cross-machine mail does not pass through a vendor | Claude cross-session messaging (messages to other machines travel "through Anthropic servers") [V] | MM1 | S | ★★ | new |
 | R-SEC-06 | **Credentials the agent never holds.** A per-session egress proxy that adds the profile's tokens (model key, `gh` token) to outgoing requests, so nothing secret sits in the session's environment or files; pairs with the sandbox tiers. `srt`'s proxy only limits destinations | Docker `sbx` credential proxy [S]; `srt` [V]; MCP roadmap on agent identity and delegation [V] | Backlog (with R-SEC-05) | L | ★★ | new |
@@ -3767,7 +3775,7 @@ an idea, the row says so and marks it [U] rather than assuming.
 - Claude `crossSessionInbound` own-child verification by token on Linux. **Spike** (R-ORC-01).
 - Whether Codex app-server approvals reach every client, and whether turns injected over `--remote` render in the TUI. **Spike** (R-ORC-35).
 - Claude `asyncRewake` hook as a mail waiter. **Spike**.
-- Antigravity CLI: is there a blocked/permission signal or OSC 7501? **Spike** (R-AGT-01).
+- ~~Antigravity CLI: is there a blocked/permission signal or OSC 7501? **Spike** (R-AGT-01).~~ Answered 2026-12-08: OSC 7501 `blocked:kind=permission` with `AGY_CLI_OSC7501=on` (G4).
 - Windows and PowerShell (DD3, 2026-10-31), all for **WIN0**:
   - Does a WSL daemon survive closing the last terminal on current WSL, with and without systemd and `.wslconfig` timeouts?
   - Does ConPTY on Windows 11 pass OSC 7501, 133, 9, 777, 7, 9;9, 52 and 8 through intact and in order? Is passthrough mode (0x8) real and worth using?
@@ -3938,6 +3946,9 @@ vendors' CLIs (F21) is a sign the neutral position is real; it is also a sign it
 
 ## Changelog
 
+- **2026-12-08 (chats removed):** the owner removed chats (rarely used) and, with them, structured
+  sessions (ROADMAP CHAT8). R-CHAT-01…17, R-ACP-01 and R-ACP-02 are marked removed or rejected;
+  segment H and the competitor entries keep their facts.
 - **2026-11-23 (home, one pass for the owner's brainstorm of 2026-11-20):** two web passes.
   **New entries F26 and F27**, the two products called Flightdeck (an orchestrator with a Home
   Dashboard and a "while you were away" banner; an observability plane with a fleet timeline),

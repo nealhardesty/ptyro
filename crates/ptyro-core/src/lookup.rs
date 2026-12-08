@@ -1,5 +1,5 @@
 //! One way to find what a user names (SPEC §2.3), for every kind of thing: sessions, worktrees,
-//! projects, workspaces, profiles, chats, runs, devices, archives and machines.
+//! projects, workspaces, profiles, runs, devices, archives and machines.
 //!
 //! The order: an exact name, then the qualified form where the kind has one (`project/name`),
 //! then a full id, then a handle (the end of an id, at least [`MIN_SUFFIX`] characters, with
@@ -230,7 +230,7 @@ mod tests {
         let e = ambiguous_name("session", "build", &s(&["app/build", "lib/build"]));
         assert_eq!(e.message, r#"2 sessions are named "build": say which, app/build or lib/build"#);
         let many = s(&["a", "b", "c", "d", "e", "f", "g"]);
-        let e = ambiguous("chat", "fix", &many);
+        let e = ambiguous("worktree", "fix", &many);
         assert_eq!(e.code, ErrorCode::Ambiguous);
         assert!(e.message.ends_with("say which, a, b, c, d, e and 2 more"), "{}", e.message);
     }

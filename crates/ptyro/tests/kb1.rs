@@ -29,7 +29,7 @@ use kbkit::*;
 /// A document written into `kb.db` from outside the daemon (nothing in KB1.1 to KB1.3 gives a
 /// client a way in yet), through the same plan and writer the daemon uses.
 async fn write_doc(path: &std::path::Path, uri: &str, text: &str) {
-    let db = KbDb::open(path, None).unwrap();
+    let db = KbDb::open(path).unwrap();
     let never = Never::default();
     let passed = ingest::gate(&Gate::open(&never)).unwrap();
     let source = Source::new(
@@ -407,12 +407,9 @@ async fn a_rewind_doubles_nothing() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn an_agent_with_no_transcript_gets_its_card_and_a_chats_engine_gets_nothing() {
+async fn an_agent_with_no_transcript_gets_its_card() {
     let w = World::new(&agents(""));
     let c = w.d.client().await.unwrap();
-    // A chat: its engine is a session of an agent, and its text is `chat.db`'s alone.
-    let chat = w.cli(&["chat", "new", "what is kept of a chat"]);
-    assert!(chat.status.success(), "{}", String::from_utf8_lossy(&chat.stderr));
 
     // OpenCode's sessions are not read: the item is its card, from what ptyro saw.
     w.agent(&c, "oc", "opencode").await;
@@ -423,11 +420,8 @@ async fn an_agent_with_no_transcript_gets_its_card_and_a_chats_engine_gets_nothi
     assert!(k.card().starts_with("Agent: opencode\nStarted 20"), "{}", k.card());
     assert!(k.card().ends_with(", 1 turn"), "{}", k.card());
     assert_eq!((k.item.cursor.clone(), k.item.agent.as_deref()), (None, Some("opencode")));
-
-    // By now the chat's turn is long over: nothing of it is here.
     let all = w.sessions().await;
     assert_eq!(all.iter().map(|i| i.uri.as_str()).collect::<Vec<_>>(), [uri.as_str()]);
-    assert!(!w.bytes_hold("what is kept of a chat"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -544,7 +538,7 @@ async fn recall_finds_a_session_kb_shows_it_and_forgetting_is_for_good() {
         );
     }
     for args in [
-        &["recall", "zqrecallme", "--kind", "chat"][..],
+        &["recall", "zqrecallme", "--kind", "note"][..],
         &["recall", "zqrecallme", "--before", "1d"],
         &["recall", "zqrecallme", "agent:codex"],
         &["recall", "zqnothing"],
@@ -554,7 +548,7 @@ async fn recall_finds_a_session_kb_shows_it_and_forgetting_is_for_good() {
         assert!(String::from_utf8_lossy(&o.stderr).contains("nothing matches"), "{o:?}");
     }
     let e = w.out(&["recall", "zqrecallme", "--kind", "sesion"]);
-    assert!(e.contains("no kind is called \"sesion\": session, chat, note,"), "{e}");
+    assert!(e.contains("no kind is called \"sesion\": session, note,"), "{e}");
     // By meaning while it is off: it says how to switch it on, by its name now.
     let o = w.cli(&["recall", "zqrecallme", "--meaning"]);
     let e = String::from_utf8_lossy(&o.stderr).into_owned();
@@ -641,8 +635,8 @@ async fn recall_finds_a_session_kb_shows_it_and_forgetting_is_for_good() {
     assert!(status.contains("\n  1 forgotten: never kept again\n"), "{status}");
     assert!(status.contains(&format!("    {uri}: it was forgotten (")), "{status}");
     assert!(status.contains("nothing is kept yet"), "{status}");
-    // Forgetting what isn't there, and a chat's address, say so.
-    assert!(w.out(&["kb", "forget", "c:7f3k", "--yes"]).contains("ptyro chat rm"));
+    // Forgetting what isn't there says so.
+    assert!(w.out(&["kb", "forget", "k:zzzz", "--yes"]).contains("k:zzzz"));
     assert!(
         w.out(&["kb", "forget", "--query", "zqnothing"])
             .contains("nothing in the knowledge base matches")
@@ -1145,16 +1139,16 @@ async fn an_agents_tools_search_behind_the_wall_at_launch_and_after_a_resume() {
     }
 }
 
-/// `ptyro mcp` itself, over stdio: what it lists for an agent's session and for a chat, and
-/// that it tells a person who runs it what it is for.
+/// `ptyro mcp` itself, over stdio: what it lists for an agent's session, and that it tells a
+/// person who runs it what it is for.
 #[test]
-fn ptyro_mcp_lists_the_tools_for_a_session_and_for_a_chat() {
+fn ptyro_mcp_lists_the_tools_for_a_session() {
     use std::io::Write;
     let w = World::new("");
     let list = |env: &[(&str, &str)]| -> (String, Vec<String>) {
         let mut cmd = w.d.cmd();
         cmd.arg("mcp");
-        for k in ["PTYRO_SESSION_ID", "PTYRO_CHAT_ID", "PTYRO_KB_TOOLS", "PTYRO_KB_REMEMBER"] {
+        for k in ["PTYRO_SESSION_ID", "PTYRO_KB_REMEMBER"] {
             cmd.env_remove(k);
         }
         for (k, v) in env {
@@ -1201,15 +1195,6 @@ fn ptyro_mcp_lists_the_tools_for_a_session_and_for_a_chat() {
     let (says, tools) = list(&[("PTYRO_SESSION_ID", "s1")]);
     assert_eq!(tools, ["recall", "recall_read"]);
     assert!(says.starts_with("ptyro's knowledge base holds what happened on this computer before"));
-    // A chat's: its history tools, and the knowledge base's when the daemon gave them; all
-    // always loaded.
-    let (says, tools) = list(&[("PTYRO_SESSION_ID", "s1"), ("PTYRO_CHAT_ID", "c1")]);
-    assert_eq!(tools, ["chat_search!", "chat_read!", "chat_list!"]);
-    assert!(says.starts_with("Your user's other chats") && !says.contains("recall"), "{says}");
-    let (says, tools) =
-        list(&[("PTYRO_SESSION_ID", "s1"), ("PTYRO_CHAT_ID", "c1"), ("PTYRO_KB_TOOLS", "1")]);
-    assert_eq!(tools, ["recall!", "recall_read!", "chat_search!", "chat_read!", "chat_list!"]);
-    assert!(says.contains("chat_search") && says.contains("Search it with recall"), "{says}");
     // A person who runs it: what it is for, and what to run instead.
     let (says, tools) = list(&[]);
     assert!(tools.is_empty() && says.contains("`ptyro recall` searches"), "{says}");

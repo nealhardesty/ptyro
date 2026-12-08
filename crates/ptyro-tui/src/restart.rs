@@ -63,8 +63,8 @@ impl App {
         self.dirty = true;
     }
 
-    /// Nothing of the TUI's own would be lost: no dialog, form, picker or menu open, no chat
-    /// draft, no key sequence waiting for its next key. What a session holds is the
+    /// Nothing of the TUI's own would be lost: no dialog, form, picker or menu open, no key
+    /// sequence waiting for its next key. What a session holds is the
     /// daemon's and stays.
     pub(crate) fn idle_for_restart(&self) -> bool {
         self.last_input.elapsed() >= QUIET_FOR
@@ -72,8 +72,6 @@ impl App {
             && self.first_run.is_none()
             && self.panes.values().all(|p| p.copy.is_none())
             && !self.prefix
-            && self.chat_drafts.values().all(|d| d.trim().is_empty())
-            && !matches!(&self.chat_panel, Some(crate::chats::ChatPanel::View(v)) if !v.draft.trim().is_empty())
     }
 
     /// Started in an older TUI's place: say so, instead of a welcome. Whether it was. One that

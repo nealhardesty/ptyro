@@ -385,6 +385,7 @@ fn doctor_self_test_and_service() {
     let find = |s: &str, n: &str| {
         checks.as_array().unwrap().iter().find(|c| c["section"] == s && c["name"] == n).cloned()
     };
+    // (agy's runs only where agy is installed: not here.)
     for a in ["claude", "codex", "opencode"] {
         let c = find("hooks", a).unwrap_or_else(|| panic!("no {a} self-test: {checks}"));
         assert_eq!(c["level"], "ok", "{c}");

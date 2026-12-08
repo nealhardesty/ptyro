@@ -370,6 +370,9 @@ async fn a_removed_request_is_answered_with_what_went() {
         (serde_json::json!({ "t": "chat_compare", "chat": "c" }), "comparing agents' answers"),
         (serde_json::json!({ "t": "chat_pick", "chat": "c" }), "comparing agents' answers"),
         (serde_json::json!({ "t": "chat_import", "dry_run": true }), "importing the agents'"),
+        // Chats themselves (2026-12-08).
+        (serde_json::json!({ "t": "chat_new", "title": "x" }), "chats"),
+        (serde_json::json!({ "t": "chat_search", "query": "x" }), "chats"),
     ]
     .into_iter()
     .enumerate()

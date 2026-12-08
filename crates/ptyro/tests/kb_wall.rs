@@ -3,8 +3,6 @@
 //! process runs, never by what it says of itself or by which request it sends:
 //!
 //! - a process in a session that calls itself another machine's link is still that session;
-//! - a chat is read, searched and listed behind the same wall as the knowledge base, by the
-//!   tools (`recall_read` of a chat's address) and by the commands;
 //! - `KbStatus` names nothing another profile's sources were refused for;
 //! - a note an agent writes has no secret in its file's name, its address or the tool's answer.
 
@@ -13,7 +11,7 @@ use std::time::{Duration, Instant};
 use ptyro_client::Client;
 use ptyro_core::kb::ChunkKind;
 use ptyro_core::kb::RootSpec;
-use ptyro_protocol::{Reply, Request};
+use ptyro_protocol::Request;
 
 mod kbkit;
 use kbkit::*;
@@ -148,71 +146,4 @@ async fn a_remembered_notes_title_is_redacted_before_it_names_the_file() {
     assert_eq!(found[0]["uri"], "note://work/_global/secret-db-pass-opens-staging");
     assert!(!found.to_string().contains("hunter2"), "{found}");
     assert!(!w.bytes_hold("hunter2-value"), "the secret is in kb.db");
-}
-
-/// A1: a chat is the user's and the chat agent's; an agent's session in a terminal reads,
-/// searches and lists chats behind the same wall as the knowledge base, by its tools and by
-/// the commands.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_terminal_agent_reads_chats_only_within_its_wall() {
-    let w = World::new(&profiles());
-    let c = w.d.client().await.unwrap();
-    // A chat of the default profile.
-    let chat = w.cli(&["chat", "new", "zqchatword is the plan for the weekend"]);
-    assert!(chat.status.success(), "{}", String::from_utf8_lossy(&chat.stderr));
-    let all = Request::ChatList {
-        workspace: None,
-        all: true,
-        pinned: false,
-        archived: false,
-        limit: None,
-    };
-    let Reply::Chats { chats, .. } = c.request(all.clone()).await.unwrap() else { panic!() };
-    let addr = chats[0].addr();
-    let read = Request::ChatRead { chat: addr.clone(), from: None, limit: None };
-    let find = Request::ChatSearch {
-        query: "zqchatword".into(),
-        chat: None,
-        workspace: None,
-        agent: None,
-        pinned: false,
-        archived: true,
-        limit: None,
-        machines: false,
-        profile: None,
-    };
-    let export = Request::ChatExport { chat: addr.clone(), format: String::new() };
-
-    // A session under another profile: the chat is not there, whichever way it asks.
-    w.agent_in(&c, "wa", "claude", Some("work")).await;
-    let said = w.mcp(&c, "wa", "recall_read", serde_json::json!({ "ref": addr })).await;
-    assert!(said.starts_with("error: ") && !said.contains("zqchatword"), "{said}");
-    for tool in ["chat_read", "chat_search", "chat_list"] {
-        let args = serde_json::json!({ "chat": addr, "query": "zqchatword" });
-        let said = w.mcp(&c, "wa", tool, args).await;
-        assert!(!said.contains("zqchatword") && !said.contains("weekend"), "{tool}: {said}");
-    }
-    for kind in ["cli", "machine"] {
-        for req in [&read, &export] {
-            let said = w.asks(&c, "wa", kind, req).await;
-            assert!(said.starts_with("error: no chat"), "{kind} {req:?}: {said}");
-        }
-        for req in [&find, &all] {
-            let said = w.asks(&c, "wa", kind, req).await;
-            assert!(said.starts_with("ok: ") && !said.contains("zqchatword"), "{kind}: {said}");
-            assert!(!said.contains("weekend") && !said.contains(&chats[0].id), "{kind}: {said}");
-        }
-    }
-    w.turn(&c, "wa", &format!("sh {BIN} chat show {addr} 2>&1 | grep -c zqchatword")).await;
-    let work = format!("session://claude/{}", w.info(&c, "wa").await.conversation.unwrap());
-    w.kept(&work, "the command", |k| k.has(ChunkKind::Assistant, "ran: 0")).await;
-
-    // A session under the chat's own profile reads it.
-    w.agent_in(&c, "da", "claude", None).await;
-    let said = w.mcp(&c, "da", "recall_read", serde_json::json!({ "ref": addr })).await;
-    assert!(said.contains("zqchatword is the plan"), "{said}");
-    let said = w.asks(&c, "da", "cli", &read).await;
-    assert!(said.starts_with("ok: ") && said.contains("zqchatword"), "{said}");
-    // And you read it as before.
-    assert!(w.out(&["chat", "show", &addr]).contains("zqchatword"));
 }

@@ -100,7 +100,7 @@ async fn the_first_run_installs_the_ticked_in_a_split_then_walks_the_logins() {
     let w = World::new(json!({ "installed": { "git": "2.43.0" }, "elevation": "prompt" }));
     let r = run(w.tui().send_when("✓ git", "\\r").until("More accounts")).await.unwrap();
     assert!(r.screen.contains("More accounts"), "{}", r.screen);
-    for id in ["claude", "codex", "gh"] {
+    for id in ["claude", "codex", "agy", "gh"] {
         assert!(w.installed(id), "{id} installed:\n{}", r.screen);
     }
     assert!(!w.installed("git"), "git was here already");
@@ -108,7 +108,11 @@ async fn the_first_run_installs_the_ticked_in_a_split_then_walks_the_logins() {
     assert_eq!(calls.iter().filter(|c| *c == "elevate").count(), 1, "admin asked once: {calls:?}");
     let logins: Vec<String> =
         w.log("logins.log").into_iter().filter(|l| l.starts_with("login ")).collect();
-    assert_eq!(logins, ["login claude", "login codex", "login gh"], "each login, in turn");
+    assert_eq!(
+        logins,
+        ["login claude", "login codex", "login agy", "login gh"],
+        "each login, in turn"
+    );
     assert!(w.d.paths.config.join("config.toml").exists(), "the first run wrote its config");
 }
 
@@ -164,10 +168,10 @@ async fn a_running_install_is_never_joined_by_a_second() {
 /// installed. `s` (not now) closes it with nothing installed, saying how to come back.
 #[tokio::test]
 async fn the_checklist_comes_back_on_its_key_and_installs_what_is_ticked() {
-    let all = json!({ "claude": "2.1.319", "codex": "0.162.1", "git": "2.43.0", "gh": "2.57.0" });
+    let all = json!({ "claude": "2.1.319", "codex": "0.162.1", "agy": "1.5.26", "git": "2.43.0", "gh": "2.57.0" });
     // No update offers (BOOT5) on these screens: nothing but the checklist's own messages.
     let w = World::with_config(
-        json!({ "installed": all, "logged_in": ["claude", "codex", "gh"] }),
+        json!({ "installed": all, "logged_in": ["claude", "codex", "agy", "gh"] }),
         Some("[updates]\ncheck = \"off\"\n"),
     );
     // Not now first: nothing runs.

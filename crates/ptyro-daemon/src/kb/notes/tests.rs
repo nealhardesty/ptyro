@@ -41,7 +41,7 @@ async fn notes(d: &Arc<Daemon>, project: Option<&str>, writer: Option<Writer>) -
 
 async fn first_hit(d: &Arc<Daemon>, query: &str) -> Option<String> {
     match ask(d, search(query)).await.unwrap() {
-        Reply::KbHits { hits, .. } => hits.into_iter().next().and_then(|h| h.uri),
+        Reply::KbHits { hits, .. } => hits.into_iter().next().map(|h| h.uri),
         r => panic!("{r:?}"),
     }
 }

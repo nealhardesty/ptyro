@@ -56,12 +56,12 @@ pub struct IngestArgs {
     #[arg(long, conflicts_with = "history")]
     once: bool,
     /// Instead: read what your agents kept before ptyro did, every conversation in each
-    /// profile's Claude Code and Codex folders that isn't kept yet. It says how many it
+    /// profile's Claude Code and Codex folders, and Antigravity's, that isn't kept yet. It says how many it
     /// found before it reads any
     #[arg(long, conflicts_with = "paths")]
     history: bool,
-    /// With `--history`: only this agent's (claude or codex)
-    #[arg(short, long, value_parser = ["claude", "codex"])]
+    /// With `--history`: only this agent's (claude, codex or agy)
+    #[arg(short, long, value_parser = ["claude", "codex", "agy"])]
     agent: Option<String>,
     /// With `--history`: only conversations written to since then: 30d, 12h, 2w
     #[arg(long, value_name = "AGE")]

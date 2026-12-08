@@ -6,9 +6,8 @@ use std::io::IsTerminal;
 
 use clap::{Args, Subcommand};
 use clap_complete::ArgValueCandidates;
-use ptyro_core::chats::{MARK_OFF, MARK_ON};
 use ptyro_core::kb::card::minute;
-use ptyro_core::kb::search::{HitKind, KbHit, KbListed, KbStatusInfo, pieces};
+use ptyro_core::kb::search::{HitKind, KbHit, KbListed, KbStatusInfo, MARK_OFF, MARK_ON, pieces};
 use ptyro_core::kb::{ItemKind, KbChunk, Writer};
 use ptyro_core::{Error, ErrorCode};
 use ptyro_protocol::{Reply, Request};
@@ -30,7 +29,7 @@ pub struct RecallArgs {
     /// Only this project's
     #[arg(short, long, add = ArgValueCandidates::new(complete::projects))]
     project: Option<String>,
-    /// Only these kinds: session, chat, note, doc, comment, code, path, commit, command
+    /// Only these kinds: session, note, doc, comment, code, path, commit, command
     /// (several with commas)
     #[arg(short, long, value_name = "KIND,…")]
     kind: Option<String>,
@@ -66,7 +65,7 @@ pub struct RecallArgs {
 
 impl RecallArgs {
     /// The query's words, with the flags typed among them applied: its words may start with
-    /// `-`, so clap hands everything after the first word over as a word (as `chat search`).
+    /// `-`, so clap hands everything after the first word over as a word.
     fn take_flags(&mut self) -> Result<Vec<String>, Error> {
         let mut words = Vec::new();
         let query = std::mem::take(&mut self.query);
@@ -133,7 +132,7 @@ pub enum KbCmd {
         #[arg(long, value_name = "N")]
         context: Option<u32>,
         /// Open its source instead: a session in the TUI (resumed if it can be), a shell's
-        /// commands in that shell, a chat in its view, a note or a file in your editor (a
+        /// commands in that shell, a note or a file in your editor (a
         /// file at the line of the piece), a commit as `git show`
         #[arg(long, conflicts_with_all = ["context", "json"])]
         open: bool,
@@ -342,15 +341,9 @@ fn marked(snippet: &str) -> String {
     clean.replace(MARK_ON, on).replace(MARK_OFF, off)
 }
 
-/// A hit's address as people type it: a chat's message by the last 8 characters of its id.
+/// A hit's address as people type it.
 fn cite(h: &KbHit) -> String {
-    match (&h.node, h.addr.split_once('/')) {
-        (Some(n), Some((chat, _))) => {
-            let from = n.char_indices().rev().nth(7).map_or(0, |(i, _)| i);
-            printable(&format!("{chat}/{}", &n[from..]))
-        }
-        _ => printable(&h.addr),
-    }
+    printable(&h.addr)
 }
 
 /// What a hit is and where it is from, on one line: `session · retry policy · feeder · claude · 3d`.
@@ -392,7 +385,7 @@ pub async fn recall(ctx: &Ctx, mut a: RecallArgs) -> Result<i32, Error> {
     let (hits, words_only, left_out) = match ask(ctx, &c, req).await {
         Ok(Reply::KbHits { hits, words_only, left_out }) => (hits, words_only, left_out),
         Ok(r) => return Err(unexpected(r)),
-        // Meaning search is off: offer to switch it on (SPEC §25.10), as `chat search` does.
+        // Meaning search is off: offer to switch it on (SPEC §25.10).
         Err(e) if e.code == ErrorCode::NeedsConfirmation => return meaning_on(ctx, e),
         Err(e) => return Err(e),
     };
@@ -588,13 +581,8 @@ async fn show(ctx: &Ctx, addr: String, context: Option<u32>, json: bool) -> Resu
 
 /// `kb show --open`: the source itself. A session opens in the TUI (resumed when it is
 /// dormant and can be), and so does the shell a day's commands ran in, while ptyro still
-/// has it; a chat in its view; a note and a file in your editor; a commit as `git show`.
+/// has it; a note and a file in your editor; a commit as `git show`.
 async fn open(ctx: &Ctx, addr: &str) -> Result<i32, Error> {
-    // (A linked machine's chat is `laptop2:c:7f3k`.)
-    if addr.starts_with("c:") || addr.contains(":c:") {
-        let chat = addr.split('/').next().unwrap_or(addr).to_owned();
-        return crate::chat::open(ctx, &chat).await;
-    }
     let c = ctx.connect(true).await?;
     let (item, chunks, at, _) = read(ctx, &c, addr.to_owned(), Some(0)).await?;
     let gone = || {
@@ -732,11 +720,6 @@ async fn forget(
         // Asked first, about exactly what will go: each address and the query's hits are
         // resolved to items once, and the "yes" forgets those items, by their ids.
         for addr in addrs {
-            if addr.starts_with("c:") || addr.contains(":c:") {
-                return Err(Error::invalid(format!(
-                    "{addr} is a chat: `ptyro chat rm` deletes one"
-                )));
-            }
             let (item, ..) = read(ctx, &c, addr, Some(0)).await?;
             // An item here by its id; a linked machine's by its address there.
             let id = if item.addr.starts_with("k:") { item.item.id } else { item.addr };
@@ -764,7 +747,7 @@ async fn forget(
                 r => return Err(unexpected(r)),
             };
             more = hits.len() >= ptyro_core::kb::search::MAX_LIMIT as usize;
-            for h in hits.into_iter().filter(|h| h.kind != HitKind::Chat) {
+            for h in hits {
                 if !ids.contains(&h.item) {
                     ids.push(h.item);
                 }
@@ -1066,9 +1049,9 @@ mod tests {
     #[test]
     fn recalls_flags_are_taken_wherever_they_are_typed() {
         // Before the words, clap takes them.
-        let mut a = args(&["-l", "5", "--kind", "session,chat", "retry", "policy"]);
+        let mut a = args(&["-l", "5", "--kind", "session,note", "retry", "policy"]);
         assert_eq!(a.take_flags().unwrap(), ["retry", "policy"]);
-        assert_eq!((a.limit, a.kind.as_deref()), (5, Some("session,chat")));
+        assert_eq!((a.limit, a.kind.as_deref()), (5, Some("session,note")));
         // After the first word they arrive as words, and are taken back; `-word` stays.
         let mut a = args(&[
             "retry",
@@ -1120,19 +1103,6 @@ mod tests {
             ..KbStatusInfo::default()
         };
         assert!(!status_text(&s).contains('\x1b'), "{:?}", status_text(&s));
-    }
-
-    /// Review B7: a chat message's id is cut by characters, never inside one.
-    #[test]
-    fn a_hits_address_is_cut_by_characters() {
-        let mut h: KbHit = serde_json::from_value(json!({
-            "addr": "c:7f3k/x", "item": "i", "kind": "chat", "part": "user", "snippet": "",
-            "at_ms": 0,
-            "how": "words", "score": 0.0,
-        }))
-        .unwrap();
-        h.node = Some("é".repeat(9));
-        assert_eq!(cite(&h), format!("c:7f3k/{}", "é".repeat(8)));
     }
 
     #[test]

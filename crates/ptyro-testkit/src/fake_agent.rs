@@ -19,9 +19,6 @@ use std::io::{BufRead, Read, Write};
 use std::time::{Duration, Instant};
 
 pub fn main(args: &[String]) -> i32 {
-    if let Some(code) = crate::fake_structured::main(args) {
-        return code;
-    }
     if args.iter().any(|a| a == "--as") {
         return crate::fake_adapters::main(args);
     }

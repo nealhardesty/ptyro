@@ -54,17 +54,12 @@ fn hint_on(program: &str, platform: crate::catalog::Platform) -> Option<String> 
 }
 
 /// Which agent to install, where a message finds none (BOOT9).
-pub const WHICH_AGENT: &str = "Claude Code, Codex or OpenCode";
+pub const WHICH_AGENT: &str = "Claude Code, Codex, Antigravity for a Google account, or OpenCode";
 
 /// No coding agent installed (BOOT9), in every client's words: `ptyro setup` is the fix, which
 /// the TUI offers as its checklist (`C-q U`) and the web as its setup page.
 pub fn no_agent() -> String {
     format!("No coding agent is installed: `ptyro setup` installs one ({WHICH_AGENT})")
-}
-
-/// No agent that can chat (BOOT9).
-pub fn no_chat_agent() -> String {
-    format!("No agent that can chat is installed: `ptyro setup` installs one ({WHICH_AGENT})")
 }
 
 /// The fix for a missing agent or tool setup installs here: `` `ptyro install codex` installs
@@ -77,7 +72,7 @@ pub fn install_fix(program: &str) -> Option<String> {
 }
 
 /// An agent whose program isn't anywhere ptyro looks (BOOT9), with the fix: `ptyro install` for
-/// one setup installs, else its `[agents.NAME] command`. Sessions and chats both say it.
+/// one setup installs, else its `[agents.NAME] command`. Sessions say it.
 pub fn not_installed(agent: &str, program: &str) -> String {
     let fix = install_fix(program)
         .unwrap_or_else(|| format!("install it, or set [agents.{agent}] command to its full path"));
@@ -460,7 +455,7 @@ mod tests {
     #[test]
     fn missing_agents_offer_setup() {
         assert_eq!(install_fix("codex").as_deref(), Some("`ptyro install codex` installs it"));
-        assert_eq!(install_fix("agy"), None, "no longer one setup installs (2026-11-17)");
+        assert_eq!(install_fix("agy").as_deref(), Some("`ptyro install agy` installs it"));
         assert_eq!(install_fix("git").as_deref(), Some("`ptyro install git` installs it"));
         assert_eq!(install_fix("my-own-agent"), None);
         assert_eq!(
@@ -473,12 +468,9 @@ mod tests {
         );
         let none = no_agent();
         assert!(none.contains("`ptyro setup` installs one"), "{none}");
-        assert!(none.contains("Claude Code, Codex or OpenCode"), "{none}");
-        let chat = no_chat_agent();
-        assert!(chat.contains("`ptyro setup` installs one"), "{chat}");
+        assert!(none.contains("Antigravity for a Google account"), "{none}");
         // The offers parse back to what they install; other mentions of the commands don't.
         assert_eq!(setup_offer(&none), Some(vec![]));
-        assert_eq!(setup_offer(&chat), Some(vec![]));
         let fix = format!("codex isn't installed: {}", install_fix("codex").unwrap());
         assert_eq!(setup_offer(&fix), Some(vec!["codex".to_owned()]));
         assert_eq!(

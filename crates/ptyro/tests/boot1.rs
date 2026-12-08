@@ -104,18 +104,19 @@ fn unattended_setup_installs_the_defaults_in_order() {
         [
             "install claude via vendor admin=false",
             "install codex via vendor admin=false",
+            "install agy via vendor admin=false",
             "install git via apt admin=true",
             "install gh via apt admin=true",
         ]
     );
-    for id in ["claude", "codex", "git", "gh"] {
+    for id in ["claude", "codex", "agy", "git", "gh"] {
         assert!(m.installed(id).is_some(), "{id}");
     }
     assert!(t.contains("▸ Claude Code\n  $ curl -fsSL https://claude.ai/install.sh | bash"), "{t}");
     assert!(t.contains("  │ fake vendor: install claude"), "{t}");
     assert!(t.contains("✓ Claude Code 1.0.0"), "{t}");
     assert!(t.contains("▸ git (as administrator)"), "{t}");
-    assert!(t.contains("4 installed."), "{t}");
+    assert!(t.contains("5 installed."), "{t}");
     // The logins come next (BOOT4): --yes runs none, and says where each stands.
     assert!(
         t.contains("✗ GitHub CLI: not logged in: `ptyro login gh` (it runs `gh auth login --web`)"),
@@ -125,7 +126,7 @@ fn unattended_setup_installs_the_defaults_in_order() {
     let o = m.run(&["setup", "--yes"], "");
     assert!(o.status.success());
     assert!(text(&o).contains("Nothing to install."), "{}", text(&o));
-    assert_eq!(m.calls().len(), 4);
+    assert_eq!(m.calls().len(), 5);
 }
 
 #[test]
@@ -211,18 +212,18 @@ fn admin_steps_ask_once_in_a_terminal_and_never_with_yes() {
 #[test]
 fn the_checklist_ticks_by_number_and_quits_cleanly() {
     let m = Machine::new(fresh_linux(json!({ "installed": { "git": "2.43.0" } })));
-    // 3 is OpenCode; 1 unticks Claude Code; Enter installs.
-    let o = m.run(&["setup"], "3 1\n\n");
+    // 4 is OpenCode; 1 unticks Claude Code; Enter installs.
+    let o = m.run(&["setup"], "4 1\n\n");
     let t = text(&o);
     assert!(o.status.success(), "{t}");
     assert!(t.contains("   1 [x] Claude Code"), "{t}");
-    assert!(t.contains("   3 [x] OpenCode"), "{t}");
+    assert!(t.contains("   4 [x] OpenCode"), "{t}");
     assert!(t.contains("✓ git: installed 2.43.0"), "{t}");
-    let installed: Vec<&str> = ["claude", "codex", "opencode", "gh"]
+    let installed: Vec<&str> = ["claude", "codex", "agy", "opencode", "gh"]
         .into_iter()
         .filter(|i| m.installed(i).is_some())
         .collect();
-    assert_eq!(installed, ["codex", "opencode", "gh"]);
+    assert_eq!(installed, ["codex", "agy", "opencode", "gh"]);
     // q installs nothing.
     let m = Machine::new(fresh_linux(json!({})));
     let o = m.run(&["setup"], "q\n");
@@ -273,8 +274,9 @@ fn names_and_lists_are_checked() {
     let o = m.run(&["install", "vim", "--yes"], "");
     assert_eq!(o.status.code(), Some(3));
     assert!(
-        text(&o)
-            .contains("\"vim\" isn't something ptyro installs (it knows claude, codex, opencode"),
+        text(&o).contains(
+            "\"vim\" isn't something ptyro installs (it knows claude, codex, agy, opencode"
+        ),
         "{}",
         text(&o)
     );
@@ -303,7 +305,7 @@ async fn the_daemon_plans_and_installs_without_admin() {
         panic!("not a plan");
     };
     let steps: Vec<&str> = plan.steps().iter().map(|e| e.id.as_str()).collect();
-    assert_eq!(steps, ["claude", "codex", "git", "gh"]);
+    assert_eq!(steps, ["claude", "codex", "agy", "git", "gh"]);
     let r = c.request(Request::SetupPlan { picks: Some(vec!["vim".into()]) }).await;
     assert!(r.is_err());
     let mut pushes = c.pushes();
@@ -572,7 +574,7 @@ fn what_cant_be_installed_here_is_said_and_fails_the_run() {
     assert_eq!(o.status.code(), Some(1), "{t}");
     assert!(t.contains("✗ git: can't be installed here: it needs `apt-get` or `dnf` first"), "{t}");
     assert!(t.contains("fix: install what it needs"), "{t}");
-    assert!(t.contains("2 installed, 2 can't be installed here"), "{t}");
+    assert!(t.contains("3 installed, 2 can't be installed here"), "{t}");
     assert!(m.installed("claude").is_some());
     // Only what's blocked: still said, still a failure.
     let o = m.run(&["install", "gh", "--yes", "--json"], "");

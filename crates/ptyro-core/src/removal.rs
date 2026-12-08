@@ -4,8 +4,6 @@
 //! use these, and `web/src` repeats them word for word in the same dialogs (`DIALOGS`, checked
 //! by the test below).
 
-/// `chat rm`: the daemon asks with it (`ChatDelete` unconfirmed).
-pub const CHAT: &str = "It goes from every list, on every device. This can't be undone.";
 /// `kb forget`: the daemon asks with it (`KbForget` unconfirmed).
 pub const KB: &str = "The text is deleted from the knowledge base for good, and nothing of it is kept again. Your files and the agents' own transcripts aren't touched.";
 /// `kb forget` of a note: after the count, in place of `KB` (or after it, with other items).
@@ -27,7 +25,8 @@ pub const SAFE: &str = "Nothing is removed if that would lose work.";
 /// The same, forced (`--force`, the web's "Remove anyway").
 pub const FORCED: &str = "Work that isn't saved anywhere else is thrown away.";
 /// `ws rm` (`WorkspaceRemove`).
-pub const WORKSPACE: &str = "Its sessions keep running and move to main, with its chats and the projects no other workspace has.";
+pub const WORKSPACE: &str =
+    "Its sessions keep running and move to main, with the projects no other workspace has.";
 /// `profile rm`.
 pub const PROFILE: &str = "It leaves your config; its directories aren't touched.";
 /// `profile rm --force`, after `PROFILE`.
@@ -39,7 +38,7 @@ pub const DEVICE: &str =
 pub const MACHINE: &str = "Its workspaces leave this list. Nothing changes on it, and its pairing stays until you revoke it there.";
 /// `config rm`.
 pub const CONFIG_ENTRY: &str = "Everything set in it goes too.";
-/// `rm` of a dormant session (owner, 2026-11-09: it asks, as `chat rm` does).
+/// `rm` of a dormant session (owner, 2026-11-09: it asks).
 pub const DORMANT: &str =
     "Its agent's conversation, which it could resume, is forgotten. This can't be undone.";
 /// `gc`'s question about a scratch shell's leftover directory (`ShellScratchRemove`).
@@ -63,7 +62,6 @@ pub const SESSION_ENDS: &[&str] = &[STOP, KILL, STOP_REMOVE];
 /// Each dialog: how its question starts (in every client), and the sentences it says. The web
 /// repeats them word for word in the dialog that asks that question (the test below checks it).
 pub const DIALOGS: &[(&str, &[&str])] = &[
-    ("Delete the chat", &[CHAT]),
     ("Forget 1 item", &[KB]),
     ("Forget project", &[PROJECT]),
     ("Remove worktree", &[WORKTREE, SAFE, FORCED]),

@@ -66,7 +66,7 @@ pub enum Confidence {
 #[serde(rename_all = "snake_case")]
 pub enum SignalSource {
     Process,
-    /// A structured session's own protocol (M10): the agent tells us exactly.
+    /// A structured session's own protocol (M10; removed 2026-12-08, kept so old events decode).
     Protocol,
     Hook,
     /// A structured side channel the daemon holds (OpenCode SSE, Codex app-server).

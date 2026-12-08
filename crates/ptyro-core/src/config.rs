@@ -249,14 +249,27 @@ impl CommandSpec {
 }
 
 /// The agents ptyro knows without a `[agents.<name>]` table.
-pub const BUILTIN_AGENTS: &[&str] = &["claude", "codex", "opencode"];
+pub const BUILTIN_AGENTS: &[&str] = &["claude", "codex", "agy", "opencode"];
+
+/// Other names of built-in agents: `antigravity` is `agy` (Antigravity's program; built in
+/// again 2026-12-08, after it was removed under that name on 2026-11-17).
+pub const AGENT_ALIASES: &[(&str, &str)] = &[("antigravity", "agy")];
+
+/// The built-in agent `name` is, by its own name or another one (`antigravity` → `agy`).
+pub fn builtin_agent(name: &str) -> Option<&'static str> {
+    BUILTIN_AGENTS
+        .iter()
+        .find(|b| **b == name)
+        .or_else(|| AGENT_ALIASES.iter().find(|(a, _)| *a == name).map(|(_, b)| b))
+        .copied()
+}
 
 /// Built-in agents that were removed (2026-11-17, the pare-down), with their names for people.
 /// An `[agents.<name>]` table that gives its own `command` still runs as an agent of your own
 /// (the generic adapter); one without, or a default agent that names it, is reported with its
 /// fix, which `ptyro doctor` applies.
-pub const REMOVED_AGENTS: &[(&str, &str)] =
-    &[("gemini", "Gemini CLI"), ("antigravity", "Antigravity")];
+/// (Antigravity was one, and is built in again since 2026-12-08: `agy`, or `antigravity`.)
+pub const REMOVED_AGENTS: &[(&str, &str)] = &[("gemini", "Gemini CLI")];
 
 /// The removed built-in `name` is, as `(name, its name for people)`, when nothing of yours
 /// (`[agents.<name>] command`) makes it an agent of your own.
@@ -354,18 +367,14 @@ pub struct AgentDef {
     pub trust_worktrees: bool,
     /// Wire ptyro's hooks / plugin / notify into the agent (default true).
     pub hooks: Option<bool>,
-    /// Report rate limits per profile (Claude statusline relay; Codex app-server). Default on
-    /// for Claude, off for Codex.
+    /// Report rate limits per profile (Claude statusline relay; Codex app-server; `agy usage`).
+    /// Default on for Claude and Antigravity, off for Codex.
     pub usage: Option<bool>,
     /// Record this agent's sessions (`[recorder]`; default true).
     pub record: Option<bool>,
     /// `false`: none of its sessions are kept in the knowledge base, and it gets no tools to
     /// search it (SPEC §25.13; default true).
     pub kb: Option<bool>,
-    /// The structured protocol a chat speaks with it (M10, SPEC §22): `stream-json`,
-    /// `app-server`, `acp` or `opencode`. Default from its adapter; `acp` lets any Agent Client
-    /// Protocol agent chat.
-    pub protocol: Option<String>,
 }
 
 impl AgentDef {
@@ -578,8 +587,7 @@ pub const RESERVED_SECTIONS: &[(&str, &str)] = &[];
 pub struct Config {
     pub ui: Ui,
     pub daemon: Daemon,
-    /// Key overrides: `"key" = "action [args]"`, `"global:key" = …`, `"nav:key" = …` (also
-    /// `chat:` in a chat and `chatlist:` in the chat list); the value
+    /// Key overrides: `"key" = "action [args]"`, `"global:key" = …`, `"nav:key" = …`; the value
     /// `"none"` unbinds a default.
     pub keys: BTreeMap<String, String>,
     pub profiles: BTreeMap<String, ProfileDef>,
@@ -597,7 +605,6 @@ pub struct Config {
     pub remote: Remote,
     pub clipboard: Clipboard,
     pub shell: Shell,
-    pub chat: Chat,
     pub kb: Kb,
     pub client: Client,
     pub updates: Updates,
@@ -615,9 +622,8 @@ pub struct Kb {
     pub redact: Vec<String>,
     /// More paths never to read (globs), beside the built-in list of key and credential files.
     pub exclude: Vec<String>,
-    /// Meaning search (SPEC §25.8, §22.10), for the knowledge base and for chats: find things
-    /// by what they are about, not only by their words. Switching it on downloads a 31 MB
-    /// model once. `[chat] meaning` is its old name, and switches it on too.
+    /// Meaning search (SPEC §25.8): find things by what they are about, not only by their
+    /// words. Switching it on downloads a 31 MB model once.
     pub meaning: bool,
     /// Agent sessions are kept, from the agents' own transcripts (§25.6.1).
     pub sessions: bool,
@@ -632,8 +638,7 @@ pub struct Kb {
     /// stored text (titles) into a model's prompt without the model asking.
     pub inject: bool,
     /// What an agent may see of it (the wall, §25.9): `profile` (its own account's, and what is
-    /// nobody's), `workspace` (of those, its workspace's) or `all`. `[chat] history_scope` is
-    /// its old name.
+    /// nobody's), `workspace` (of those, its workspace's) or `all`.
     pub scope: String,
     /// Sessions older than this many days are deleted, once a day (0: never; §25.12).
     pub retain_days: u32,
@@ -822,128 +827,6 @@ impl Client {
             }
             _ => Ok(()),
         }
-    }
-}
-
-/// Chats (SPEC §22.13): plain conversations with your agents, kept in `chat.db`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct Chat {
-    /// Off hides the CHATS section, the keys, the CLI group and the web page; chats stay on disk.
-    pub enabled: bool,
-    /// Chats shown under CHATS in the sidebar, after the pinned ones.
-    pub recent: u32,
-    /// The agent for new chats (`claude`, `codex@work`…); "" = the workspace's default agent,
-    /// else the first installed of claude, codex and opencode.
-    pub agent: String,
-    /// New chats start incognito: nothing of them is written, and they end with their agent.
-    pub incognito: bool,
-    /// Chats can look up your other chats (`chat_search`, `chat_read`, `chat_list`).
-    pub history_tool: bool,
-    /// The old name of `[kb] scope` (SPEC §25.13): read from a file that still has it and has
-    /// no `[kb] scope`, and folded into that one when the file is parsed. Nothing else reads it.
-    #[serde(skip_serializing)]
-    pub history_scope: Option<String>,
-    /// An idle chat's agent stops after this long; the next message carries on.
-    pub hibernate_after: String,
-    /// The most a replayed conversation carries when an agent has to be told it again.
-    pub seed_tokens: u32,
-    /// `auto`: a short title from a small model after the first answer; `off`: the first line.
-    pub title: String,
-    /// The titler: reads the prompt on stdin, prints the title (or Claude's
-    /// `--output-format json`), under the chat's profile. Empty: titles are the first line.
-    pub title_command: Vec<String>,
-    /// The most titles made for each profile in a day.
-    pub daily_cap: u32,
-    /// Also make tool output searchable (2 KB of it a message).
-    pub index_tools: bool,
-    /// The old name of `[kb] meaning` (SPEC §25.13): read from a file that still has it, and
-    /// folded into that one when the file is parsed. Nothing else reads it.
-    #[serde(skip_serializing)]
-    pub meaning: bool,
-    /// `blocked`: tell you when a chat needs you; `all`: also when an answer arrives while no
-    /// screen shows it; `off`.
-    pub notify: String,
-    /// Delete archived chats after this many days (0 = keep them).
-    pub archive_purge_days: u32,
-}
-
-impl Default for Chat {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            recent: 5,
-            agent: String::new(),
-            incognito: false,
-            history_tool: true,
-            history_scope: None,
-            hibernate_after: "2m".into(),
-            seed_tokens: 30_000,
-            title: "auto".into(),
-            title_command: [
-                "claude",
-                "-p",
-                "--model",
-                "haiku",
-                "--output-format",
-                "json",
-                "--strict-mcp-config",
-                "--tools",
-                "",
-            ]
-            .map(str::to_owned)
-            .to_vec(),
-            daily_cap: 200,
-            index_tools: false,
-            meaning: false,
-            notify: "blocked".into(),
-            archive_purge_days: 0,
-        }
-    }
-}
-
-/// What a chat may use (SPEC §22.5).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct ChatTools {
-    /// The agent's own web search and fetch.
-    pub web: bool,
-    /// Read files in the chat's folders.
-    pub read: bool,
-}
-
-impl Chat {
-    /// `chat find`'s tools (its history tools and nothing else).
-    pub const FIND: &'static str = "find";
-
-    /// What a chat may use, by the `tools` its row keeps: web search, and its folders when it
-    /// has some. That is `chat` (what a chat keeps now), or `read`, the other built-in preset
-    /// that had web search before presets were removed (2026-11-17). Any other name (`none`, a
-    /// preset of your own, which may have had no web search) keeps none, so no chat gains web
-    /// search on an upgrade; and `find` has only what its launch adds.
-    pub fn tools_for(tools: &str, has_folders: bool) -> ChatTools {
-        match tools {
-            "chat" | "read" => ChatTools { web: true, read: has_folders },
-            _ => ChatTools::default(),
-        }
-    }
-
-    fn validate(&self) -> Result<(), String> {
-        parse_duration(&self.hibernate_after).map_err(|e| format!("chat.hibernate_after: {e}"))?;
-        if !matches!(self.title.as_str(), "auto" | "off") {
-            return Err(format!("chat.title: {:?} (auto or off)", self.title));
-        }
-        if let Some(s) = &self.history_scope
-            && !KB_SCOPES.contains(&s.as_str())
-        {
-            return Err(format!("chat.history_scope: {s:?} (profile, workspace or all)"));
-        }
-        if !matches!(self.notify.as_str(), "blocked" | "all" | "off") {
-            return Err(format!("chat.notify: {:?} (blocked, all or off)", self.notify));
-        }
-        if !(1..=100).contains(&self.recent) {
-            return Err("chat.recent: 1 to 100".into());
-        }
-        Ok(())
     }
 }
 
@@ -1310,23 +1193,6 @@ impl std::str::FromStr for Access {
 /// is read as what they meant, and `ptyro config check` says so.
 const LEGACY_REMOTE_KEYS: [&str; 5] = ["listen", "tailscale", "local", "insecure", "trusted_proxy"];
 
-/// The titler an older config chose with the retired `[summaries] command` (perhaps a model of
-/// the person's own rather than Claude), while `[chat] title_command` chooses none: before
-/// 2026-11-17 chats were titled by it when `title_command` was unset or empty, and they still
-/// are, until `ptyro doctor` moves it into `title_command`. `None` when the file doesn't set it.
-pub fn old_titler(text: &str) -> Option<Vec<String>> {
-    let t: toml::Table = toml::from_str(text).ok()?;
-    let argv = t.get("summaries")?.get("command")?.as_array()?;
-    let argv: Vec<String> =
-        argv.iter().map(|v| v.as_str().map(str::to_owned)).collect::<Option<_>>()?;
-    let chosen = t
-        .get("chat")
-        .and_then(|c| c.get("title_command"))
-        .and_then(toml::Value::as_array)
-        .is_some_and(|a| !a.is_empty());
-    (!chosen).then_some(argv)
-}
-
 /// A config's text with the old `[remote]` keys turned into `access` and `port` (unless the file
 /// already has them), and a note for each key that was dropped. `None` when it has none.
 pub fn migrate_remote(text: &str) -> Option<(String, Vec<String>)> {
@@ -1692,30 +1558,15 @@ impl Config {
         let text = migrated.as_ref().map_or(text, |(t, _)| t.as_str());
         // Keys a removed feature had are ignored here, and reported by `config check` and the
         // doctor; any other key it doesn't know is still an error.
-        let titler = old_titler(text);
         let stripped = crate::retired::strip(text);
         let text = stripped.as_ref().map_or(text, |(t, _)| t.as_str());
-        let mut config: Self =
-            toml::from_str(text).map_err(|e| e.to_string().trim_end().to_owned())?;
-        if let Some(argv) = titler {
-            config.chat.title_command = argv;
-        }
-        // `[chat] meaning` is `[kb] meaning`'s old name: either switches it on.
-        config.kb.meaning |= config.chat.meaning;
+        let config: Self = toml::from_str(text).map_err(|e| e.to_string().trim_end().to_owned())?;
         config.validate()?;
-        // `[chat] history_scope` is `[kb] scope`'s: it holds while the file has no `[kb] scope`.
-        if let Some(old) = config.chat.history_scope.take()
-            && !toml::from_str::<toml::Table>(text)
-                .is_ok_and(|t| t.get("kb").is_some_and(|kb| kb.get("scope").is_some()))
-        {
-            config.kb.scope = old;
-        }
         Ok(config)
     }
 
     fn validate(&self) -> Result<(), String> {
         self.client.validate()?;
-        self.chat.validate()?;
         self.kb.validate()?;
         self.updates.validate()?;
         parse_duration(&self.shell.notify_after).map_err(|e| format!("shell.notify_after: {e}"))?;
@@ -1729,7 +1580,7 @@ impl Config {
         // doctor` switches the default.
         if let Some(name) = self.agents.default.as_deref().filter(|d| !d.is_empty())
             && !self.agents.contains_key(name)
-            && !BUILTIN_AGENTS.contains(&name)
+            && builtin_agent(name).is_none()
             && removed_agent(&self.agents, name).is_none()
         {
             let mut known: Vec<&str> = BUILTIN_AGENTS.to_vec();
@@ -1817,15 +1668,6 @@ impl Config {
         if !(1..=1000).contains(&self.daemon.frame_interval_ms) {
             return Err("daemon.frame_interval_ms: must be 1–1000".into());
         }
-        for (name, a) in &self.agents {
-            if let Some(p) = &a.protocol
-                && !["stream-json", "app-server", "acp", "opencode"].contains(&p.as_str())
-            {
-                return Err(format!(
-                    "agents.{name}.protocol: {p:?} (stream-json, app-server, acp, opencode)"
-                ));
-            }
-        }
         parse_duration(&self.remote.approval_wait)
             .map_err(|e| format!("remote.approval_wait: {e}"))?;
         if self.remote.port < 1024 {
@@ -1859,11 +1701,9 @@ impl Config {
         if self.daemon.scrollback_lines > 1_000_000 {
             return Err("daemon.scrollback_lines: at most 1000000".into());
         }
-        for key in self.keys.keys() {
-            let spec = ["global:", "nav:", "chat:", "chatlist:"]
-                .iter()
-                .find_map(|t| key.strip_prefix(t))
-                .unwrap_or(key);
+        // (A line in a table a removed feature had loads, and does nothing.)
+        for key in self.keys.keys().filter(|k| !crate::settings::retired_table(k)) {
+            let spec = ["global:", "nav:"].iter().find_map(|t| key.strip_prefix(t)).unwrap_or(key);
             parse_key(spec).map_err(|e| format!("keys.{key:?}: {e}"))?;
         }
         for (name, p) in &self.profiles {
@@ -2541,32 +2381,7 @@ mod tests {
             let e = Config::parse(&format!("[kb]\nsync_every = '{bad}'\n")).unwrap_err();
             assert!(e.starts_with("kb.sync_every: "), "{e}");
         }
-        // `[chat] history_scope` is `[kb] scope`'s old name: it holds until the file has the new one.
-        assert_eq!(Config::parse("[chat]\nhistory_scope = 'all'\n").unwrap().kb.scope, "all");
-        let both = "[chat]\nhistory_scope = 'all'\n[kb]\nscope = 'profile'\n";
-        assert_eq!(Config::parse(both).unwrap().kb.scope, "profile");
-        assert!(
-            Config::parse("[chat]\nhistory_scope = 'x'\n")
-                .unwrap_err()
-                .starts_with("chat.history_scope: ")
-        );
         assert!(Config::parse("[kb]\nmeaning = true\n").unwrap().kb.meaning);
-        assert!(Config::parse("[chat]\nmeaning = true\n").unwrap().kb.meaning);
-    }
-
-    #[test]
-    fn what_a_chat_may_use() {
-        assert!(Chat::default().validate().is_ok());
-        let web = ChatTools { web: true, read: false };
-        assert_eq!(Chat::tools_for("chat", false), web);
-        assert_eq!(Chat::tools_for("chat", true), ChatTools { web: true, read: true });
-        // A row from before presets went: `read` is the same chat now; `none` and a preset of
-        // your own (which may have had no web) stay without tools, and `find` has only its
-        // history tools.
-        assert_eq!(Chat::tools_for("read", false), web);
-        assert_eq!(Chat::tools_for("mine", true), ChatTools::default());
-        assert_eq!(Chat::tools_for("none", true), ChatTools::default());
-        assert_eq!(Chat::tools_for(Chat::FIND, false), ChatTools::default());
     }
 
     #[cfg(unix)] // Unix execute bits, modes and symlinks

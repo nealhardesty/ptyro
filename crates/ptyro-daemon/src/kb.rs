@@ -181,12 +181,12 @@ impl Kb {
         }
     }
 
-    /// `kb.db`, opened now if it wasn't; or why it can't be, in a line with the fix, as
-    /// chats say it (SPEC §25.4). `origin`: `chat.db`'s machine id.
-    fn open(&self, origin: Option<&str>) -> Result<&KbDb, Error> {
+    /// `kb.db`, opened now if it wasn't; or why it can't be, in a line with the fix (SPEC
+    /// §25.4).
+    fn open(&self) -> Result<&KbDb, Error> {
         self.db
             .get_or_init(|| {
-                KbDb::open(&self.path, origin).map_err(|e| {
+                KbDb::open(&self.path).map_err(|e| {
                     tracing::error!("kb.db: {e}");
                     let file = self.path.display().to_string();
                     match e.fix(&file) {
@@ -226,8 +226,7 @@ impl Daemon {
                 "the knowledge base is off: switch it on in the settings (Knowledge → enabled), then try again",
             ));
         }
-        let origin = self.chats.db().ok().map(|d| d.machine_id.clone());
-        self.kb.open(origin.as_deref()).cloned()
+        self.kb.open().cloned()
     }
 
     /// At the daemon's start: open `kb.db` when the knowledge base is on (a file that can't be
@@ -588,7 +587,7 @@ impl Daemon {
                     } else {
                         format!("{} forgotten", d.status.forgotten)
                     },
-                    crate::chats::human_bytes(d.status.bytes),
+                    ptyro_core::model::human_bytes(d.status.bytes),
                     d.version
                 ))
             }

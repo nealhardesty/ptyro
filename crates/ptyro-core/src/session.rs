@@ -149,10 +149,6 @@ pub struct SessionInfo {
     /// for display. Live only: a dormant session shows none until its agent speaks again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
-    /// The chat it serves, when it is a chat's engine (SPEC §22.2): hidden from the session
-    /// tree and from `ptyro ls` (`ls --chats` shows it).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub chat: Option<String>,
     /// Running subagents or teammates.
     #[serde(default)]
     pub children: Vec<crate::status::Child>,
@@ -176,9 +172,6 @@ pub struct SessionInfo {
     /// reaches the agent as a decision, not keystrokes.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub held: bool,
-    /// A structured session's protocol (`stream-json`, `app-server`, `acp`, `opencode`; M10).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub structured: Option<String>,
     /// What it was asked to do: the first prompt typed into it, trimmed (UX1.2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task: Option<String>,

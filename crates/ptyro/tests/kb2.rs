@@ -497,7 +497,7 @@ fn ptyro_mcp_offers_remember_only_where_it_was_given() {
     let list = |env: &[(&str, &str)]| -> Vec<String> {
         let mut cmd = w.d.cmd();
         cmd.arg("mcp");
-        for k in ["PTYRO_SESSION_ID", "PTYRO_CHAT_ID", "PTYRO_KB_TOOLS", "PTYRO_KB_REMEMBER"] {
+        for k in ["PTYRO_SESSION_ID", "PTYRO_KB_REMEMBER"] {
             cmd.env_remove(k);
         }
         cmd.envs(env.iter().copied());
@@ -532,16 +532,6 @@ fn ptyro_mcp_offers_remember_only_where_it_was_given() {
     let session = ("PTYRO_SESSION_ID", "s1");
     assert_eq!(list(&[session]), ["recall", "recall_read"]);
     assert_eq!(list(&[session, ("PTYRO_KB_REMEMBER", "1")]), ["recall", "recall_read", "remember"]);
-    // A chat's: always loaded, and only with the knowledge base's tools.
-    let chat = ("PTYRO_CHAT_ID", "c1");
-    assert_eq!(
-        list(&[session, chat, ("PTYRO_KB_REMEMBER", "1")]),
-        ["chat_search!", "chat_read!", "chat_list!"]
-    );
-    assert_eq!(
-        list(&[session, chat, ("PTYRO_KB_TOOLS", "1"), ("PTYRO_KB_REMEMBER", "1")]),
-        ["recall!", "recall_read!", "remember!", "chat_search!", "chat_read!", "chat_list!"]
-    );
 }
 
 /// The real TUI's Library over a real daemon: the Notes tab lists what was written, by what

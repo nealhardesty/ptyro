@@ -85,8 +85,6 @@ export interface Session {
   live_cwd?: string | null;
   foreground?: string | null;
   window_title?: string | null;
-  /// The chat it is the engine of (SPEC §22.2): hidden from the session list.
-  chat?: string | null;
   profile?: string;
   command?: { text?: string | null; exit?: number | null; ended_ms?: number | null } | null;
   turns?: number;

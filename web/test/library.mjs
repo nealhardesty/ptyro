@@ -24,8 +24,6 @@ assert.equal(request(f(), 0, 1234).before_ms, 1234);
 // A linked machine's history is asked of it; this computer's own needs no name.
 assert.equal(request(f({ machine: "laptop2" }), 0).machine, "laptop2");
 assert.ok(!("machine" in request(f({ machine: "here" }), 0)));
-// Chats have no history here.
-assert.equal(request(f({ kind: "chat" }), 0), null);
 // A search: the box's words, `since:` in them, the kind and the project beside them; every
 // linked machine too unless one is picked; within a row's history, that row's alone.
 assert.deepEqual(request(f({ query: "  retry policy ", kind: "comment", project: "p1", since: "7d" }), 0),
@@ -33,7 +31,6 @@ assert.deepEqual(request(f({ query: "  retry policy ", kind: "comment", project:
 assert.deepEqual(request(f({ query: "retry", machine: "laptop2" }), 0),
   { t: "kb_search", query: "retry", project: null, kinds: [], limit: 30, machines: false, machine: "laptop2" });
 assert.equal(request(f({ query: "retry", machine: "here" }), 0).machine, "here");
-assert.equal(request(f({ query: "retry", kind: "chat" }), 0).t, "kb_search", "chats are searched");
 // Review D3: the computer keeps a search within a row's history to that row (the page used to
 // filter what was found against the first page of the history, and said "Nothing matches").
 assert.deepEqual(request(f({ query: "retry", of: { t: "session", id: "s1", name: "x" } }), 0),
@@ -172,16 +169,16 @@ assert.equal(planLine({ files: 2, documents: 0, sources: 2, comments: false, cod
 assert.deepEqual(historyRequest({ agent: "", profile: "", since: "", dry: false, machine: "" }, 0, true), { t: "kb_history", dry_run: true });
 assert.deepEqual(historyRequest({ agent: "codex", profile: "work", since: "30d", machine: "laptop2" }, 40 * DAY, false),
   { t: "kb_history", dry_run: false, agent: "codex", profile: "work", since_ms: 10 * DAY, machine: "laptop2" });
-assert.equal(historyText({ found: 0, known: 0, old: 0, chats: 0, new: 0 }), "No conversations in your agents' folders");
-assert.equal(historyText({ found: 12, known: 3, old: 1, chats: 0, new: 8 }), "12 conversations in your agents' folders: 3 kept already (or forgotten, or private), 1 too old to keep, 8 to read");
+assert.equal(historyText({ found: 0, known: 0, old: 0, new: 0 }), "No conversations in your agents' folders");
+assert.equal(historyText({ found: 12, known: 3, old: 1, new: 8 }), "12 conversations in your agents' folders: 3 kept already (or forgotten, or private), 1 too old to keep, 8 to read");
 assert.equal(wroteBy({ writer: "user", agent: null }), "you");
 assert.equal(wroteBy({ writer: "agent", agent: "claude@work" }), "claude@work");
 assert.equal(wroteBy({ writer: "agent" }), "agent");
 
 // ── the kinds on offer ──────────────────────────────────────────────────────────────────────
-assert.deepEqual(kindsOffered([]), ["session", "chat"], "nothing that isn't kept yet");
-assert.deepEqual(kindsOffered([{ kind: "session", items: 3 }, { kind: "note", items: 0 }]), ["session", "chat"]);
-assert.deepEqual(kindsOffered([{ kind: "file", items: 2 }, { kind: "shell", items: 1 }]), ["session", "chat", "doc", "comment", "code", "path", "command"]);
+assert.deepEqual(kindsOffered([]), ["session"], "nothing that isn't kept yet");
+assert.deepEqual(kindsOffered([{ kind: "session", items: 3 }, { kind: "note", items: 0 }]), ["session"]);
+assert.deepEqual(kindsOffered([{ kind: "file", items: 2 }, { kind: "shell", items: 1 }]), ["session", "doc", "comment", "code", "path", "command"]);
 
 // ── days ────────────────────────────────────────────────────────────────────────────────────
 {
@@ -222,7 +219,6 @@ assert.deepEqual(kindsOffered([{ kind: "file", items: 2 }, { kind: "shell", item
 assert.deepEqual(split("k:7f3k/12"), { item: "k:7f3k", piece: 12 });
 assert.deepEqual(split("k:7f3k"), { item: "k:7f3k", piece: null });
 assert.deepEqual(split("laptop2:k:7f3k/0"), { item: "laptop2:k:7f3k", piece: 0 });
-assert.deepEqual(split("c:aaaa/01jbnode"), { item: "c:aaaa/01jbnode", piece: null }, "a chat's message is no piece");
 assert.equal(forgetAddr({ addr: "k:7f3k", item: { id: "01JB7F3K" } }), "01JB7F3K", "an item here, by its id");
 assert.equal(forgetAddr({ addr: "laptop2:k:7f3k", item: { id: "01JB7F3K" } }), "laptop2:k:7f3k", "another machine's, by its address there");
 assert.equal(conversation("session://claude/1f3d-7b16"), "1f3d-7b16");

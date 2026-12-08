@@ -1,13 +1,11 @@
 use std::sync::Arc;
 
 use ptyro_core::ErrorCode;
-use ptyro_core::chat::ChatBody;
-use ptyro_core::chats::{ChatNode, MARK_OFF, MARK_ON};
 use ptyro_core::kb::ChunkKind;
 use ptyro_core::kb::chunk::Part;
 use ptyro_core::kb::ingest::{Body, Source, Stamp};
+use ptyro_core::kb::search::{MARK_OFF, MARK_ON};
 use ptyro_store::Registry;
-use ptyro_store::chat::NewChat;
 
 use super::super::{Facts, Prepared};
 use super::*;
@@ -37,60 +35,6 @@ pub(crate) fn prepared(
     Prepared { source, stamp, facts: Facts::default() }
 }
 
-/// A chat with one message of each of `said` (user, then assistant, in turn).
-pub(crate) async fn chat(
-    d: &Daemon,
-    id: &str,
-    profile: &str,
-    workspace: &str,
-    said: &[&str],
-    at_ms: u64,
-) {
-    let db = d.chats.db().unwrap();
-    db.create(NewChat {
-        id: id.into(),
-        workspace: workspace.into(),
-        title: None,
-        title_src: "auto".into(),
-        agent: "claude".into(),
-        profile: profile.into(),
-        tools: "chat".into(),
-        folders: Vec::new(),
-    })
-    .await
-    .unwrap();
-    let mut parent = None;
-    for (i, text) in said.iter().enumerate() {
-        let node = format!("{id}-n{i}");
-        let body = match i % 2 {
-            0 => ChatBody::User { text: (*text).into() },
-            _ => ChatBody::Assistant { text: (*text).into(), streaming: false },
-        };
-        let n = ChatNode {
-            id: node.clone(),
-            parent: parent.replace(node),
-            at_ms: at_ms + i as u64,
-            body,
-        };
-        db.put_node_now(id.into(), n, None, false).await.unwrap();
-    }
-}
-
-/// Every chat message gets its vector (what the backfill task does, at once).
-pub(crate) async fn embed_chats(d: &Daemon) {
-    let db = d.chats.db().unwrap();
-    let model = d.meaning_model().await.unwrap();
-    let todo = db.vec_todo(MODEL_ID.into(), false, (0, i64::MAX), 10_000).await.unwrap();
-    let rows = todo
-        .into_iter()
-        .map(|t| {
-            let v = ptyro_meaning::quantize(&model.embed(&t.text));
-            (t.node, t.text, v)
-        })
-        .collect();
-    db.put_vecs(MODEL_ID.into(), rows).await.unwrap();
-}
-
 fn stamp(writer: Writer, profile: Option<&str>) -> Stamp {
     Stamp::new(writer, profile.map(str::to_owned))
 }
@@ -99,18 +43,12 @@ fn ask(query: &str) -> KbSearch {
     KbSearch { query: query.into(), ..KbSearch::default() }
 }
 
-/// What was found, as `uri` or `chat:<id>/<node>`, in order.
+/// What was found, as URIs, in order.
 fn found(hits: &KbHits) -> Vec<String> {
-    hits.hits
-        .iter()
-        .map(|h| match &h.uri {
-            Some(u) => u.clone(),
-            None => format!("chat:{}/{}", h.item, h.node.as_deref().unwrap_or("title")),
-        })
-        .collect()
+    hits.hits.iter().map(|h| h.uri.clone()).collect()
 }
 
-/// A work session, a home note, a document of nobody's; a work chat and a home chat. The
+/// A work session, a home note, a document of nobody's. The
 /// model knows `cat` and `kitten` as near, `dog` as far.
 async fn daemon(t: &tempfile::TempDir) -> Arc<Daemon> {
     let d = crate::daemon::test_daemon(t.path(), Registry::default());
@@ -157,14 +95,11 @@ async fn daemon(t: &tempfile::TempDir) -> Arc<Daemon> {
     for p in [session, note, doc] {
         d.kb_ingest(p).await.unwrap();
     }
-    chat(&d, "chat-work", "work", "w1", &["is the cat asleep", "the cat is asleep"], now).await;
-    chat(&d, "chat-home", "home", "w2", &["where is my cat"], now).await;
-    embed_chats(&d).await;
     d
 }
 
 #[tokio::test]
-async fn one_search_over_both_files_ranked_and_addressed() {
+async fn one_search_ranked_and_addressed() {
     let t = tempfile::tempdir().unwrap();
     let d = daemon(&t).await;
     // What an ingest writes has its vectors at once: the embed step.
@@ -174,15 +109,12 @@ async fn one_search_over_both_files_ranked_and_addressed() {
     let hits = d.kb_search(ask("cat"), None).await.unwrap();
     assert_eq!(hits.words_only, None);
     let all = found(&hits);
-    // The note you wrote first, then the session's card; both files are in the answer, at
-    // most two hits of one item or one chat, and neighbouring chunks as one hit.
+    // The note you wrote first, then the session's card; neighbouring chunks as one hit.
     assert_eq!(all[0], "note://home/_global/vet");
     assert_eq!(all[1], "session://claude/work");
     assert_eq!(all.iter().filter(|u| u.as_str() == "session://claude/work").count(), 1);
-    assert_eq!(all.iter().filter(|u| u.starts_with("chat:chat-work/")).count(), 2);
-    assert!(all.contains(&"chat:chat-home/chat-home-n0".to_owned()), "{all:?}");
     assert!(all.contains(&"file:///docs/pets.md".to_owned()), "{all:?}");
-    assert_eq!(all.len(), 6, "{all:?}");
+    assert_eq!(all.len(), 3, "{all:?}");
     let card = &hits.hits[1];
     assert_eq!(
         (card.kind, card.part.as_str(), card.how.as_str()),
@@ -195,7 +127,7 @@ async fn one_search_over_both_files_ranked_and_addressed() {
     );
     assert_eq!(card.snippet.matches(MARK_OFF).count(), 3);
     assert!(hits.hits.windows(2).all(|p| p[0].score >= p[1].score));
-    // Addresses: an item's handle and the chunk, a chat's handle and the message; each opens.
+    // Addresses: an item's handle and the chunk; each opens.
     assert!(card.addr.starts_with("k:") && card.addr.ends_with("/0"), "{}", card.addr);
     assert!(card.addr.len() < 12, "a handle, not the id: {}", card.addr);
     let opened = d.kb_read(&card.addr, 0, 1, None).await.unwrap();
@@ -203,13 +135,10 @@ async fn one_search_over_both_files_ranked_and_addressed() {
         (opened.item.uri.as_str(), opened.at, opened.chunks.len()),
         ("session://claude/work", Some(0), 2)
     );
-    let c = hits.hits.iter().find(|h| h.kind == HitKind::Chat).unwrap();
-    assert!(c.addr.starts_with("c:") && c.addr.contains("/chat-"), "{}", c.addr);
-    assert_eq!((c.profile.is_some(), c.writer, c.uri.as_deref()), (true, None, None));
 
     // By meaning alone: no word of "kitten" is anywhere, and the cats are found (`≈`).
     let near = d.kb_search(ask("kitten"), None).await.unwrap();
-    assert!(near.hits.len() >= 5 && near.hits.iter().all(|h| h.how == "meaning"), "{near:?}");
+    assert!(near.hits.len() >= 3 && near.hits.iter().all(|h| h.how == "meaning"), "{near:?}");
     assert!(!found(&near).iter().any(|u| u.contains("Dogs")));
     assert!(d.kb_search(ask("kitten by:words"), None).await.unwrap().hits.is_empty());
     let dogs = d.kb_search(ask("dog by:meaning"), None).await.unwrap();
@@ -219,19 +148,12 @@ async fn one_search_over_both_files_ranked_and_addressed() {
     // The query's filters, and a caller's.
     let only = async |q: &str| found(&d.kb_search(ask(q), None).await.unwrap());
     assert_eq!(only("cat kind:note").await, ["note://home/_global/vet"]);
-    assert!(only("cat kind:chat").await.iter().all(|u| u.starts_with("chat:")));
-    assert_eq!(only("cat kind:chat").await.len(), 3);
-    assert!(
-        !only("cat kind:session,doc")
-            .await
-            .iter()
-            .any(|u| u.starts_with("chat:") || u.starts_with("note:"))
-    );
+    assert!(!only("cat kind:session,doc").await.iter().any(|u| u.starts_with("note:")));
     assert_eq!(only("cat wrote:you").await, ["note://home/_global/vet"]);
     assert_eq!(only("cat file:pets").await, ["file:///docs/pets.md"]);
-    assert_eq!(only("cat agent:claude -asleep -where").await, ["session://claude/work"]);
+    assert_eq!(only("cat agent:claude -vet").await, ["session://claude/work"]);
     assert!(only("cat before:1h").await.is_empty());
-    assert_eq!(only("cat since:1h").await.len(), 6);
+    assert_eq!(only("cat since:1h").await.len(), 3);
     let narrowed = KbSearch { kinds: vec![HitKind::Note, HitKind::Doc], ..ask("cat kind:doc") };
     assert_eq!(found(&d.kb_search(narrowed, None).await.unwrap()), ["file:///docs/pets.md"]);
     let none = KbSearch { kinds: vec![HitKind::Note], ..ask("cat kind:doc") };
@@ -242,7 +164,7 @@ async fn one_search_over_both_files_ranked_and_addressed() {
     let here = KbSearch { here: Some("p1".into()), ..ask("cat by:words") };
     let here = d.kb_search(here, None).await.unwrap();
     assert_eq!(found(&here)[0], "session://claude/work");
-    assert_eq!(here.hits.len(), 6);
+    assert_eq!(here.hits.len(), 3);
     // What there isn't is said, not searched for.
     let e = d.kb_search(ask("cat project:nope"), None).await.unwrap_err();
     assert_eq!(e.code, ErrorCode::NotFound, "{e:?}");
@@ -261,38 +183,27 @@ async fn the_wall_and_what_is_forgotten() {
     let t = tempfile::tempdir().unwrap();
     let d = daemon(&t).await;
     let see = async |q: &str, s: &KbScope| found(&d.kb_search(ask(q), Some(s)).await.unwrap());
-    // A work session's model: its profile's, and what is nobody's. Never home's, in either
-    // file, by words or by meaning, whatever the query filters.
+    // A work session's model: its profile's, and what is nobody's. Never home's, by words or
+    // by meaning, whatever the query filters.
     let work = KbScope::of("profile", "work", Some("w1"));
-    for q in [
-        "cat",
-        "kitten",
-        "cat by:words",
-        "cat kind:note",
-        "cat kind:chat",
-        "vet",
-        "cat wrote:you",
-        "cat since:1d",
-    ] {
+    for q in
+        ["cat", "kitten", "cat by:words", "cat kind:note", "vet", "cat wrote:you", "cat since:1d"]
+    {
         let got = see(q, &work).await;
         assert!(!got.iter().any(|u| u.contains("home")), "{q}: {got:?}");
     }
     let got = see("cat", &work).await;
-    assert!(got.contains(&"file:///docs/pets.md".to_owned()) && got.len() == 4, "{got:?}");
+    assert!(got.contains(&"file:///docs/pets.md".to_owned()) && got.len() == 2, "{got:?}");
     let home = KbScope::of("profile", "home", None);
     let got = see("cat", &home).await;
     assert_eq!(got.iter().filter(|u| u.contains("work")).count(), 0, "{got:?}");
-    assert_eq!(got.len(), 3);
+    assert_eq!(got.len(), 2);
     // `workspace` narrows to the caller's workspace; `all` takes the wall down.
     let got = see("cat", &KbScope::of("workspace", "work", Some("w1"))).await;
-    assert!(got.len() == 3 && got.iter().all(|u| u.contains("work")), "{got:?}");
-    assert_eq!(see("cat", &KbScope::of("all", "work", Some("w1"))).await.len(), 6);
-    // Its own session, and its own chat, are not what it is looking for.
-    let own = KbScope {
-        session: Some("ptyro-s1".into()),
-        chat: Some("chat-work".into()),
-        ..work.clone()
-    };
+    assert_eq!(got, ["session://claude/work"]);
+    assert_eq!(see("cat", &KbScope::of("all", "work", Some("w1"))).await.len(), 3);
+    // Its own session is not what it is looking for.
+    let own = KbScope { session: Some("ptyro-s1".into()), ..work.clone() };
     assert_eq!(see("cat", &own).await, ["file:///docs/pets.md"]);
     // Behind the wall an address doesn't open, and the history doesn't list.
     let note = d.kb_search(ask("vet"), None).await.unwrap().hits[0].addr.clone();
@@ -326,19 +237,21 @@ async fn without_the_model_it_is_by_words_and_says_so() {
     set_config(&d, "");
     let hits = d.kb_search(ask("cat"), None).await.unwrap();
     assert!(hits.words_only.as_deref().unwrap().contains("meaning search is off"), "{hits:?}");
-    assert!(hits.hits.len() == 6 && hits.hits.iter().all(|h| h.how == "words"));
+    assert!(hits.hits.len() == 3 && hits.hits.iter().all(|h| h.how == "words"));
     assert!(d.kb_search(ask("kitten"), None).await.unwrap().hits.is_empty());
     assert_eq!(d.kb_search(ask("cat by:words"), None).await.unwrap().words_only, None);
     let e = d.kb_search(ask("cat by:meaning"), None).await.unwrap_err();
     assert_eq!(e.code, ErrorCode::NeedsConfirmation);
-    // Its old name switches it on too.
+    // Its old name (`[chat] meaning`, retired with chats) no longer switches it on.
     set_config(&d, "[chat]\nmeaning = true\n");
-    assert_eq!(d.kb_search(ask("kitten"), None).await.unwrap().hits.len(), 6);
+    assert!(d.kb_search(ask("kitten"), None).await.unwrap().hits.is_empty());
+    set_config(&d, "[kb]\nmeaning = true\n");
+    assert_eq!(d.kb_search(ask("kitten"), None).await.unwrap().hits.len(), 3);
     // On, and the model not here yet.
     std::fs::remove_dir_all(d.paths.data.join("models")).unwrap();
     let hits = d.kb_search(ask("cat"), None).await.unwrap();
     assert!(hits.words_only.as_deref().unwrap().contains("isn't here yet"), "{hits:?}");
-    assert_eq!(hits.hits.len(), 6);
+    assert_eq!(hits.hits.len(), 3);
     assert_eq!(d.kb_search(ask("cat by:meaning"), None).await.unwrap_err().code, ErrorCode::Busy);
     // No words: the newest of what the filters let through, each item once.
     let newest = d.kb_search(ask("kind:note"), None).await.unwrap().hits;
@@ -354,10 +267,7 @@ async fn without_the_model_it_is_by_words_and_says_so() {
         let e = d.kb_search(ask(q), None).await.unwrap_err();
         assert_eq!(e.code, ErrorCode::Invalid, "{q}: {e:?}");
     }
-    // Chats off: the knowledge base alone. The knowledge base off: it says how to switch it on.
-    set_config(&d, "[chat]\nenabled = false\n");
-    let got = found(&d.kb_search(ask("cat"), None).await.unwrap());
-    assert!(got.len() == 3 && !got.iter().any(|u| u.starts_with("chat:")), "{got:?}");
+    // The knowledge base off: it says how to switch it on.
     set_config(&d, "[kb]\nenabled = false\n");
     let e = d.kb_search(ask("cat"), None).await.unwrap_err();
     assert_eq!(e.code, ErrorCode::Unsupported);

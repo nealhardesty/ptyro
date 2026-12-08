@@ -31,7 +31,7 @@ const TITLE: usize = 80;
 pub struct Header {
     /// Who wrote it: `you`, or an agent as ptyro names it (`claude`, `claude@work`).
     pub by: Option<String>,
-    /// The session or chat that wrote it, as an address; "a private session" for one.
+    /// The session that wrote it, as an address; "a private session" for one.
     pub session: Option<String>,
     pub tags: Vec<String>,
     /// Addresses it rests on.

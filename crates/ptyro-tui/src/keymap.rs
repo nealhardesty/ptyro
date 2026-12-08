@@ -2,8 +2,9 @@
 //! overrides, and the help/palette metadata generated from it.
 //!
 //! Tables: **prefix** (after the prefix key), **global** (always; use sparingly, they steal keys
-//! from programs), **nav** (while the sidebar has focus), **chat** (in a chat, before its
-//! composer takes the key) and **chatlist** (in the chat list).
+//! from programs) and **nav** (while the sidebar has focus). A `[keys]` line of the removed
+//! chats' tables (`chat:`, `chatlist:`) loads and does nothing; `ptyro doctor` offers to
+//! remove it ([`stale_bindings`]).
 
 use std::collections::BTreeMap;
 
@@ -147,7 +148,7 @@ pub const ACTIONS: &[ActionSpec] = &[
     a("notify.test", "Send a test notification through every channel and sink"),
     a(
         "session.last",
-        "Back and forth: a chat and the session under it, else the last session here",
+        "Back and forth: the Library (or Home) and the session under it, else the last session here",
     ),
     a(
         "session.stop",
@@ -231,7 +232,7 @@ pub const ACTIONS: &[ActionSpec] = &[
     a("sidebar.zoom", "Everything at once: the sidebar fills the screen, every row open (toggle)"),
     a(
         "sidebar.fold_all",
-        "Sidebar: fold everything (workspaces, projects, worktrees, chats); again: unfold it as it was",
+        "Sidebar: fold everything (workspaces, projects, worktrees, shells); again: unfold it as it was",
     ),
     a(
         "pane.split_right",
@@ -275,56 +276,6 @@ pub const ACTIONS: &[ActionSpec] = &[
         "Sidebar: mark the selected session for broadcast, or fold/unfold the selected row",
     ),
     a("broadcast", "Type one prompt into every marked session (each once it's ready)"),
-    a(
-        "chat.new",
-        "New chat with your agent, in this workspace: type, ⏎ sends (C-o picks the agent and a folder)",
-    ),
-    a(
-        "chat.list",
-        "Chats: this workspace's (Tab: every one), searchable; open, pin, archive, delete",
-    ),
-    a("chat.open", "Open this chat"),
-    a("chat.rename", "Rename this chat: its title, what people read (empty clears it)"),
-    a("chat.autotitle", "A new automatic title for this chat, made from the conversation"),
-    a("chat.pin", "Pin this chat to the top of CHATS, or unpin it"),
-    a(
-        "chat.archive",
-        "Archive this chat (the chat list's A shows archived ones; again brings it back)",
-    ),
-    a("chat.delete", "Delete this chat (asks first)"),
-    a(
-        "chat.agent",
-        "Switch this chat to another agent: the next message carries the conversation over (a new chat: pick its agent and folder)",
-    ),
-    a("chat.folder", "A folder this chat may read, or none"),
-    a("chat.task", "Make it a task: an agent in a new worktree carries out the chat's last answer"),
-    a("chat.export", "Write this chat out as Markdown"),
-    a("chat.stop", "Stop the answer being written"),
-    a("chat.retry", "Ask again: a new answer replaces the last one"),
-    a("chat.edit", "Say your last message differently: it and its answer are replaced"),
-    a(
-        "chat.incognito",
-        "New incognito chat: nothing of it is kept or searchable, it ends with its agent",
-    ),
-    a(
-        "chat.search",
-        "Search every chat's messages, on every machine (words, \"phrases\", prefix*, -word, agent:, since:)",
-    ),
-    a("chat.find", "Ask your chats a question: an agent searches them and answers, citing where"),
-    a("chat.find_in", "Find in this chat (again: the next match)"),
-    a("chat.cite", "Open a citation (c:7f3k/…) of this chat's answers"),
-    a("chat.allow", "Answer the chat's permission card: allow it once"),
-    a("chat.always", "Answer the chat's permission card: always allow it"),
-    a("chat.deny", "Answer the chat's permission card: deny it"),
-    a("chat.page_up", "Scroll the chat a page up"),
-    a("chat.page_down", "Scroll the chat a page down"),
-    a("chat.list_search", "The chat list: type into its search box"),
-    a("chat.list_all", "The chat list: this workspace's chats, or every workspace's"),
-    a("chat.list_archived", "The chat list: the archived chats instead (again: the others)"),
-    a(
-        "chat.list_state",
-        "The chat list: only the chats that need you, then the working, unread, pinned ones, then all",
-    ),
     // ── UX1.21: everything else the CLI does, in the TUI ──
     a("session.events", "What happened in this session: its last events, in a split"),
     a("checkpoint.list", "This session's checkpoints: its worktree after every turn"),
@@ -353,7 +304,7 @@ pub const ACTIONS: &[ActionSpec] = &[
     a("workspace.rename", "Rename this workspace"),
     a(
         "workspace.remove",
-        "Remove this workspace (its sessions, chats and only-here projects move to main)",
+        "Remove this workspace (its sessions and only-here projects move to main)",
     ),
     a("workspace.profile", "Which profile this workspace runs as"),
     a("workspace.notify", "How this workspace notifies you: all, badge or mute"),
@@ -386,11 +337,11 @@ pub const ACTIONS: &[ActionSpec] = &[
     a("config.show", "The effective config, defaults filled in"),
     a(
         "kb.open",
-        "The Library: everything ptyro kept of your work (agent sessions) and your chats, searched and read in one place; with nothing typed, the history by day",
+        "The Library: everything ptyro kept of your work (agent sessions, notes, documents), searched and read in one place; with nothing typed, the history by day",
     ),
     a(
         "kb.search",
-        "Search what was kept, and your chats, in the Library (words, \"a phrase\", prefix*, kind:session, project:, since:7d, agent:, by:meaning)",
+        "Search what was kept in the Library (words, \"a phrase\", prefix*, kind:session, project:, since:7d, agent:, by:meaning)",
     ),
     a("kb.recent", "The Library's history: what was kept, newest first, by day"),
     a(
@@ -448,11 +399,8 @@ pub fn spec(id: &str) -> Option<&'static ActionSpec> {
 
 /// Actions that were renamed (2026-11-17): a `[keys]` line written with the old name still runs
 /// the action under its new one.
-const RENAMED: &[(&str, &str)] = &[
-    ("chat.retitle", "chat.rename"),
-    ("session.retitle", "session.rename"),
-    ("worktree.retitle", "worktree.rename"),
-];
+const RENAMED: &[(&str, &str)] =
+    &[("session.retitle", "session.rename"), ("worktree.retitle", "worktree.rename")];
 
 /// The action a `[keys]` line names: by its id, or by the name it had before a rename.
 fn bound_action(name: &str) -> Option<&'static ActionSpec> {
@@ -502,8 +450,6 @@ pub enum Table {
     Prefix,
     Global,
     Nav,
-    Chat,
-    ChatList,
 }
 
 impl Table {
@@ -512,8 +458,6 @@ impl Table {
             Self::Prefix => "after the prefix",
             Self::Global => "anywhere",
             Self::Nav => "in the sidebar",
-            Self::Chat => "in a chat",
-            Self::ChatList => "in the chat list",
         }
     }
 
@@ -523,8 +467,6 @@ impl Table {
             Self::Prefix => "",
             Self::Global => "global:",
             Self::Nav => "nav:",
-            Self::Chat => "chat:",
-            Self::ChatList => "chatlist:",
         }
     }
 }
@@ -569,9 +511,6 @@ const DEFAULTS: &[(Table, &str, &str)] = &[
     (Table::Prefix, "a", "attention.next"),
     (Table::Prefix, "p", "peek"),
     (Table::Prefix, "b", "broadcast"),
-    (Table::Prefix, "m", "chat.new"),
-    (Table::Prefix, "g", "chat.list"),
-    (Table::Prefix, "C-g", "chat.search"),
     (Table::Prefix, "`", "session.last"),
     (Table::Prefix, "x", "session.stop"),
     (Table::Prefix, "X", "session.kill"),
@@ -631,8 +570,6 @@ const DEFAULTS: &[(Table, &str, &str)] = &[
     (Table::Nav, "Enter", "nav.open"),
     (Table::Nav, "Space", "nav.select"),
     (Table::Nav, "b", "broadcast"),
-    (Table::Nav, "m", "chat.new"),
-    (Table::Nav, "*", "chat.pin"),
     (Table::Nav, "h", "nav.collapse"),
     (Table::Nav, "Left", "nav.collapse"),
     (Table::Nav, "l", "nav.expand"),
@@ -679,30 +616,6 @@ const DEFAULTS: &[(Table, &str, &str)] = &[
     (Table::Nav, "<", "sidebar.narrower"),
     (Table::Nav, "v", "pane.split_right"),
     (Table::Nav, "s", "pane.split_down"),
-    // In a chat, before its composer takes the key; a key whose action doesn't apply (a
-    // permission letter with no card) is typed instead.
-    (Table::Chat, "C-f", "chat.find_in"),
-    (Table::Chat, "C-o", "chat.agent"),
-    (Table::Chat, "Tab", "chat.incognito"),
-    (Table::Chat, "C-i", "chat.incognito"),
-    (Table::Chat, "a", "chat.allow"),
-    (Table::Chat, "A", "chat.always"),
-    (Table::Chat, "d", "chat.deny"),
-    (Table::Chat, "C-c", "chat.stop"),
-    (Table::Chat, "PageUp", "chat.page_up"),
-    (Table::Chat, "PageDown", "chat.page_down"),
-    (Table::ChatList, "/", "chat.list_search"),
-    (Table::ChatList, "m", "chat.new"),
-    (Table::ChatList, "n", "chat.new"),
-    (Table::ChatList, "*", "chat.pin"),
-    (Table::ChatList, "x", "chat.archive"),
-    (Table::ChatList, "X", "chat.delete"),
-    (Table::ChatList, ",", "chat.rename"),
-    (Table::ChatList, "e", "chat.export"),
-    (Table::ChatList, "A", "chat.list_archived"),
-    (Table::ChatList, "s", "chat.list_state"),
-    (Table::ChatList, "Tab", "chat.list_all"),
-    (Table::ChatList, ".", "row.menu"),
 ];
 
 /// The default bindings named as `[keys]` names them (`d`, `nav:j`), for the settings panel and
@@ -783,7 +696,11 @@ impl Keymap {
             );
         }
         for (spec_key, value) in &config.keys {
-            let (table, key_spec) = [Table::Global, Table::Nav, Table::Chat, Table::ChatList]
+            // A key of the removed chats' tables: nothing to bind it to (the doctor says so).
+            if ptyro_core::settings::retired_table(spec_key) {
+                continue;
+            }
+            let (table, key_spec) = [Table::Global, Table::Nav]
                 .into_iter()
                 .find_map(|t| spec_key.strip_prefix(t.tag()).map(|s| (t, s)))
                 .unwrap_or((Table::Prefix, spec_key.as_str()));
@@ -904,15 +821,18 @@ pub fn validate(config: &Config) -> Vec<String> {
     Keymap::new(config).1
 }
 
-/// The `[keys]` lines that bind an action ptyro doesn't have (one a release removed, or a
-/// misspelling): each key as the file names it, with that action. `ptyro doctor` reports them.
+/// The `[keys]` lines that do nothing: each binds an action ptyro doesn't have (one a release
+/// removed, or a misspelling), or a key of a table that was removed (the chats', `chat:`).
+/// Each key as the file names it, with what it binds. `ptyro doctor` reports them.
 pub fn stale_bindings(config: &Config) -> Vec<(String, String)> {
     config
         .keys
         .iter()
         .filter_map(|(k, v)| {
             let name = v.split_whitespace().next()?;
-            (name != "none" && bound_action(name).is_none()).then(|| (k.clone(), name.to_owned()))
+            let gone = ptyro_core::settings::retired_table(k)
+                || (name != "none" && bound_action(name).is_none());
+            gone.then(|| (k.clone(), name.to_owned()))
         })
         .collect()
 }
@@ -928,15 +848,27 @@ mod tests {
 
     /// `[keys]` lines bound to actions the TUI doesn't have (a release removed them, or a typo)
     /// are found for `ptyro doctor`, and the TUI's message names the line that removes each. One
-    /// that names an action by the name it had before a rename still runs it.
+    /// that names an action by the name it had before a rename still runs it. A key of the
+    /// removed chats' tables loads, does nothing, and is found too.
     #[test]
     fn keys_bound_to_actions_that_are_gone_are_found() {
         let c = Config::parse(
-            "[keys]\n\"S\" = \"sets\"\n\"nav:j\" = \"nav.down\"\n\"x\" = \"none\"\n\"T\" = \"help.tour\"\n\"Y\" = \"theme.next\"\n\"W\" = \"remote.serve\"\n\"C-.\" = \"app.backup\"\n\"chat:e\" = \"chat.retitle\"\n\"nav:E\" = \"worktree.retitle\"\n",
+            "[keys]\n\"S\" = \"sets\"\n\"nav:j\" = \"nav.down\"\n\"x\" = \"none\"\n\"T\" = \"help.tour\"\n\"Y\" = \"theme.next\"\n\"W\" = \"remote.serve\"\n\"C-.\" = \"app.backup\"\n\"chat:e\" = \"chat.retitle\"\n\"chatlist:x\" = \"none\"\n\"nav:E\" = \"worktree.retitle\"\n",
         )
         .unwrap();
         let names: Vec<String> = stale_bindings(&c).into_iter().map(|(_, a)| a).collect();
-        assert_eq!(names, ["app.backup", "sets", "help.tour", "remote.serve", "theme.next"]);
+        assert_eq!(
+            names,
+            [
+                "app.backup",
+                "sets",
+                "help.tour",
+                "remote.serve",
+                "theme.next",
+                "chat.retitle",
+                "none"
+            ]
+        );
         let errors = validate(&c);
         assert_eq!(errors.len(), 5, "{errors:?}");
         assert!(
@@ -948,8 +880,8 @@ mod tests {
             "{errors:?}"
         );
         let (map, _) = Keymap::new(&c);
-        let renamed = map.lookup(Table::Chat, key("e")).map(|c| c.action);
-        assert_eq!(renamed, Some("chat.rename"), "an old name still runs its action");
+        let renamed = map.lookup(Table::Nav, key("E")).map(|c| c.action);
+        assert_eq!(renamed, Some("worktree.rename"), "an old name still runs its action");
         // The fix as a command line, and back: a name the shell would split is quoted.
         assert_eq!(key_setting("nav:j"), "keys.nav:j");
         assert_eq!(key_setting("C- "), "'keys.C- '");
@@ -1045,8 +977,6 @@ mod tests {
             let table = match b.table {
                 "nav" => Table::Nav,
                 "global" => Table::Global,
-                "chat" => Table::Chat,
-                "chatlist" => Table::ChatList,
                 _ => Table::Prefix,
             };
             let k = parse_key(&b.key).unwrap();
@@ -1055,22 +985,6 @@ mod tests {
             assert!(!b.help.is_empty() && !b.help.contains("not an action"), "{}", b.name);
         }
         assert!(rows.iter().any(|b| b.fixed && b.table == "prefix" && b.key == "1…9"));
-    }
-
-    #[test]
-    fn a_chat_and_the_chat_list_have_tables_of_their_own() {
-        let (m, _) = Keymap::new(&Config::default());
-        assert_eq!(m.lookup(Table::Chat, ev('f', Mods::CTRL)).unwrap().action, "chat.find_in");
-        assert_eq!(m.lookup(Table::ChatList, ev('x', 0)).unwrap().action, "chat.archive");
-        assert!(m.lookup(Table::Prefix, ev('f', Mods::CTRL)).is_none(), "nothing leaks out");
-        // Parsed: the file's check reads past the table's name.
-        let c = Config::parse("[keys]\n\"chat:C-f\" = \"none\"\n\"chatlist:z\" = \"chat.pin\"\n")
-            .unwrap();
-        let (m, errors) = Keymap::new(&c);
-        assert!(errors.is_empty(), "{errors:?}");
-        assert!(m.lookup(Table::Chat, ev('f', Mods::CTRL)).is_none());
-        assert_eq!(m.lookup(Table::ChatList, ev('z', 0)).unwrap().action, "chat.pin");
-        assert!(default_keys().iter().any(|(k, a)| k == "chatlist:x" && a == "chat.archive"));
     }
 
     #[test]

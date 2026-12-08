@@ -82,7 +82,7 @@ export interface Scope { machine: string | null; profile: string }
 /// What the rule reads of a workspace and a session (data.ts's `Workspace`, screen.ts's `Session`).
 export interface ScopedWorkspace { machine?: string | null; profile: string }
 export interface ScopedSession {
-  machine?: string | null; profile?: string; chat?: string | null; quick?: boolean;
+  machine?: string | null; profile?: string; quick?: boolean;
   state: { t: string }; status?: { status: string } | null;
 }
 /// A tab of the strip, after `all`.
@@ -117,17 +117,14 @@ export function keepsWorkspace(t: Scope, w: ScopedWorkspace, under: Iterable<Sco
   return false;
 }
 
-/// Shown in the session tree: anything but a chat's engine.
-const listed = (s: ScopedSession): boolean => !s.chat;
-/// Makes a tab: shown in the tree, and not a quick terminal (it goes with its worktree).
-const ownsTab = (s: ScopedSession): boolean => listed(s) && !s.quick;
+/// Makes a tab: not a quick terminal (it goes with its worktree).
+const ownsTab = (s: ScopedSession): boolean => !s.quick;
 
-/// [blocked, working] among `sessions`: running real sessions only (not quick terminals, not
-/// chats' engines).
+/// [blocked, working] among `sessions`: running real sessions only (not quick terminals).
 export function count(sessions: Iterable<ScopedSession>): [number, number] {
   const n: [number, number] = [0, 0];
   for (const s of sessions) {
-    if (!listed(s) || s.quick || !(s.state.t === "running" || s.state.t === "starting")) continue;
+    if (s.quick || !(s.state.t === "running" || s.state.t === "starting")) continue;
     if (s.status?.status === "blocked") n[0]++;
     else if (s.status?.status === "working") n[1]++;
   }

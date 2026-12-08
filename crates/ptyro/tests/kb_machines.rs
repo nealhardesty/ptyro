@@ -1,5 +1,5 @@
 //! KB1.12 (SPEC §25.11): the knowledge base across linked machines. Two daemons on this
-//! computer stand for two laptops, linked over a fake ssh as in `tests/chat_machines.rs`; their
+//! computer stand for two laptops, linked over a fake ssh; their
 //! agents are the fakes, keeping transcripts as the real ones do. Each machine keeps its own
 //! `kb.db`. A search from laptop1 finds laptop2's sessions beside its own, each hit under its
 //! machine's name; a hit there is read, listed and forgotten there; an agent's `recall` reaches
@@ -38,7 +38,7 @@ fn write_env(path: &Path, d: &TempDaemon) {
 /// Both machines have the profiles `work` and `home`, and fake agents that keep transcripts.
 fn config(machine: &str) -> String {
     let mut c = format!(
-        "[daemon]\nmachine_name = \"{machine}\"\n[profiles.work]\nclaude = \"~/.claude-work\"\n[profiles.home]\nclaude = \"~/.claude-home\"\n[chat]\ntitle_command = [\"sh\", \"-c\", \"cat >/dev/null; echo {machine} title\"]\n"
+        "[daemon]\nmachine_name = \"{machine}\"\n[profiles.work]\nclaude = \"~/.claude-work\"\n[profiles.home]\nclaude = \"~/.claude-home\"\n"
     );
     for a in ["claude", "codex"] {
         c.push_str(&format!(
@@ -143,7 +143,7 @@ impl OfSession for KbHit {
     /// The hit is of that session's conversation.
     fn item_session(&self, s: &SessionInfo) -> bool {
         let c = s.conversation.as_deref().unwrap_or("-");
-        self.uri.as_deref().is_some_and(|u| u.ends_with(c))
+        self.uri.ends_with(c)
     }
 }
 

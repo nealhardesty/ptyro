@@ -26,7 +26,7 @@ struct World {
 /// Every adapter's agent is the fake agent in that adapter's mode.
 fn agents_config(extra: &str) -> String {
     let mut c = String::from("[attention]\nmin_work = \"1s\"\n");
-    for a in ["claude", "codex", "opencode"] {
+    for a in ["claude", "codex", "agy", "opencode"] {
         c.push_str(&format!(
             "[agents.{a}]\ncommand = ['{BIN}', \"fake-agent\", \"--as\", \"{a}\"]\n"
         ));
@@ -505,6 +505,69 @@ async fn codex_and_opencode_adapters() {
             .await
             .unwrap();
         w.d.wait_for_text(&c, name, "answer: yes", WAIT).await.unwrap();
+    }
+}
+
+/// Antigravity (`agy`, built in again 2026-12-08), through what ptyro gives a real one: its
+/// plugin folder under `~/.gemini` (the fake agy reads its hooks and its server there), OSC
+/// 7501, the conversation from the hooks (`SessionStart` with the first prompt), one turn, the
+/// knowledge base's tools approved for the launch, and its arrow-key permission prompt
+/// answered all three ways.
+#[tokio::test]
+async fn agy_adapter() {
+    let w = World::new("");
+    let c = w.d.client().await.unwrap();
+    agent(&c, "ag", "agy", None).await;
+    w.d.wait_for_text(&c, "ag", "fake agy", WAIT).await.unwrap();
+    let plugin = w.home().join(".gemini/config/plugins/ptyro");
+    for f in ["plugin.json", "hooks.json", "mcp_config.json"] {
+        assert!(plugin.join(f).is_file(), "{f}");
+    }
+    assert!(std::fs::read_to_string(plugin.join("hooks.json")).unwrap().contains(" hook agy Stop"));
+    wait_for(&c, "ag", "a reliable status", |s| {
+        s.status.as_ref().is_some_and(|r| r.confidence == Confidence::High)
+    })
+    .await;
+    send(&c, "ag", "work 1.2 ok").await;
+    let s = wait_for(&c, "ag", "working", |s| is(s, AgentStatus::Working)).await;
+    let src = s.status.as_ref().unwrap().source;
+    assert!(src == SignalSource::Hook || src == SignalSource::Osc, "working from {src:?}");
+    wait_for(&c, "ag", "idle + attention", |s| is(s, AgentStatus::Idle) && s.attention.is_some())
+        .await;
+    let s = wait_for(&c, "ag", "conversation", |s| s.conversation.is_some()).await;
+    let conv = s.conversation.unwrap();
+    w.d.wait_for_text(&c, "ag", &format!("session={conv}"), WAIT).await.unwrap();
+    wait_for(&c, "ag", "a turn", |s| s.turns >= 1).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(get(&c, "ag").await.turns, 1);
+    // The knowledge base's server, from the plugin, its calls approved by this launch's
+    // `--settings` (an agy left to ask would refuse them).
+    let file = w.home().join("agy-mcp.txt");
+    send(&c, "ag", &format!("mcp {} tools/list {{}}", file.display())).await;
+    w.d.wait_for_text(&c, "ag", "mcp done", WAIT).await.unwrap();
+    let said = std::fs::read_to_string(&file).unwrap();
+    assert!(said.starts_with("tools: recall, recall_read"), "{said}");
+    let file = w.home().join("agy-recall.txt");
+    send(&c, "ag", &format!("mcp {} recall {{\"query\":\"anything\"}}", file.display())).await;
+    let deadline = Instant::now() + WAIT;
+    while !file.exists() {
+        assert!(Instant::now() < deadline, "recall never answered");
+        tokio::time::sleep(Duration::from_millis(40)).await;
+    }
+    let said = std::fs::read_to_string(&file).unwrap();
+    assert!(!said.starts_with("refused") && !said.starts_with("mcp:"), "{said}");
+    // Its permission prompt: ↑/↓ and Enter, chosen by what each answer says.
+    for (decision, said) in
+        [("allow", "answer: yes"), ("always", "answer: always"), ("deny", "answer: no")]
+    {
+        send(&c, "ag", &format!("ask make {decision}")).await;
+        let s = wait_for(&c, "ag", "blocked", |s| is(s, AgentStatus::Blocked)).await;
+        assert_eq!(s.status.as_ref().unwrap().kind.as_deref(), Some("permission"));
+        c.request(Request::Answer { addr: "ag".into(), decision: decision.into(), expect: None })
+            .await
+            .unwrap();
+        w.d.wait_for_text(&c, "ag", said, WAIT).await.unwrap();
+        wait_for(&c, "ag", "unblocked", |s| !is(s, AgentStatus::Blocked)).await;
     }
 }
 

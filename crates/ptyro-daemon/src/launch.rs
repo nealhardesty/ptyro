@@ -29,14 +29,7 @@ pub struct AgentStart {
     pub prompt: Option<String>,
     /// Run this instead of the configured command (`ptyro doctor`'s self-test).
     pub command: Option<Vec<String>>,
-    /// Drive it over its structured protocol (M10).
-    pub structured: bool,
-    /// More fields for the structured driver's start call (a chat's tool limits).
-    pub params: Option<serde_json::Value>,
 }
-
-/// A structured launch (M10): the protocol, the driver's options, OpenCode's port and password.
-type StructuredStart = (String, ptyro_drive::Opts, Option<(u16, String)>);
 
 /// ptyro's own path, as the hooks and status line an agent runs call it: the installed name,
 /// never Linux's `… (deleted)` for an image a reinstall replaced under a running daemon.
@@ -408,7 +401,6 @@ impl Daemon {
         let mut conversation = None;
         let mut sidecar = None;
         let mut dangerous = false;
-        let mut structured: Option<StructuredStart> = None;
         // The agent and the program it runs, to say it isn't installed if it doesn't start.
         let mut agent_program: Option<(String, String)> = None;
         if let Some(a) = &l.agent {
@@ -439,84 +431,46 @@ impl Daemon {
             let project_root =
                 wt.as_ref().and_then(|w| self.project_by_id(&w.project)).map(|p| p.root);
             let integrations = self.paths.data.join("integrations");
-            if a.structured {
-                // M10: the agent's structured protocol instead of its terminal UI.
-                let protocol = def
-                    .protocol
-                    .clone()
-                    .or_else(|| ptyro_drive::protocol_for(&id).map(str::to_owned))
-                    .ok_or_else(|| {
-                        Error::new(
-                            ErrorCode::Unsupported,
-                            format!(
-                                "{} has no structured mode (an ACP agent: `protocol = \"acp\"` in [agents.{}])",
-                                a.name, a.name
-                            ),
-                        )
-                    })?;
-                let session_id = (protocol == "stream-json" && a.resume.is_none())
-                    .then(ptyro_agents::adapter::uuid_v4);
-                let opts = ptyro_drive::Opts {
-                    cwd: l.cwd.to_string_lossy().into_owned(),
-                    resume: a.resume.clone(),
-                    session_id: session_id.clone(),
-                    params: a.params.clone(),
-                };
-                let http = (protocol == "opencode")
-                    .then(free_port)
-                    .flatten()
-                    .map(|p| (p, ptyro_agents::adapter::random_hex()));
-                argv =
-                    ptyro_drive::launch_args(&protocol, &base, &opts, http.as_ref().map(|h| h.0));
-                agent_env.extend(def.env.iter().map(|(k, v)| (k.clone(), v.clone())));
-                if let Some((_, pw)) = &http {
-                    agent_env.push(("OPENCODE_SERVER_PASSWORD".into(), pw.clone()));
-                }
-                conversation = a.resume.clone().or(session_id);
-                adapter_id = Some(id);
-                structured = Some((protocol, opts, http));
-            } else {
-                // The knowledge base's tools (SPEC §25.9): unless it is off, `kb.tools` is,
-                // or this agent is kept out (`[agents.X] kb = false`). A private session
-                // reads the knowledge base like any other (§25.7a).
-                let kb_tools =
-                    config.kb.enabled && config.kb.tools && !self.kb_agent_off(Some(&a.name));
-                let ctx = ptyro_agents::LaunchCtx {
-                    kb: kb_tools.then_some(self.paths.socket.as_path()),
-                    remember: config.kb.remember,
-                    agent: &a.name,
-                    def: &def,
-                    base_argv: base,
-                    session: &session,
-                    name: &l.name,
-                    cwd: &l.cwd,
-                    integrations: &integrations,
-                    ptyro: &ptyro,
-                    port: if id == "opencode" { free_port() } else { None },
-                    agent_home: home,
-                    project_root: project_root.as_deref(),
-                };
-                let lp = match &a.resume {
-                    Some(c) => adapter.resume(&ctx, c),
-                    None => adapter.launch(&ctx),
-                }
-                .map_err(Error::invalid)?;
-                for (path, content) in &lp.files {
-                    if std::fs::read_to_string(path).ok().as_deref() != Some(content.as_str()) {
-                        if let Some(dir) = path.parent() {
-                            let _ = ptyro_core::os::create_private_dirs(dir);
-                        }
-                        std::fs::write(path, content)
-                            .map_err(|e| Error::internal(format!("{}: {e}", path.display())))?;
-                    }
-                }
-                argv = lp.argv;
-                agent_env = lp.env;
-                agent_env.extend(def.env.iter().map(|(k, v)| (k.clone(), v.clone())));
-                conversation = lp.conversation;
-                sidecar = lp.sidecar;
-                adapter_id = Some(id);
+            // The knowledge base's tools (SPEC §25.9): unless it is off, `kb.tools` is,
+            // or this agent is kept out (`[agents.X] kb = false`). A private session
+            // reads the knowledge base like any other (§25.7a).
+            let kb_tools =
+                config.kb.enabled && config.kb.tools && !self.kb_agent_off(Some(&a.name));
+            let ctx = ptyro_agents::LaunchCtx {
+                kb: kb_tools.then_some(self.paths.socket.as_path()),
+                remember: config.kb.remember,
+                agent: &a.name,
+                def: &def,
+                base_argv: base,
+                session: &session,
+                name: &l.name,
+                cwd: &l.cwd,
+                integrations: &integrations,
+                ptyro: &ptyro,
+                port: if id == "opencode" { free_port() } else { None },
+                agent_home: home,
+                project_root: project_root.as_deref(),
+            };
+            let lp = match &a.resume {
+                Some(c) => adapter.resume(&ctx, c),
+                None => adapter.launch(&ctx),
             }
+            .map_err(Error::invalid)?;
+            for (path, content) in &lp.files {
+                if std::fs::read_to_string(path).ok().as_deref() != Some(content.as_str()) {
+                    if let Some(dir) = path.parent() {
+                        let _ = ptyro_core::os::create_private_dirs(dir);
+                    }
+                    std::fs::write(path, content)
+                        .map_err(|e| Error::internal(format!("{}: {e}", path.display())))?;
+                }
+            }
+            argv = lp.argv;
+            agent_env = lp.env;
+            agent_env.extend(def.env.iter().map(|(k, v)| (k.clone(), v.clone())));
+            conversation = lp.conversation;
+            sidecar = lp.sidecar;
+            adapter_id = Some(id);
         }
         let mut env = self.session_env(l.id, &plan, &l.client_env, &wt_env, &agent_env);
         let exec = if l.kind == SessionKind::Shell && config.shell.integration {
@@ -528,10 +482,7 @@ impl Daemon {
         shown.extend(wt_env.iter().cloned());
         // Agent variables can be secrets (OpenCode's server password): names only.
         shown.extend(agent_env.iter().map(|(k, _)| (k.clone(), "<set>".to_owned())));
-        let mut launch = serde_json::json!({ "argv": argv, "cwd": l.cwd, "profile": plan.profile, "env": shown });
-        if let Some((p, _, _)) = &structured {
-            launch["structured"] = p.clone().into();
-        }
+        let launch = serde_json::json!({ "argv": argv, "cwd": l.cwd, "profile": plan.profile, "env": shown });
         let scrollback = config.daemon.scrollback_lines;
         let stale_after_ms = parse_duration(&config.attention.stale_after)
             .map(|d| d.as_millis() as u64)
@@ -559,23 +510,7 @@ impl Daemon {
         let carried = self.session(l.id).map(|old| {
             old.meta.lock().unwrap_or_else(std::sync::PoisonError::into_inner).shelf.clone()
         });
-        let spawned_session = match structured {
-            Some((protocol, opts, http)) => {
-                let driver = ptyro_drive::new(&protocol, opts)
-                    .ok_or_else(|| Error::invalid(format!("unknown protocol {protocol:?}")))?;
-                let st = crate::structured::Structured::new(&protocol, http);
-                Session::spawn_structured(
-                    l.id,
-                    spawned,
-                    st,
-                    crate::structured::Start { driver },
-                    self.hub(),
-                )
-                .map(|(s, r)| (s, Some(r)))
-            }
-            None => Session::spawn(l.id, spawned, self.hub()).map(|s| (s, None)),
-        };
-        let (session, driver) = spawned_session.map_err(|e| {
+        let session = Session::spawn(l.id, spawned, self.hub()).map_err(|e| {
             let code = if e.kind() == std::io::ErrorKind::NotFound {
                 ErrorCode::NotFound
             } else {
@@ -612,10 +547,6 @@ impl Daemon {
             tracing::info!(session = %l.id, "spawned");
             let _ = self.events.send(DomainEvent::SessionCreated { info: self.info(&session) });
         }
-        // Only now: the driver's first status must find the session registered.
-        if let Some(r) = driver {
-            crate::structured::run(Arc::clone(&session), r);
-        }
         if let Some(w) = wt {
             self.touch_worktree(&w.id);
             self.sync_locks().await;
@@ -623,8 +554,10 @@ impl Daemon {
         if let Some(sc) = sidecar {
             self.start_sidecar(&session, sc);
         }
-        if session.adapter().as_deref() == Some("codex") {
-            self.start_codex_usage(&session);
+        match session.adapter().as_deref() {
+            Some("codex") => self.start_codex_usage(&session),
+            Some("agy") => self.start_agy_usage(&session),
+            _ => {}
         }
         if let Some(prompt) =
             l.agent.as_ref().and_then(|a| a.prompt.clone()).filter(|p| !p.trim().is_empty())

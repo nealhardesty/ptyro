@@ -124,6 +124,31 @@ mark = "S"
 note = "the install command is in the README; the update and uninstall forms are Homebrew's own"
 
 [[item]]
+id = "agy"
+name = "Antigravity"
+kind = "agent"
+about = "Google's coding agent, for a Google account"
+program = "agy"
+doc = "https://antigravity.google/docs/getting-started?tab=cli"
+checked = "2026-12-08"
+version = ["agy", "--version"]             # `1.5.26`
+keeps = ["~/.gemini"]                      # [V 2026-12-08: settings, sign-in, conversations (`antigravity-cli/brain/`) and plugins (`config/plugins/`) are all under ~/.gemini, run here]
+note = "Google's agent for Google accounts (it replaced Gemini CLI for them on 2026-06-18). It updates itself in the background (AGY_CLI_DISABLE_AUTO_UPDATE=true stops that); `agy update` applies one now. One account per user: nothing relocates its folder, so profiles can't give it another."
+login = { start = ["agy"], check = ["agy", "usage", "--json"], mark = "V", note = "sign-in happens when `agy` starts (a browser, or a code to paste over SSH); `agy usage --json` exits 1 with \"Please sign in…\" when signed out and 0 when signed in (checked with 1.5.26)" }
+latest = { source = "agy-manifest", url = "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/{platform}.json", mark = "S", note = "the manifest the vendor's install.sh reads; {platform} is linux_amd64, darwin_arm64…; musl builds (linux_amd64_musl) are not chosen here" }
+
+[[item.methods]]
+platforms = ["linux", "macos", "wsl"]
+via = "vendor"
+shell = "sh"
+install = "curl -fsSL https://antigravity.google/cli/install.sh | bash"
+update = "agy update"
+auto_update = true
+bin = ["~/.local/bin"]                # [S 2026-12-08: install.sh's TARGET_DIR is $HOME/.local/bin, `agy` a plain file there]
+mark = "V"
+note = "install [V docs]; `agy update` [V 2026-12-08: `agy --help` lists it]; the background updater [V docs]"
+
+[[item]]
 id = "opencode"
 name = "OpenCode"
 kind = "agent"

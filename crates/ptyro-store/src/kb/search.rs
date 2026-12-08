@@ -32,7 +32,7 @@ pub const MATCH_CAP: usize = 20_000;
 /// What a search may find. Everything empty: all of it but what was forgotten.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct KbFilter {
-    /// Only these kinds (`HitKind::Chat` is not in this file); empty: every kind.
+    /// Only these kinds; empty: every kind.
     pub kinds: Vec<HitKind>,
     /// A project's id.
     pub project: Option<String>,
@@ -99,7 +99,7 @@ fn text(s: &str) -> Value {
 impl KbFilter {
     /// The kinds this file holds, each as its item kind and chunk kinds.
     fn stored(&self) -> Vec<(ItemKind, &'static [ChunkKind])> {
-        self.kinds.iter().filter_map(|k| k.stored()).collect()
+        self.kinds.iter().map(|k| k.stored()).collect()
     }
 
     /// Kinds were asked for, and none of them is in this file.
@@ -255,9 +255,8 @@ fn hit_row(r: &rusqlite::Row<'_>, snippet: String, how: &str) -> rusqlite::Resul
     Ok(KbHit {
         addr: format!("k:{item}/{idx}"),
         item,
-        idx: Some(idx),
-        node: None,
-        uri: Some(r.get(7)?),
+        idx,
+        uri: r.get(7)?,
         kind: HitKind::of(kind, chunk),
         part: chunk.as_str().to_owned(),
         title: r.get(9)?,
@@ -279,7 +278,7 @@ fn hit_row(r: &rusqlite::Row<'_>, snippet: String, how: &str) -> rusqlite::Resul
 
 impl KbDb {
     /// The best `limit` chunks by words, best first (bm25, a match in a heading at twice one
-    /// in the text): `fts` is an FTS5 expression as `chats::parse_kb_query` makes it. Each
+    /// in the text): `fts` is an FTS5 expression as `parse_kb_query` makes it. Each
     /// hit's snippet marks the matches. A query with more than [`MATCH_CAP`] matches is
     /// ranked among its newest [`MATCH_CAP`].
     pub async fn search_words(
@@ -314,7 +313,7 @@ impl KbDb {
     }
 
     /// Up to `limit` prose chunks with no vector of `model` whose `seq` is above `above` and
-    /// below `below`, newest first (the backfill walks down the table, as chat's does).
+    /// below `below`, newest first (the backfill walks down the table).
     pub async fn vec_todo(
         &self,
         model: String,

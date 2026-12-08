@@ -6,10 +6,10 @@
 //! **Silence is the rule.** Nothing is offered unless every one of these holds:
 //! - `kb.inject` and `kb.enabled` are on, and the agent has the tools that open a pointer
 //!   (`kb.tools`, and not `[agents.X] kb = false`);
-//! - the session is an agent's own (not a chat's engine), is not private, and its project
+//! - the session is an agent's own, is not private, and its project
 //!   has not kept itself out (`[knowledge] enabled = false`);
 //! - the hook is one whose answer the agent adds to the prompt (`Adapter::hook_prompt`:
-//!   Claude Code and Codex), and the prompt asks for something (`offer::telling`);
+//!   Claude Code, Codex and Antigravity), and the prompt asks for something (`offer::telling`);
 //! - a piece holds enough of the prompt's own words, and was found by meaning as well when
 //!   meaning search is on ([`Daemon::kb_pointers`]), behind the caller's wall
 //!   ([`Daemon::kb_session_scope`]), never of its own session, never one it was offered
@@ -23,8 +23,8 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
-use ptyro_core::chats::Query;
 use ptyro_core::kb::offer::{self, KbOffer, KbPointer};
+use ptyro_core::kb::search::Query;
 use ptyro_core::kb::search::{KbHit, KbSearch};
 use ptyro_core::session::SessionKind;
 use ptyro_core::sync::MutexExt;
@@ -114,7 +114,6 @@ impl Daemon {
             (m.place.clone(), m.name.clone(), m.kind)
         };
         if kind != SessionKind::Agent
-            || place.chat.is_some()
             || place.private
             || self.kb_agent_off(place.agent.as_deref().or(Some(adapter)))
             || offer::telling(&prompt).is_none_or(|w| w.len() < offer::NEED_WITH_MEANING)

@@ -114,8 +114,8 @@ pub fn draw(app: &App, f: &mut Frame<'_>) {
             f.render_widget(Clear, Rect { width: side.width + 1, ..side });
             draw_sidebar(app, f, side);
         }
-        if app.chat_panel.is_some() {
-            crate::chats::draw(app, f, app.main_area());
+        if app.over.is_some() {
+            crate::over::draw(app, f, app.main_area());
         }
         if app.config.ui.status_bar && area.height > 2 {
             draw_status(app, f, Rect { y: area.bottom() - 1, height: 1, ..area });
@@ -145,7 +145,6 @@ pub(crate) const WHICH_KEY: &[(&str, &[(&str, &str)])] = &[
             ("workspace.switch", "workspace"),
             ("config.panel", "settings"),
             ("broadcast", "broadcast"),
-            ("chat.new", "chat"),
             ("palette", "any action"),
         ],
     ),
@@ -157,7 +156,6 @@ pub(crate) const WHICH_KEY: &[(&str, &[(&str, &str)])] = &[
             ("session.find", "find"),
             ("session.next", "next"),
             ("session.last", "back & forth"),
-            ("chat.list", "chats"),
             ("kb.open", "library"),
             ("home", "home"),
             ("sidebar.zoom", "everything"),
@@ -931,14 +929,6 @@ pub(crate) fn sidebar_body(app: &App, area: Rect) -> SidebarBody {
             }
             Row::Group(label) => {
                 Line::styled(format!(" {label}"), fg(app, t.dim).add_modifier(Modifier::ITALIC))
-            }
-            Row::Chats(_) | Row::Chat(_) | Row::ChatNew(_) | Row::ChatAll(_) => {
-                let shown = match &app.chat_panel {
-                    Some(crate::chats::ChatPanel::View(v)) => v.id.as_deref(),
-                    _ => None,
-                };
-                let Some(l) = crate::chats::sidebar_line(app, row, shown) else { continue };
-                l
             }
             // A workspace (MM1.B): its machine in that machine's colour when it is another's, and
             // how its link stands when that isn't well.
@@ -2145,7 +2135,7 @@ pub(crate) fn help_lines<'a>(app: &'a App, filter: &str) -> Vec<Line<'a>> {
         let arg = cmd.arg.as_deref().map(|a| format!(" {a}")).unwrap_or_default();
         let keys = match table {
             Table::Prefix => format!("{prefix} {key}"),
-            Table::Global | Table::Nav | Table::Chat | Table::ChatList => key.clone(),
+            Table::Global | Table::Nav => key.clone(),
         };
         let text = format!("{keys:<14} {}{arg}  {desc}", cmd.action);
         if !needle.is_empty() && !text.to_lowercase().contains(&needle) {

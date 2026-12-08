@@ -38,7 +38,7 @@ pub const NEED_WITH_MEANING: usize = 2;
 pub const NEED_BY_WORDS: usize = 3;
 
 /// What an offer may point at: what was said, decided and written down. Not a shell's
-/// commands, code, comments or file names (too much alike, too little said), and not chats.
+/// commands, code, comments or file names (too much alike, too little said).
 pub const KINDS: [HitKind; 4] = [HitKind::Note, HitKind::Session, HitKind::Doc, HitKind::Commit];
 
 /// Words that say nothing of what a prompt is about.

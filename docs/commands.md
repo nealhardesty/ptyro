@@ -16,14 +16,13 @@ Conventions:
   `checkpoints` / `ckpt`, `projects`, `workspace`, `worktree`, `profiles`.
 - Durations look like `30s`, `10m`, `2h`.
 - Removing asks first, saying what goes and what stays (the TUI and the web ask in the same
-  words): `chat rm`, `project rm`, `wt rm`, `ws rm`, `profile rm`, `devices revoke`,
+  words): `project rm`, `wt rm`, `ws rm`, `profile rm`, `devices revoke`,
   `machine rm`, `config rm`. `-y`/`--yes` doesn't ask; with no
-  terminal to ask and no `--yes`, the command refuses (exit 5) and changes nothing. They act on an
-  exact address only: a chat's handle, id or `@last`, never words from its title.
+  terminal to ask and no `--yes`, the command refuses (exit 5) and changes nothing.
 - A flag's value goes after a space or an `=`: `--project app` and `--project=app` are the same,
   for every flag.
 - A command that starts a session you'd work in (`new`, `wt new --agent`, `shells new`,
-  `shells split`, `chat task`) attaches to it in a terminal, unless `-d`/`--detach`. In a script,
+  `shells split`) attaches to it in a terminal, unless `-d`/`--detach`. In a script,
   or inside a ptyro session (whose TUI shows the new one), it starts detached and prints it.
 - A name you may leave out is `-n NAME`; a name the command needs is its first word
   (`ptyro rename S NAME`, `ptyro ws new NAME`).
@@ -54,8 +53,7 @@ Everything else is long only: `--prompt`, `--all`, `--force`, `--session`, `--wt
 
 A long flag is a switch in every command or takes a value in every command, never one here and
 the other there (owner, 2026-11-10; `a_flag_is_a_switch_everywhere_or_takes_a_value_everywhere`).
-So `--pr N` is a PR number (`new`, `wt new`); `--keep` keeps a chat; `--chat` reads a transcript
-and `chat search --in CHAT` narrows a search; `--timeout D` is how long to wait. An optional value reads the same
+So `--pr N` is a PR number (`new`, `wt new`); `--timeout D` is how long to wait. An optional value reads the same
 everywhere: `--scrollback [N]` is the screen and up to N lines above it in `read` and `wait`
 (bare: the scrollback kept in memory; N can reach back into the recording).
 
@@ -83,11 +81,11 @@ everywhere: `--scrollback [N]` is the screen and up to N lines above it in `read
   machine or device) is `a-z 0-9 . _ -`, 1–64 characters. It is kept exactly as you wrote it
   (`ws new my_fix` makes `my_fix`). A bad one is refused, and the error offers the fix:
   `invalid name "My Feature": … try "my-feature"`.
-- **Everything else you name** (projects, workspaces, profiles, chats, devices,
+- **Everything else you name** (projects, workspaces, profiles, devices,
   machines) resolves the same way: the exact name (a project's slug), then
   `project/name` where there is one, then the full id, then the end of the id, **at least 4
   characters** (`7f3k`, `c:7f3k`, `r-k3x9`). Case doesn't matter. When several match, ptyro lists
-  them and exits 4; say which. A chat also takes a word of its title, as the last resort.
+  them and exits 4; say which.
 
 ## Sessions
 
@@ -120,38 +118,23 @@ everywhere: `--scrollback [N]` is the screen and up to N lines above it in `read
 | `ptyro shells loose S` | move a worktree's session into its workspace's SHELLS: it outlives its worktree |
 | `ptyro shells adopt S [WORKTREE]` | move a shell from SHELLS into a worktree (default: the one its directory is in; refused across profiles) |
 | `ptyro shells watch S [--done\|--activity\|--silence TIME\|--match PATTERN\|--off]` | tell you when its command ends, it prints, it goes quiet, or a line matches (`done` and `match` fire once) |
-| `ptyro chat [new] [PROMPT…] [-a A[@P]] [--folder DIR]… [-w WS] [--title T] [--no-wait] [--json]` | a new chat with your agent (SPEC §22): the answer streams here and the chat is kept (the TUI's and web's CHATS show it). No prompt, at a terminal: the chat view. `-` or a pipe reads the prompt from standard input. A chat searches the web; `--folder` gives it a folder to read |
-| `ptyro chat ask [--keep] [--agent A] [--timeout S] QUESTION…` | one question, the answer on standard output; standard input is context (`git diff \| ptyro chat ask "review this"`); nothing is kept unless `--keep` |
-| `ptyro chat ls [-w WS] [--machine M] [--pinned] [--archived] [-l N] [--json]` | chats, pinned first then the newest; every linked machine's too (`laptop2:c:7f3k`), greyed while it is offline; `--machine here` for this one's |
-| `ptyro chat show CHAT [--ids] [--format text\|md\|json]` / `open CHAT` | print a chat (`--ids`: each message's id) / open it in the TUI's chat view. CHAT: `c:7f3k`, `7f3k`, a title's words, `@last` |
-| `ptyro chat send CHAT TEXT… [--no-wait] [--timeout S]` | a message; the answer streams here |
-| `ptyro chat answer CHAT allow\|always\|deny` / `stop CHAT` | answer its permission request / stop the answer being written |
-| `ptyro chat rename CHAT TITLE… \| --title T \| --auto` / `pin` / `unpin` / `archive` / `unarchive` / `rm CHATS… [-y]` | its title, what people read: a chat's name (it's found by its handle; `--title ""` clears it, `--auto` asks for a new automatic one) / keep at the top / put away / delete for good (by handle, id or `@last`, never a title; asks unless `-y`) |
-| `ptyro chat set CHAT [--agent A] [--folder DIR]… [--no-folders]` | switch its agent or the folders it reads; the next message carries the conversation over |
-| `ptyro chat task CHAT [-p P] [-a A] [-n NAME] [-y] [-d] [--json]` | make it a task: an agent session in a new worktree whose first prompt is the chat's conversation and last answer, attached to in a terminal (unless `-d`) (not an incognito chat; asks first when the task's profile isn't the chat's, `--yes` agrees) |
-| `ptyro chat export CHAT [--format md\|json] [-o FILE]` | write it out |
-| `ptyro chat retry CHAT [NODE] [--no-wait]` / `edit CHAT NODE TEXT…` | ask again: a new answer replaces the last one / say your last message differently: it and its answer are replaced. Only the last turn (`show --ids` gives the NODEs); to go back further, send a new message |
-| `ptyro chat search QUERY… [--in CHAT] [-w WS] [-a A] [--pinned] [--archived] [--here] [--meaning\|--words] [-l N] [--json]` | search every chat's messages and titles, on every linked machine (`--here`: this one): words, `"a phrase"`, `prefix*` (3 letters), `-word`, `agent:codex`, `since:7d`, `by:meaning`/`by:words`; each hit's citation (`c:7f3k/node`) and snippet. With `[kb] meaning` on, messages near in meaning are merged in (`≈`); `--meaning` only those (off: offers to switch it on), `--words` none of them |
-| `ptyro chat find [--agent A] QUESTION…` | ask your chats: an agent with only the history tools searches them and answers, citing; nothing of it is kept |
-| `ptyro chat new --incognito …` / `chat ask` | keep nothing: not saved, not searchable, gone with its agent (`ask` is always incognito unless `--keep`) |
 
 ## The knowledge base
 
-What ptyro keeps of your work, on this computer only: every Claude Code and Codex session as
-it happens (what you asked, what the agent answered, one line a tool it ran). Your chats are
-searched beside it. The long form is [`knowledge.md`](knowledge.md).
+What ptyro keeps of your work, on this computer only: every Claude Code, Codex and Antigravity session as
+it happens (what you asked, what the agent answered, one line a tool it ran). The long form is [`knowledge.md`](knowledge.md).
 
 | Command | What it does |
 |---|---|
-| `ptyro recall [QUERY…] [-p PROJECT] [-k KIND,…] [--since AGE] [--before AGE] [--wrote you\|agent] [--machine MACHINE\|--here] [--meaning\|--words] [-l N] [--json]` | search everything kept, and your chats: words (all must match), `"a phrase"`, `prefix*` (3 letters), `-word`, and in the query `kind:session`, `project:NAME`, `since:7d`, `before:30d`, `agent:codex`, `workspace:work`, `file:PATH`, `wrote:you\|agent`, `by:meaning`; no words (only filters, or `*`): the newest of what they let through, each item once (`recall -p myrepo --since 7d`). Each hit: its address (`k:7f3k/12`; a chat's is `c:7f3k/node`), what it is, where and when, and the text around the match (`≈`: found by meaning). What is of the project you are in ranks higher. In a pipe, one hit a line; `--json` is the list of hits. **Every linked machine that is up is searched too**, its hits under its name (`laptop2:k:7f3k/12`) and mixed with this computer's; `--here` is this computer only, `--machine laptop2` (or `machine:laptop2` in the query) that one only. A machine that didn't answer is named on stderr (`(not searched: laptop2 is offline since 10:02)`) and the search still answers |
+| `ptyro recall [QUERY…] [-p PROJECT] [-k KIND,…] [--since AGE] [--before AGE] [--wrote you\|agent] [--machine MACHINE\|--here] [--meaning\|--words] [-l N] [--json]` | search everything kept: words (all must match), `"a phrase"`, `prefix*` (3 letters), `-word`, and in the query `kind:session`, `project:NAME`, `since:7d`, `before:30d`, `agent:codex`, `workspace:work`, `file:PATH`, `wrote:you\|agent`, `by:meaning`; no words (only filters, or `*`): the newest of what they let through, each item once (`recall -p myrepo --since 7d`). Each hit: its address (`k:7f3k/12`), what it is, where and when, and the text around the match (`≈`: found by meaning). What is of the project you are in ranks higher. In a pipe, one hit a line; `--json` is the list of hits. **Every linked machine that is up is searched too**, its hits under its name (`laptop2:k:7f3k/12`) and mixed with this computer's; `--here` is this computer only, `--machine laptop2` (or `machine:laptop2` in the query) that one only. A machine that didn't answer is named on stderr (`(not searched: laptop2 is offline since 10:02)`) and the search still answers |
 | `ptyro kb [status] [--json]` | whether it is on, what it holds by kind, the file and its size, how much can be found by meaning, how long sessions are kept, how many were forgotten, what was not kept and why (a forgotten session, an agent or a project kept out, a file too big), and, with `kb.inject` on, what agents were offered at their prompts: the last twenty, each with its session and what it pointed at |
-| `ptyro kb show REF [--context N] [--json]` / `show REF --open` | open what a search found: `k:7f3k/12` is that piece with N pieces each side (2), `k:7f3k` the whole item; a linked machine's (`laptop2:k:7f3k/12`) is read there / `--open`: its source instead, a session in the TUI (resumed when it can be), a shell's commands in that shell (while ptyro still has it), a chat in its view, a note in your editor (written back when you changed it), a file in your editor at the line of the piece (`$VISUAL`, `$EDITOR`; the line is given to vi and its kin, nano, emacs, VS Code and its kin, Helix, Zed and Sublime), a commit as `git show` in its repository |
+| `ptyro kb show REF [--context N] [--json]` / `show REF --open` | open what a search found: `k:7f3k/12` is that piece with N pieces each side (2), `k:7f3k` the whole item; a linked machine's (`laptop2:k:7f3k/12`) is read there / `--open`: its source instead, a session in the TUI (resumed when it can be), a shell's commands in that shell (while ptyro still has it), a note in your editor (written back when you changed it), a file in your editor at the line of the piece (`$VISUAL`, `$EDITOR`; the line is given to vi and its kin, nano, emacs, VS Code and its kin, Helix, Zed and Sublime), a commit as `git show` in its repository |
 | `ptyro kb recent [-k KIND,…] [-p PROJECT] [--wrote you\|agent] [--machine MACHINE] [-l N] [--json]` | the history: what was kept, newest first, by day (UTC); `--machine`: a linked machine's instead of this computer's; `--wrote`: only what you wrote, or what agents did |
 | `ptyro kb note [TEXT…\|-] [--title TITLE] [-p PROJECT] [--profile PROFILE] [--tag TAG]… [--edit] [--json]` | write a note: a Markdown file in the notes folder (`<data>/kb/notes/`), found first by every search and every agent's `recall`. No text (or `--edit`): your editor opens; `-`: the text from stdin. `-p`: the project it is about (default: none, a global note). `--profile`: only that profile's agents see it (default: every profile's). It prints the note's address and its file. Inside an agent's session it is that agent's note, as its `remember` tool writes it |
 | `ptyro kb notes [-p PROJECT] [--wrote you\|agent] [--json]` | the notes, by project (`-p _global`: the ones about none), each with its address, who wrote it and when |
 | `ptyro kb sync [ROOT…] [--machine M] [--json]` | look again now: the notes folder is read (what you wrote, changed or deleted there by hand is found) and every project and folder of `kb ls` is looked at for files that changed; with names (or paths), only those roots. It waits until they are read and says what each holds. ptyro also looks by itself (the notes as they change, a project when an agent's turn ends in it, everything every `kb.sync_every`) |
 | `ptyro ingest PATH… [-n NAME] [-p PROJECT] [--profile PROFILE] [--include GLOB]… [--exclude GLOB]… [--code] [--no-comments] [--no-commits] [--once] [--machine M] [--json]` | read a folder or a file into the knowledge base and keep reading it: its documents (by heading), its files' names, its source comments, a repository's commits; `--code` its source too (found by its words; it makes `kb.db` large). In a repository the files are git's own list (nothing `.gitignore` ignores); never a file of keys, one that isn't text, or one over `kb.max_file`; 50,000 files at most. It says what it will read, then what it read and what it did not keep. `--profile`: only that profile's agents find it. `--once`: read now, never again. A path that is read already (or inside something that is) is read again, with the options given. `--machine`: a folder on a linked machine, read there into its own knowledge base (the path is that machine's); `kb ls`, `kb sync`, `kb rm` and `ingest --history` take it too |
-| `ptyro ingest --history [-a claude\|codex] [--profile PROFILE] [--since AGE] [--dry-run] [--machine M] [--json]` | read what your agents kept before ptyro did: every conversation in each profile's Claude Code and Codex folders that isn't kept yet. It says how many it found first (`--dry-run` stops there). Never one you forgot, a private session's, a chat's, or one older than `kb.retain_days` |
+| `ptyro ingest --history [-a claude\|codex\|agy] [--profile PROFILE] [--since AGE] [--dry-run] [--machine M] [--json]` | read what your agents kept before ptyro did: every conversation in each profile's Claude Code and Codex folders that isn't kept yet. It says how many it found first (`--dry-run` stops there). Never one you forgot, a private session's, or one older than `kb.retain_days` |
 | `ptyro kb ls [--machine M] [--json]` | what is read: every project (while `kb.projects` is on) and every folder or file given to `ingest`, each with its files, commits and pieces, when it was last read, how far a read is, and what went wrong |
 | `ptyro kb rm ROOT [--machine M] [-y] [--json]` | stop reading a folder or file and drop what was kept of it (asks first; your files aren't touched, and `ingest` brings it back). A project's own root goes with the project, with `[knowledge] enabled = false` in its `.ptyro.toml`, or with `kb.projects = false` |
 | `ptyro kb forget --session SESSION [-y] [--json]` | forget everything kept of a session and make it private: nothing more of it is kept, and that can't be switched off again. It asks first |
@@ -176,7 +159,7 @@ searched beside it. The long form is [`knowledge.md`](knowledge.md).
 |---|---|
 | `ptyro mute SESSION\|project:P\|workspace:W [--for D] [--off]` | silence notifications (its row still shows when it wants you) |
 | `ptyro notify test` | send a test through every channel and sink |
-| `ptyro usage [--json]` | rate limits per profile (Claude, Codex) |
+| `ptyro usage [--json]` | rate limits per profile (Claude, Codex, Antigravity) |
 | `ptyro home [PROJECT] [--json] [--put-away] [--restore]` | everything, ranked: what needs you, what was left hanging (a question nobody answered, a prompt with no reply, work that isn't committed or pushed, an agent idle for hours), what is being worked on and what is quiet, a line a project, with every profile's usage. `PROJECT` (its name, or the start of it) unfolds one: where it was left off, its recent sessions, commits and notes, the files they touched most. `--put-away` puts the project's next thing away until it changes; `--restore` brings everything back |
 
 ## Projects, worktrees, workspaces, profiles
@@ -195,7 +178,7 @@ searched beside it. The long form is [`knowledge.md`](knowledge.md).
 | `ptyro wt rm W [--force] [-y] [--stop-sessions] [--keep-branch]` | remove safely: refuses, listing what would be lost (commit and push it first, or `--force` to discard it). Its directory is deleted, and its branch too if it is merged or the same as its pushed copy, otherwise kept (`--keep-branch`: always kept). Asks unless `-y` (`--force` asks again, after saying what would be lost) |
 | `ptyro wt rename W [NEW] [--title T]` | its name, its address `project/NEW`, unique in its project, and/or its title, what people read (`wt new --title`, else its prompt, PR or issue; `--title ""` clears it). Its branch and its directory stay, so what runs in it carries on. The main checkout is always `@root`: only its title changes |
 | `ptyro gc [--dry-run] [--json] [--scratch] [--keep-wt WT]…` | stale worktrees (gone, merged or squash-merged, unused; one with sessions running is left alone), biggest on disk first; asks for each: `r` removes it (refusing to lose work, as `wt rm` does), `k` keeps it (not offered again until it is unused for another `worktrees.stale_days`, or its branch moves on), ⏎ not now. `--keep-wt WT` keeps those and asks nothing. Then scratch shells' directories left behind with files in them: `d` deletes one. `--json` lists the worktrees; `--scratch` only the scratch leftovers (`--scratch --json`: those as JSON). It also names a project or folder the knowledge base can no longer read (its path is gone), with the command that drops it or reads it again |
-| `ptyro ws ls\|new\|set\|rm\|rename\|add-project\|remove-project …` | workspaces: `new NAME [--profile P] [--notify all\|badge\|mute]`; `rm WS [-y]`: its sessions keep running and move to main, with its chats and the projects no other workspace has; `add-project WS PROJECT` / `remove-project WS PROJECT` put a project in one or take it out (it stays registered) |
+| `ptyro ws ls\|new\|set\|rm\|rename\|add-project\|remove-project …` | workspaces: `new NAME [--profile P] [--notify all\|badge\|mute]`; `rm WS [-y]`: its sessions keep running and move to main, with the projects no other workspace has; `add-project WS PROJECT` / `remove-project WS PROJECT` put a project in one or take it out (it stays registered) |
 | `ptyro profile ls\|show\|new\|rm\|rename\|env\|login\|sync\|detect\|doctor …` | profiles; `detect [--apply]` finds your existing multi-account setups; edits keep your config's comments |
 
 ## Checkpoints
@@ -203,7 +186,7 @@ searched beside it. The long form is [`knowledge.md`](knowledge.md).
 | Command | Does |
 |---|---|
 | `ptyro checkpoint ls [S\|W]` / `diff S N [M] [--stat]` / `restore S\|W [N] [--turn T] [-y]` | the worktree after every agent turn |
-| `ptyro mcp` | the MCP server an agent is started with: the knowledge base's tools (`recall`, `recall_read`, and `remember` unless `[kb] remember = false`) for a session, the chat history tools for a chat (started for it; you never run it) |
+| `ptyro mcp` | the MCP server an agent is started with: the knowledge base's tools (`recall`, `recall_read`, and `remember` unless `[kb] remember = false`) for a session (started for it; you never run it) |
 
 ## Remote and phone
 
@@ -226,7 +209,7 @@ See [`remote.md`](remote.md).
 | `ptyro update [NAME…] [--check] [-y] [--json] [--here]` | update the agents that have a newer version out (or those named), each the way it was installed (`claude update`, `npm install -g …@latest`), after showing the commands and asking; sessions running an updated agent keep the old version until they restart, and are named. `--check` looks for newer versions now and says what's out of date (`--json`: as JSON). ptyro also looks once a day by itself (`updates.check`; skip one with `updates.ignore`) and offers each at start-up, in the health badge, on the web's Health page and in `ptyro doctor` (a new ptyro also once as a desktop notification, `updates.notify`). Updating ptyro upgrades the daemon live, every open TUI restarts into the new ptyro with its view kept, and the machines linked here on an older ptyro are offered too, each updating itself (`--here`: this machine only) |
 | `ptyro login [NAME…] [--check] [--json]` | log in to the agents and the GitHub CLI, one account each: each not logged in yet runs its own sign-in here (a browser page, or a link and a code), confirmed by its own status command; ptyro never sees a credential. `--check` only says where each stands (exit 1 when one is logged out), `--json` as JSON. Setup ends with these logins. More accounts: `ptyro profile login` |
 | `ptyro about [--json]` | which ptyro this is: version and protocol, the repository, licence, build, where config, data, logs and the socket live, the daemon and web app, the tools found, and a block to paste into a bug report |
-| `ptyro doctor [--quick] [--json] [--fix]` | diagnose agents, logins, hooks, terminal, tmux, daemon, git, and settings ptyro no longer reads (retired keys, keys bound to actions it no longer has, a default agent it no longer has), each with its fix. `--fix` makes the fixes that change a config file, each file copied aside first (`config.toml.bak-YYYYMMDD-HHMMSS`, private; the newest five kept), and says where; the health badge and the web's Health page do the same |
+| `ptyro doctor [--quick] [--json] [--fix]` | diagnose agents, logins, hooks, terminal, tmux, daemon, git, and settings ptyro no longer reads (retired keys, keys bound to actions it no longer has, a default agent it no longer has), and what an older ptyro left behind (the `chat.db` of chats, removed 2026-12-08), each with its fix. `--fix` makes the fixes that change a config file, each file copied aside first (`config.toml.bak-YYYYMMDD-HHMMSS`, private; the newest five kept), and says where, and deletes a leftover `chat.db`; the health badge and the web's Health page do the same |
 | `ptyro config path\|check\|show\|edit [KEY]` | your config; `edit` opens `$EDITOR` (at that setting) and validates |
 | `ptyro config list [SECTION] [--changed] [-p P] [--json]` | every setting with its value and where it comes from (default, your config, `.ptyro.toml`, `.ptyro.local.toml`); `SECTION` is `ui`, `remote`… or a key prefix |
 | `ptyro config get KEY [--explain] [-p P] [--json]` | one value, bare for scripts; `--explain`: what it does, its default, where it is set, when a change applies |

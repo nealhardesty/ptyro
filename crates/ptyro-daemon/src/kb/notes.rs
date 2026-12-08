@@ -37,7 +37,6 @@ use crate::session::Session;
 const DEBOUNCE: Duration = Duration::from_millis(500);
 /// What a note's header says of a private session: nothing that names it (§25.7a).
 const PRIVATE: &str = "a private session";
-const INCOGNITO: &str = "an incognito chat";
 
 /// `KbNote`, as it was asked.
 #[derive(Debug, Default)]
@@ -342,7 +341,7 @@ impl Daemon {
             project,
             workspace: workspace.or_else(|| had.and_then(|i| i.workspace.clone())),
             agent: header.agent().map(str::to_owned),
-            // (The header's word for a session ptyro ran; a chat's or a private one's isn't.)
+            // (The header's word for a session ptyro ran; a private one's isn't.)
             session: header.session.clone().filter(|s| s.parse::<SessionId>().is_ok()),
             ..Stamp::new(writer, profile.map(str::to_owned))
         };
@@ -447,13 +446,9 @@ impl Daemon {
                 };
                 workspace = self.kb_workspace_id(m.place.workspace.as_deref());
                 header.by = Some(name.unwrap_or_else(|| "agent".into()));
-                // A private session is named by nothing (§25.7a); a chat by its address.
-                header.session = Some(match &m.place.chat {
-                    _ if m.place.private => PRIVATE.to_owned(),
-                    Some(chat) if self.chat_incognito(chat).await => INCOGNITO.to_owned(),
-                    Some(chat) => format!("c:{chat}"),
-                    None => s.id.full(),
-                });
+                // A private session is named by nothing (§25.7a).
+                header.session =
+                    Some(if m.place.private { PRIVATE.to_owned() } else { s.id.full() });
             }
             None => {
                 let asked = ask.profile.filter(|p| !p.trim().is_empty() && p != note::EVERYONE);

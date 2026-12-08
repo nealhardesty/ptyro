@@ -45,13 +45,10 @@ action by name, finds any setting, and switches the theme (`theme ptyro-light`; 
 | `a` | jump to the session that needs you most (blocked first) |
 | `p` | peek at the session that needs you most (else this one) and answer it without switching |
 | `b` | broadcast one prompt into every session marked with `Space` in the sidebar |
-| `m` | a new chat with your agent, in this workspace, over the panes: type, `⏎` sends, `C-o` picks the agent (SPEC §22) |
-| `g` | the chat list: this workspace's chats by day (`Tab`: every workspace's), `/` searches (titles at once, every message from 3 letters on, on every machine), `⏎` opens (a message hit: at that message), `*` pin, `x` archive, `X` delete, `,` rename (its title), `e` export, `A` archived ones |
-| `C-g` | search every chat: the chat list, every workspace and machine, typing its search |
 | `j` / `k` (or `Down` / `Up`) | show the next / previous session of the workspace in this pane, in sidebar order, across projects (quick terminals are skipped) |
 | `1` … `9` | show the session numbered N in the sidebar in this pane |
 | `/` | find a session (fuzzy) |
-| `` ` `` | back and forth: from a chat to the session under it and back to the chat (as you left it, draft and all); else the split that something new covered (whole, as you left it); else the session this pane showed before |
+| `` ` `` | back and forth: the split that something new covered (whole, as you left it); else the session this pane showed before |
 | `v` / `s` | split beside / below, then pick what goes there: `⏎` a clone of this pane's session (the same agent and profile in the same worktree, a fresh conversation; a shell gets a shell in its directory), `+ new shell` (beside an agent: a shell in its worktree), or any session not on screen (type to filter) |
 | `h` / `l` | previous / next pane |
 | `Shift`+arrows | the pane in that direction |
@@ -72,7 +69,7 @@ action by name, finds any setting, and switches the theme (`theme ptyro-light`; 
 | `U` | set up agents and tools: the setup checklist (Agents, Tools, Already here). `Space` ticks, `⏎` installs what's ticked in a split (live output, sudo's prompt there, then the logins), `s` not now. The first run opens with the same checklist at its top |
 | `^` | update: your agents and ptyro itself, when newer versions are out (looked for once a day), in a split. It shows each update's command and asks first; ptyro's own is checked against its SHA256SUMS, the daemon upgrades live, and every open TUI restarts into the new ptyro with its view kept |
 | `G` | clean up: stale worktrees (merged or squash-merged, gone or unused), biggest on disk first; `⏎` removes one, after a yes (it refuses to lose work, saying what it would lose: `y` removes it anyway, `n` keeps it); `C-k` keeps one: it isn't offered again until it is unused for another `worktrees.stale_days`, or its branch moves on. The health badge says when there are some |
-| `L` | the Library: everything ptyro kept of your work (agent sessions), and your chats, searched and read in one place; with nothing typed, the history by day. Its keys are under [The Library](#the-library-ctrl-q-l). Again closes it |
+| `L` | the Library: everything ptyro kept of your work (agent sessions), searched and read in one place; with nothing typed, the history by day. Its keys are under [The Library](#the-library-ctrl-q-l). Again closes it |
 | `I` | about ptyro: its version and protocol, the repository and where to report a problem (links: `⏎` opens, `y` copies), where config, data, logs and the socket live, whether the daemon and the web app run (`U` switches a daemon of another version to this one), the tools found, and `c` copies all of it for a bug report |
 | `C` | settings: every option, searchable, edited in place (`/` search · `m` only what you changed · `u` undo · `r` reset · `n` add · `d` remove · `R` rename · `s` save a repository's settings to the shared file · `!` restart the daemon when a setting needs it) |
 | `.` | what you can do with the focused session (its menu) |
@@ -146,9 +143,8 @@ Focus the sidebar with `Ctrl-Q Tab`, or `Ctrl-Q Ctrl-Q`. These keys need no pref
 | `x` / `X` | stop a session (on an ended one: remove it; a dormant one asks first) or remove a worktree (refuses to lose work, saying what: `y` removes it anyway, `n` keeps it) / kill a session now. Its pane shows the next session |
 | `R` | restart an exited session |
 | `,` | rename |
-| `m` / `*` | a new chat / pin the chat row. On a chat row `⏎` opens it, `,` titles it, `x` archives it (an archived one comes back), `X` deletes it (asks), `f` forks it, `.` its menu; `⏎` (or Space) on the CHATS heading folds it, as `h`/`l` do, and a click on its `＋` starts a chat in that workspace; `all chats…` (or `C-q g`) lists them |
 | `z` | everything at once: the sidebar full-screen, every row open |
-| `Z` | fold everything: every workspace, project, worktree and CHATS section, so the sidebar is one line a workspace (the selection moves to the row it folded into); `Z` again unfolds it as it was before, and whatever arrived meanwhile opens too |
+| `Z` | fold everything: every workspace, project and worktree, so the sidebar is one line a workspace (the selection moves to the row it folded into); `Z` again unfolds it as it was before, and whatever arrived meanwhile opens too |
 | `f` | filter the list: all → running → active (a machine, project or worktree with nothing running under it is hidden) |
 | `{` / `}` | the previous / next machine and profile tab: the tree lists only that machine's sessions running as that profile |
 | `<` / `>` | the sidebar a column narrower / wider (or drag its edge) |
@@ -158,7 +154,7 @@ Focus the sidebar with `Ctrl-Q Tab`, or `Ctrl-Q Ctrl-Q`. These keys need no pref
 | `c` | a new shell in SHELLS, in the selected row's directory (on a SHELLS heading: that workspace's) |
 | `C-t` / `T` | its quick terminal in a drawer / full sized (`⏎` on its `›_ quick shell` line shows or hides it too) |
 | `H` / `M` / `I` / `U` / `^` | home / mend what the health badge found / about ptyro / set up agents and tools / update them and ptyro |
-| `L` | the Library: what was kept of your work, and your chats, to search and read (a session's, a worktree's and a project's menu, `.`, has `kb.history`: only that one's) |
+| `L` | the Library: what was kept of your work, to search and read (a session's, a worktree's and a project's menu, `.`, has `kb.history`: only that one's) |
 | `w` `o` `r` | workspace / editor / run script |
 | `v` `s` | split |
 | `1` … `9`, `/` | jump to a session / find one |
@@ -171,55 +167,10 @@ In peek (`Ctrl-Q p`), with nothing typed and the session blocked, `y` allows a p
 prompt, `a` always allows, `n` denies. Or type a reply and press `⏎`. `⏎` with nothing typed
 switches to the session; `Esc` closes peek.
 
-## Chats (`Ctrl-Q m`, `Ctrl-Q g`)
-
-The chat view takes the place of the panes; the sidebar stays. Type and `⏎` to send
-(`Shift-⏎` or `Ctrl-J` for a new line), `PageUp`/`PageDown` (or the wheel) to scroll, `Ctrl-C`
-stops an answer being written (with none, it clears the draft), `Esc` goes back: to the chat list
-it was opened from. Each chat
-keeps its draft while you are elsewhere. On a permission card, with nothing typed, `a` allows,
-`A` always, `d` denies; any other letter is typed. `Ctrl-Q .` is the chat's menu: everything below
-that applies to it (a new chat's: its agent, folder, incognito). While the chat (or the
-list) is shown, `Ctrl-Q ,` `x` `X` mean its title, archive and delete, never the session under it.
-A chat searches the web and reads the folders it was given; the header names its folders, and
-says `best effort` where its agent can't enforce that by itself.
-
-| Key | Does |
-|---|---|
-| `Ctrl-F` | find in this chat; again: the next match; `Esc` clears it |
-| `Tab` or `Ctrl-I` | in a new chat, before its first message: incognito (nothing kept, it ends with its agent) |
-| `Ctrl-O` | in a new chat: pick the agent, then a folder it may read; in a chat: switch its agent |
-| `↑` / `↓` | in a draft of several lines: the line above / below |
-| `←` / `→`, `Home` / `End` or `Ctrl-A` / `Ctrl-E` | move in the draft (to the start or end of the cursor's line) |
-| `Ctrl-U` / `Ctrl-K` | delete to the start / the end of the cursor's line |
-| `Ctrl-W` / `⌫` / `Delete` | delete the word before the cursor / the character before / the one under it |
-| `@` then `↑`/`↓`, `Tab` or `⏎` | the chat's folders that match what follows the `@` (shown in the composer): choose one, put it in |
-
-Slash commands, typed into the composer: `/retry` (a new answer replaces the last one),
-`/edit [text]` (say your last message differently: it and its answer are replaced; only the last
-one), `/agent NAME`, `/folder DIR` (one more
-folder it may read; `/folder none` takes them away; in a new chat, before its first message, too),
-`/task [PROJECT] [--agent A] [--name N]` (an agent carries the chat out in a new worktree; it asks which project when it
-can't tell; `--agent` another agent than the chat's, `--name` the worktree's name), `/title TEXT`, `/search WORDS`, `/find QUESTION`, `/export`, `/incognito`, `/cite`
-(open a citation), `/help` (the list: ⏎ puts one in the composer). `/agent NAME` and `/title TEXT`
-work in a new chat too, before its first message. Each is also an action in the palette (`chat.*`).
-
-The chat list (`Ctrl-Q g`): `j`/`k` move, `⏎` (or a click) opens (a message hit: at that
-message), `/` searches (`⏎` opens what is selected), `m` new, `*` pin, `x` archive, `X` delete,
-`,` title, `e` export, `s` only the chats that need you, then working, unread, pinned,
-then all, `A` archived ones, `Tab` every workspace (again: back to
-the one it was opened for), `.` the menu, `Esc` closes. The selected chat shows its last question
-and answer under it.
-
-Every key in this section, the view's and the list's, is in the key map: the `chat` and
-`chatlist` tables, rebound in `[keys]` as `"chat:C-f" = "chat.find_in"` or `"chatlist:p" =
-"chat.pin"` (`"none"` unbinds), and in the settings panel's Keys section. The hints on screen
-show the keys as they are bound.
-
 ## The Library (`Ctrl-Q L`)
 
-What ptyro kept of your work (your agents' sessions, as they happen) and your chats, in one
-panel over the panes, like the chat list. With nothing typed it is **the history**, by day;
+What ptyro kept of your work (your agents' sessions, as they happen), in one
+panel over the panes. With nothing typed it is **the history**, by day;
 type and it is **a search**. The selected row's text is beside the list (on a terminal too
 narrow for both, the list is alone and a hit shows more of its text).
 
@@ -230,10 +181,10 @@ narrow for both, the list is alone and a hit shows more of its text).
 | `1` / `2` / `3` | the tabs: **Search** (this table); **Notes**: the notes by project; **Sources**: what is read. Each with its own keys below |
 | `n` | write a note: a form with its text (empty: your editor opens), title, the project it is about, whose agents may see it, tags |
 | `Tab` | the filters: kind, project, since, who wrote it (you, or an agent), and with linked machines the machine (`any`: a search asks every one that is up, and the history is this computer's; `here`: this computer only; or one of them). `←` / `→` (or `Tab`) move among them, `⏎` picks from a list, `Backspace` clears one, `Esc` goes back to the list |
-| `⏎` | open it: a chat's hit in the chat, at that message (`Esc` there comes back); a note in your editor, a file in your editor at the line of the piece, a commit as `git show` (each is `ptyro kb show REF --open`, in a split); anything else in **the reader**. At the end of the history, the older items are brought by themselves |
+| `⏎` | open it: a note in your editor, a file in your editor at the line of the piece, a commit as `git show` (each is `ptyro kb show REF --open`, in a split); anything else in **the reader**. At the end of the history, the older items are brought by themselves |
 | `r` | go to the session it happened in (a dormant one is resumed; an exited one is shown, where `⏎` restarts it). `` Ctrl-Q ` `` comes back to the Library |
 | `y` / `Y` | copy its address (`k:7f3k/12`) / its text |
-| `d` | forget it: the daemon says what will go and asks; then its text is deleted for good and never kept again (a chat is deleted from the chat list instead) |
+| `d` | forget it: the daemon says what will go and asks; then its text is deleted for good and never kept again |
 | `s` | how the knowledge base stands, as `ptyro kb` says it; again shows the selected row's text |
 | `Backspace` | in a row's history (`kb.history`): everything again |
 | `Esc` / `q` | close |

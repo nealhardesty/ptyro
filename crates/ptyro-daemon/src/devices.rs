@@ -127,13 +127,9 @@ fn is_always(decision: &str) -> bool {
 pub fn needed(req: &Request) -> Scope {
     use Request::*;
     match req {
-        ChatList { .. }
-        | ChatRead { .. }
-        | ChatExport { .. }
-        | ChatSearch { .. }
-        // The knowledge base (SPEC §25.11): a lost `read` token leaks it, as it leaks screens
-        // and chats; forgetting needs `full`.
-        | KbSearch { .. }
+        // The knowledge base (SPEC §25.11): a lost `read` token leaks it, as it leaks screens;
+        // forgetting needs `full`.
+        KbSearch { .. }
         | KbRead { .. }
         | KbRecent { .. }
         | KbNotes { .. }
@@ -144,18 +140,8 @@ pub fn needed(req: &Request) -> Scope {
         // what every client sees.
         | Home { dismiss: None, restore: false, .. } => Scope::Read,
         Home { .. } => Scope::Control,
-        ChatNew { .. }
-        | ChatTask { .. }
-        | ChatRetry { .. }
-        | ChatEdit { .. }
-        | ChatFind { .. }
-        | ChatSend { .. }
-        | ChatAnswer { .. }
-        | ChatStop { .. }
-        | ChatUpdate { .. }
-        | ChatDelete { .. }
         // Writing a note and reading the notes folder again (SPEC §25.11).
-        | KbNote { .. }
+        KbNote { .. }
         | KbSync { .. }
         // Reading a folder in, and what the agents kept (SPEC §25.11).
         | KbIngest { .. }

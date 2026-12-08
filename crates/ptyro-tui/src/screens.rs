@@ -474,7 +474,7 @@ impl App {
     /// where you are), full sized. The worktree's quick terminal is `C-t` / `T`.
     pub(crate) fn new_shell(&mut self) {
         // A worktree around: the selected row's (in the sidebar), else the focused session's.
-        // None (an empty pane, home, a chat, a shell of SHELLS, the SHELLS heading): a shell in
+        // None (an empty pane, home, the Library, a shell of SHELLS, the SHELLS heading): a shell in
         // the workspace's SHELLS (SPEC §23.6, amends UX3.4), not the first project's checkout.
         let worktree = if self.focus == crate::app::Focus::Sidebar || self.context_hint().is_some()
         {

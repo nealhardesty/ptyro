@@ -77,8 +77,6 @@ const ASSETS: &[(&str, &str, &[u8])] = &[
     js!("libkit"),
     js!("outbox"),
     js!("predict"),
-    js!("chats"),
-    js!("chatkit"),
     js!("projects"),
     js!("qr"),
     js!("screen"),
@@ -1076,9 +1074,9 @@ async fn api_request(
     let Ok(request) = serde_json::from_slice::<ptyro_protocol::Request>(&body) else {
         // A page loaded from an older ptyro: reloading it gets this one's.
         let retired = serde_json::from_slice::<serde_json::Value>(&body).ok().and_then(|v| {
-            v["t"].as_str().and_then(ptyro_protocol::retired_what).map(|what| {
+            v["t"].as_str().and_then(ptyro_protocol::retired_what).map(|(what, when)| {
                 format!(
-                    "this ptyro no longer has {what} (removed 2026-11-17); this page is from an older ptyro: reload it"
+                    "this ptyro no longer has {what} (removed {when}); this page is from an older ptyro: reload it"
                 )
             })
         });

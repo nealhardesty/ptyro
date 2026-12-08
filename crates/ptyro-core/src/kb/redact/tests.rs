@@ -180,7 +180,7 @@ impl Fakes {
 
 #[test]
 fn the_rules_compile() {
-    assert!(LOOSE.is_some() && STRICT.is_some());
+    assert!(RULES.is_some());
 }
 
 /// SPEC §25.16: made-up credentials in every shape of §25.7, in prose, JSON, shell, YAML and
@@ -256,37 +256,6 @@ sk-learn is a library; AKIA is a prefix; a normal sentence with src/main.rs and 
     let out = kb().redact(text);
     assert_eq!(out.text, text);
     assert_eq!(out.hits, 0);
-}
-
-/// What a chat's titler is sent (it leaves the machine): as before the rules moved here, and
-/// every doubt goes.
-#[test]
-fn for_a_model_every_doubt_is_redacted() {
-    let secrets = vec![("hunter2-value".to_owned(), "<secret:DB_PASS>".to_owned())];
-    let text = "connect hunter2-value\n\
-                export GITHUB_TOKEN=abc123 and --password=pw\n\
-                key sk-ant-api03-aaaaaaaaaaaaaaaaaaaa here\n\
-                curl -H 'Authorization: Bearer eyJhbGciOi' x\n\
-                blob 9f8e7d6c5b4a39281706f5e4d3c2b1a0ZZZZYYYY end\n\
-                a normal sentence with src/main.rs and 1234 stays";
-    let r = for_model(text, &secrets);
-    assert!(r.contains("connect <secret:DB_PASS>"), "{r}");
-    assert!(r.contains("GITHUB_TOKEN=<redacted>") && r.contains("--password=<redacted>"), "{r}");
-    assert!(r.contains("key <redacted> here"), "{r}");
-    assert!(r.contains("Bearer <redacted>' x"), "{r}");
-    assert!(r.contains("blob <redacted> end"), "{r}");
-    assert!(r.contains("a normal sentence with src/main.rs and 1234 stays"), "{r}");
-    for leaked in ["hunter2", "abc123", "sk-ant", "eyJhbG", "9f8e7d"] {
-        assert!(!r.contains(leaked), "{leaked} in {r}");
-    }
-    // Stricter than the knowledge base's: a hash, any word after Bearer, a key with the word
-    // anywhere in it.
-    let r = for_model(
-        "at 3f2a9c1e8b7d6a5f4e3d2c1b0a9f8e7d6c5b4a39, bearer of news, token_count=12 token:abc",
-        &[],
-    );
-    assert_eq!(r, "at <redacted>, bearer <redacted> news, token_count=<redacted> token:<redacted>");
-    assert_eq!(for_model(&r, &[]), r);
 }
 
 #[test]
@@ -383,22 +352,21 @@ fn the_longer_secret_wins_whatever_the_order() {
     }
 }
 
-/// What leaves the machine is redacted by every key name the knowledge base's rules know.
+/// Every key name the rules know, for a value that looks like a secret.
 #[test]
-fn the_strict_rules_know_every_key_name_the_loose_ones_do() {
+fn every_key_name_is_known() {
     for line in [
-        "aws_access_key = wJalrXUtnFEMI",
-        "private-key: abcdefgh",
-        "x-api-key: abcdefgh",
+        "aws_access_key = wJalrXUtnFEMI7K7MDENG",
+        "private-key: wJalrXUtnFEMI7K7MDENG",
+        "x-api-key: wJalrXUtnFEMI7K7MDENG",
         "ACCESSKEY=abcdefgh",
-        "api_key = abcdefgh",
-        "password: abcdefgh",
+        "api_key = wJalrXUtnFEMI7K7MDENG",
+        "password: wJalrXUtnFEMI7K7MDENG",
     ] {
         let value = line.rsplit([' ', '=']).next().unwrap();
-        let out = Redactor::strict(Vec::new()).redact(line).text;
+        let out = kb().redact(line).text;
         assert!(!out.contains(value) && out.contains(MARK), "{line} -> {out}");
     }
-    // (The knowledge base's own rules know them too, for a value that looks like one.)
     let out = kb().redact("aws_access_key = wJalrXUtnFEMI7K7MDENG").text;
     assert_eq!(out, format!("aws_access_key = {MARK}"));
 }

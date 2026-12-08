@@ -359,6 +359,13 @@ pub async fn run(ctx: &Ctx, op: &str, a: &Value) -> Result<Value, Error> {
                 json!({ "plan": plan, "text": crate::uninstall::render(&plan, &env), "command": plan.command }),
             )
         }
+        // What the removed chats left (2026-12-08): the Health page's "Delete chat.db", which
+        // asked first; as `ptyro doctor --fix` deletes it.
+        "chats.delete" => Ok(json!({ "freed": crate::doctor::delete_chat_leftovers(&ctx.paths)? })),
+        "agy.plugin.enable" => {
+            crate::doctor::enable_agy_plugin(ctx).await?;
+            Ok(json!({}))
+        }
         "daemon.restart" => {
             detached(&["daemon", "restart", "--force"])?;
             Ok(json!({ "started": true }))

@@ -85,7 +85,7 @@ fn press(app: &mut App, keys: &str) {
         if app.overlay.is_some() {
             app.overlay_key(KeyEvent::new(code, Mods::NONE));
         } else {
-            app.chat_key(KeyEvent::new(code, Mods::NONE));
+            app.over_key(KeyEvent::new(code, Mods::NONE));
         }
         rest = &rest[n..];
     }
@@ -139,10 +139,12 @@ fn hit(handle: &str, idx: u32, title: &str, snippet: &str) -> KbHit {
     .unwrap()
 }
 
-fn chat_hit() -> KbHit {
+/// A note's piece, found by meaning.
+fn note_hit() -> KbHit {
     serde_json::from_value(json!({
-        "addr": "c:aaaa/01jbnode", "item": "aaaa", "node": "01jbnode", "kind": "chat",
-        "part": "assistant", "title": "the retry chat",
+        "addr": "k:9h2c/0", "item": "01JB0000000000000000009H2C", "idx": 0,
+        "uri": "note://default/_global/retries", "kind": "note", "part": "text",
+        "title": "the retry note",
         "snippet": format!("we said {MARK_ON}retry{MARK_OFF} three times"),
         "at_ms": now_ms(), "agent": "claude", "how": "meaning", "score": 0.5,
     }))
@@ -230,7 +232,7 @@ fn it_has_a_key_and_a_place_in_the_palette_the_help_and_which_key() {
     run(app, "kb.open");
     assert!(app.library().is_some() && app.focus == Focus::Pane);
     run(app, "kb.open");
-    assert!(app.chat_panel.is_none());
+    assert!(app.over.is_none());
 }
 
 #[test]
@@ -254,7 +256,7 @@ fn nothing_typed_is_the_history_by_day_with_the_selected_one_beside_it() {
         " 1 Search ",
         " 2 Notes ",
         "2 sessions · 4.0 KiB",
-        "/ search what was kept, and your chats",
+        "/ search what was kept: words",
         "kind: any",
         "project: any",
         "since: any",
@@ -283,7 +285,7 @@ fn nothing_typed_is_the_history_by_day_with_the_selected_one_beside_it() {
     assert_eq!(lib(app).sel, 0, "it stops at the last row");
     // Esc closes it.
     press(app, "<Esc>");
-    assert!(app.chat_panel.is_none());
+    assert!(app.over.is_none());
 }
 
 #[test]
@@ -292,7 +294,7 @@ fn what_is_asked_follows_the_box_and_the_filters() {
     // Nothing typed, no filter: the history, a page of it.
     assert_eq!(
         l.request(None),
-        Some(Request::KbRecent {
+        Request::KbRecent {
             kinds: Vec::new(),
             project: None,
             session: None,
@@ -302,18 +304,17 @@ fn what_is_asked_follows_the_box_and_the_filters() {
             limit: Some(100),
             machine: None,
             writer: None,
-        })
+        }
     );
     // Two letters are not a search yet.
     l.query = "re".into();
-    assert!(matches!(l.request(None), Some(Request::KbRecent { .. })));
+    assert!(matches!(l.request(None), Request::KbRecent { .. }));
     // The history under the filters: a hit's kind is its item's, since is a time.
     l.query.clear();
     (l.kind, l.since) = (Some(HitKind::Comment), Some("7d"));
     l.project = Some(("p1".into(), "feeder".into()));
     l.of = Some(Of::Worktree("w1".into(), "feeder/fix".into()));
-    let Some(Request::KbRecent { kinds, project, worktree, session, since_ms, .. }) =
-        l.request(None)
+    let Request::KbRecent { kinds, project, worktree, session, since_ms, .. } = l.request(None)
     else {
         panic!()
     };
@@ -322,15 +323,13 @@ fn what_is_asked_follows_the_box_and_the_filters() {
     let week = now_ms() - 7 * 86_400_000;
     assert!(since_ms.is_some_and(|s| s.abs_diff(week) < 5_000), "{since_ms:?}");
     l.of = Some(Of::Session("s1".into(), "brisk-rook".into()));
-    assert!(
-        matches!(l.request(None), Some(Request::KbRecent { session: Some(s), .. }) if s == "s1")
-    );
+    assert!(matches!(l.request(None), Request::KbRecent { session: Some(s), .. } if s == "s1"));
     // A search: the box's words, `since:` in them, the kind and the project beside them, and
     // where you are. Within a row's history it asks for that row's alone.
     l.query = "  retry policy ".into();
     assert_eq!(
         l.request(Some("p9".into())),
-        Some(Request::KbSearch {
+        Request::KbSearch {
             query: "retry policy since:7d".into(),
             project: Some("p1".into()),
             kinds: vec![HitKind::Comment],
@@ -343,22 +342,18 @@ fn what_is_asked_follows_the_box_and_the_filters() {
             profile: None,
             session: Some("s1".into()),
             worktree: None,
-        })
+        }
     );
     l.of = Some(Of::Worktree("w1".into(), "feeder/fix".into()));
     assert!(matches!(
         l.request(None),
-        Some(Request::KbSearch { session: None, worktree: Some(w), .. }) if w == "w1"
+        Request::KbSearch { session: None, worktree: Some(w), .. } if w == "w1"
     ));
     l.of = None;
     assert!(matches!(
         l.request(None),
-        Some(Request::KbSearch { limit: Some(30), session: None, worktree: None, .. })
+        Request::KbSearch { limit: Some(30), session: None, worktree: None, .. }
     ));
-    // Chats have no history here.
-    l.query.clear();
-    l.kind = Some(HitKind::Chat);
-    assert_eq!(l.request(None), None);
 }
 
 #[test]
@@ -391,7 +386,7 @@ fn a_search_lists_hits_with_what_they_are_and_says_when_it_was_by_words_alone() 
             "retry policy for the feeder",
             &format!("add a {MARK_ON}retry{MARK_OFF} policy"),
         ),
-        chat_hit(),
+        note_hit(),
     ];
     let why = "meaning search is off: Knowledge → meaning switches it on";
     reply(
@@ -407,7 +402,7 @@ fn a_search_lists_hits_with_what_they_are_and_says_when_it_was_by_words_alone() 
         "session  retry policy for the feeder ",
         "retry policy for the feeder  3d",
         "feeder · claude · add a retry policy",
-        "chat     the retry chat ",
+        "note     the retry note ",
         // ≈: found by meaning.
         "claude · ≈ we said retry three times",
         "(meaning search is off: Knowledge → meaning",
@@ -423,9 +418,9 @@ fn a_search_lists_hits_with_what_they_are_and_says_when_it_was_by_words_alone() 
         shown.contains("▶ user") && shown.contains("add a retry policy to the feeder"),
         "{shown}"
     );
-    // A chat's hit shows its snippet, and how to open it.
+    // The next hit's piece is asked for when the selection moves to it.
     press(app, "j");
-    assert!(screen(app).contains("⏎ opens the chat at this message"));
+    assert!(asked(app).iter().any(|p| matches!(p, Pending::KbPreview(a) if a == "k:9h2c/0")));
     // What the daemon says of a query instead of answering is said under the box.
     press(app, "/*");
     let n = lib(app).asked;
@@ -435,7 +430,7 @@ fn a_search_lists_hits_with_what_they_are_and_says_when_it_was_by_words_alone() 
     ));
     let shown = screen(app);
     assert!(
-        shown.contains("a prefix needs at least 3 letters") && !shown.contains("the retry chat")
+        shown.contains("a prefix needs at least 3 letters") && !shown.contains("the retry note")
     );
     // Esc empties the box: the history again.
     press(app, "<Esc>");
@@ -560,11 +555,6 @@ fn forgetting_asks_in_the_daemons_words_then_says_what_went() {
     assert_eq!(toast(app), "forgot 1 item (4 pieces): deleted for good, and never kept again");
     let again = asked(app);
     assert!(again.iter().any(|p| matches!(p, Pending::KbRows(_))), "{again:?}");
-    // A chat is not the knowledge base's to forget.
-    searched(app, "retry", vec![chat_hit()], None);
-    press(app, "d");
-    assert!(toast(app).contains("that is a chat"), "{}", toast(app));
-    assert!(asked(app).iter().all(|p| !matches!(p, Pending::Confirm(..))));
 }
 
 #[test]
@@ -624,32 +614,6 @@ fn enter_reads_the_item_in_the_reader_and_slash_finds_in_it() {
     assert!(asked(app).iter().any(|p| matches!(p, Pending::KbReader(Some(2)))));
 }
 
-fn chat_info(id: &str) -> ptyro_core::chats::ChatInfo {
-    serde_json::from_value(json!({
-        "id": id, "handle": id, "workspace": "main", "title": format!("chat {id}"),
-        "title_src": "user", "agent": "claude", "profile": "default", "tools": "chat",
-        "pinned": false, "archived": false, "incognito": false,
-        "nodes": 2, "unread": 0, "created_ms": 0, "last_ms": 0, "cost_micro_usd": 0,
-    }))
-    .unwrap()
-}
-
-#[test]
-fn a_chats_hit_opens_the_chat_at_its_message_and_esc_comes_back() {
-    let mut t = t();
-    let app = &mut t.app;
-    app.chat_list = vec![chat_info("aaaa")];
-    opened(app);
-    searched(app, "retry", vec![chat_hit()], None);
-    press(app, "<Enter>");
-    let Some(ChatPanel::View(v)) = &app.chat_panel else { panic!("the chat") };
-    assert_eq!((v.id.as_deref(), v.focus.as_deref()), (Some("aaaa"), Some("01jbnode")));
-    // Esc from the chat: the Library, as it was.
-    press(app, "<Esc>");
-    assert_eq!(lib(app).query, "retry");
-    assert!(matches!(&lib(app).rows, Rows::Hits(h) if h.len() == 1));
-}
-
 fn session(name: &str, state: ProcessState) -> SessionInfo {
     serde_json::from_value(json!({
         "id": SessionId::new(), "handle": name, "name": name, "kind": "agent",
@@ -675,7 +639,7 @@ fn r_goes_to_the_session_it_happened_in_and_backtick_comes_back() {
     reply(app, Pending::KbResume, doc(item, None));
     assert!(asked(app).iter().any(|p| matches!(p, Pending::Done(d) if d == "resumed")));
     assert_eq!(app.focused_session(), Some(s.id));
-    assert!(app.chat_panel.is_none() && matches!(app.chat_aside, Some(ChatPanel::Library(_))));
+    assert!(app.over.is_none() && matches!(app.over_aside, Some(Over::Library(_))));
     run(app, "session.last");
     assert_eq!(lib(app).rows.len(), 2, "the Library is back as it was");
     // A session ptyro no longer has: said, with what can still be done.
@@ -734,14 +698,14 @@ fn tab_reaches_the_filters_and_each_is_a_pick() {
     assert_eq!(lib(app).chip, Some(Filter::Kind));
     assert!(screen(app).contains("←/→ or Tab the filters · ⏎ pick"));
     press(app, "<Enter>");
-    // The kinds on offer: sessions and chats, and nothing that isn't kept yet.
+    // The kinds on offer: sessions, and nothing that isn't kept yet.
     let Some(Overlay::Picker { palette, purpose: Purpose::Library(Filter::Kind) }) = &app.overlay
     else {
         panic!("a pick")
     };
-    let offered: Vec<&str> = (0..3).map(|i| palette.item(i).label.as_str()).collect();
-    assert_eq!(offered, ["any", "session", "chat"]);
-    assert_eq!(palette.filtered.len(), 3, "no notes, documents or commits until they are kept");
+    let offered: Vec<&str> = (0..2).map(|i| palette.item(i).label.as_str()).collect();
+    assert_eq!(offered, ["any", "session"]);
+    assert_eq!(palette.filtered.len(), 2, "no notes, documents or commits until they are kept");
     press(app, "session<Enter>");
     assert_eq!(lib(app).kind, Some(HitKind::Session));
     assert!(asked(app).iter().any(|p| matches!(p, Pending::KbRows(_))), "asked again");
@@ -778,14 +742,11 @@ fn tab_reaches_the_filters_and_each_is_a_pick() {
     press(app, "you<Enter>");
     assert_eq!(lib(app).wrote, Some(Writer::User));
     assert!(screen(app).contains("wrote: you"));
-    assert!(matches!(
-        lib(app).request(None),
-        Some(Request::KbRecent { writer: Some(Writer::User), .. })
-    ));
+    assert!(matches!(lib(app).request(None), Request::KbRecent { writer: Some(Writer::User), .. }));
     lib_mut(app).query = "retry".into();
     assert!(matches!(
         lib(app).request(None),
-        Some(Request::KbSearch { query, .. }) if query == "retry wrote:you"
+        Request::KbSearch { query, .. } if query == "retry wrote:you"
     ));
     lib_mut(app).query.clear();
     app.picked(Target::Path("agent".into()), Purpose::Library(Filter::Wrote));
@@ -795,11 +756,6 @@ fn tab_reaches_the_filters_and_each_is_a_pick() {
     // Tab past the last one is the list again.
     press(app, "<Tab>");
     assert_eq!(lib(app).chip, None);
-    // Chats have no history here: said, not asked.
-    asked(app);
-    app.picked(Target::Path("chat".into()), Purpose::Library(Filter::Kind));
-    assert!(asked(app).is_empty());
-    assert!(screen(app).contains("chats are in the chat list: type to search"));
 }
 
 #[test]
@@ -840,7 +796,7 @@ fn a_rows_history_is_the_library_with_only_that() {
     searched(app, "retry", hits, None);
     assert!(matches!(
         lib(app).request(None),
-        Some(Request::KbSearch { session: Some(id), worktree: None, .. }) if id == s.id.full()
+        Request::KbSearch { session: Some(id), worktree: None, .. } if id == s.id.full()
     ));
     assert!(matches!(&lib(app).rows, Rows::Hits(h) if h.len() == 2 && h[1].addr == "k:9999/1"));
     // Backspace: everything again.
@@ -857,9 +813,9 @@ fn a_rows_history_is_the_library_with_only_that() {
         (None, Some(("p1".into(), "feeder".into())))
     );
     // Nothing to be the history of.
-    app.close_chat();
+    app.close_over();
     app.library_of(None);
-    assert!(app.chat_panel.is_none() && toast(app).contains("pick a session"));
+    assert!(app.over.is_none() && toast(app).contains("pick a session"));
 }
 
 /// An item open in the reader while it is still being written (a turn's reply is kept a
@@ -1034,14 +990,12 @@ fn days_and_matches() {
         "a {MARK_ON}Retry{MARK_OFF} and a {MARK_ON}retry{MARK_OFF} {MARK_ON}policy{MARK_OFF}"
     );
     assert_eq!(matched(&snippet), ["retry", "policy"]);
-    // A stored piece as the chat view draws it: a tool's name apart from what it did.
-    let ChatBody::Tool { name, title, .. } =
-        chat_item(&chunk(2, "tool", "Edit src/feeder.rs")).body
-    else {
+    // A stored piece as the reader shows it: a tool's name apart from what it did.
+    let Said::Tool { name, title } = entry(&chunk(2, "tool", "Edit src/feeder.rs")).said else {
         panic!()
     };
     assert_eq!((name.as_str(), title.as_str()), ("Edit", "src/feeder.rs"));
-    assert!(matches!(chat_item(&chunk(0, "card", "Task: x")).body, ChatBody::Notice { .. }));
+    assert!(matches!(entry(&chunk(0, "card", "Task: x")).said, Said::Notice(_)));
 }
 
 /// KB1.12 (SPEC §25.11): with a linked machine there is a fourth filter. A search asks every
@@ -1064,14 +1018,14 @@ fn with_a_linked_machine_the_search_asks_them_all_and_a_filter_picks_one() {
         .unwrap(),
     );
     assert!(screen(app).contains("machine: any"));
-    assert!(matches!(lib(app).request(None), Some(Request::KbRecent { machine: None, .. })));
+    assert!(matches!(lib(app).request(None), Request::KbRecent { machine: None, .. }));
     // A search: every machine. laptop2's hit carries its name, and one that was down is said.
     let mut far = hit("9H5N", 2, "the far retry", &format!("a far {MARK_ON}retry{MARK_OFF}"));
     (far.addr, far.machine) = ("laptop2:k:9H5N/2".into(), Some("laptop2".into()));
     press(app, "/retry");
     assert!(matches!(
         lib(app).request(None),
-        Some(Request::KbSearch { machines: true, machine: None, .. })
+        Request::KbSearch { machines: true, machine: None, .. }
     ));
     let n = lib(app).asked;
     let left_out = vec!["laptop3 is offline since 10:02".to_owned()];
@@ -1100,20 +1054,20 @@ fn with_a_linked_machine_the_search_asks_them_all_and_a_filter_picks_one() {
     assert!(screen(app).contains("machine: laptop2"));
     assert!(matches!(
         lib(app).request(None),
-        Some(Request::KbSearch { machines: false, machine: Some(m), .. }) if m == "laptop2"
+        Request::KbSearch { machines: false, machine: Some(m), .. } if m == "laptop2"
     ));
     // Its history, with nothing typed; `here` is this computer's own.
     lib_mut(app).query.clear();
     assert!(matches!(
         lib(app).request(None),
-        Some(Request::KbRecent { machine: Some(m), .. }) if m == "laptop2"
+        Request::KbRecent { machine: Some(m), .. } if m == "laptop2"
     ));
     app.picked(Target::Path("here".into()), Purpose::Library(Filter::Machine));
-    assert!(matches!(lib(app).request(None), Some(Request::KbRecent { machine: None, .. })));
+    assert!(matches!(lib(app).request(None), Request::KbRecent { machine: None, .. }));
     lib_mut(app).query = "retry".into();
     assert!(matches!(
         lib(app).request(None),
-        Some(Request::KbSearch { machines: false, machine: Some(m), .. }) if m == "here"
+        Request::KbSearch { machines: false, machine: Some(m), .. } if m == "here"
     ));
     // Backspace on it clears it.
     assert_eq!(lib(app).chip, Some(Filter::Machine));
@@ -1162,7 +1116,7 @@ fn the_notes_tab_lists_by_project_and_writes_edits_and_deletes() {
     asked(app);
     press(app, "2");
     assert_eq!(lib(app).tab, Tab::Notes);
-    assert_eq!(lib(app).request(None), Some(Request::KbNotes { project: None, writer: None }));
+    assert_eq!(lib(app).request(None), Request::KbNotes { project: None, writer: None });
     assert!(screen(app).contains("Looking…"));
     let n = lib(app).asked;
     // (As the daemon lists them, newest first: the panel puts them under what they are about.)
@@ -1203,7 +1157,7 @@ fn the_notes_tab_lists_by_project_and_writes_edits_and_deletes() {
     press(app, "<Tab><Enter>agent<Enter>");
     assert_eq!(
         lib(app).request(None),
-        Some(Request::KbNotes { project: None, writer: Some(Writer::Agent) })
+        Request::KbNotes { project: None, writer: Some(Writer::Agent) }
     );
     press(app, "<BS><Tab>");
     assert_eq!((lib(app).wrote, lib(app).chip), (None, None));
@@ -1272,7 +1226,7 @@ fn the_notes_tab_lists_by_project_and_writes_edits_and_deletes() {
     assert_eq!(lib(app).tab, Tab::Notes);
     press(app, "1");
     assert_eq!(lib(app).tab, Tab::Search);
-    assert!(matches!(lib(app).request(None), Some(Request::KbRecent { .. })));
+    assert!(matches!(lib(app).request(None), Request::KbRecent { .. }));
 
     // No notes yet: how one is written.
     press(app, "2");
@@ -1334,7 +1288,7 @@ fn sources(app: &mut App) {
     opened(app);
     press(app, "3");
     assert_eq!(lib(app).tab, Tab::Sources);
-    assert_eq!(lib(app).request(None), Some(Request::KbRoots { machine: None }));
+    assert_eq!(lib(app).request(None), Request::KbRoots { machine: None });
     let n = lib(app).asked;
     asked(app);
     let roots = vec![
@@ -1648,7 +1602,7 @@ fn the_ingest_form_shows_every_option_and_asks_for_what_was_filled_in() {
     assert!(screen(app).contains("machine: any"));
     press(app, "<Tab><Enter>");
     app.picked(Target::Path("laptop2".into()), Purpose::Library(Filter::Machine));
-    assert_eq!(lib(app).request(None), Some(Request::KbRoots { machine: Some("laptop2".into()) }));
+    assert_eq!(lib(app).request(None), Request::KbRoots { machine: Some("laptop2".into()) });
     assert!(screen(app).contains("what laptop2 reads"), "{}", screen(app));
     // Its paths are its own: no picker of this computer's folders, and the machine chosen.
     app.overlay = None;

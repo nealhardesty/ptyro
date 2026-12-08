@@ -91,7 +91,6 @@ const scope = (machine, profile) => ({ machine, profile });
     as(session(null, "w1", "work"), "working"), as(session(null, "w2", "default"), "working"),
     as(session(null, "i", "default"), "idle"),
     as(session(null, "q", "work", { quick: true }), "blocked"),
-    as(session(null, "c", "work", { chat: "c1" }), "working"),
     as(session(null, "g", "work", { state: { t: "exited" } }), "blocked"),
   ];
   const t = tabs(w, s, "laptop1");
@@ -100,10 +99,9 @@ const scope = (machine, profile) => ({ machine, profile });
   assert.deepEqual(count(s), [2, 2], "what `all` carries");
 }
 
-// A profile in use only by a session has a tab; a chat's engine makes none.
+// A profile in use only by a session has a tab.
 {
   const w = [ws(null, "main", "default")];
-  assert.deepEqual(labels(tabs(w, [session(null, "c", "ghost", { chat: "c1" })], "laptop1")), ["[default]"]);
   assert.deepEqual(labels(tabs(w, [session(null, "x", "solo")], "laptop1")), ["[default]", "[solo]"]);
 }
 

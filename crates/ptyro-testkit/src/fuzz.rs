@@ -527,9 +527,7 @@ pub fn kb(data: &[u8]) {
     let line = text.lines().next().unwrap_or_default().to_owned();
     let (redactor, _) =
         Redactor::new(vec![(line.clone(), "<secret:FUZZ>".into())], std::slice::from_ref(&line));
-    let strict = Redactor::strict(vec![(line.clone(), "<secret:FUZZ>".into())]);
     let _ = redactor.redact(&text);
-    let _ = strict.redact(&text);
     let never = Never::new(std::slice::from_ref(&line));
     let _ = never.is_never(std::path::Path::new(&line));
 

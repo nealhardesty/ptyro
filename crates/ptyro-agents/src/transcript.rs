@@ -1,5 +1,5 @@
 //! Reading the agents' own transcripts for the knowledge base (SPEC §25.6.1; the formats are
-//! §20.8's, checked against Claude Code 2.1.329 and Codex 0.167.1).
+//! §20.8's, checked against Claude Code 2.1.329, Codex 0.167.1 and Antigravity 1.5.26).
 //!
 //! A reader is given a file's bytes from an offset and gives back what was said in them as
 //! parts (`ptyro_core::kb::chunk::Part`): the user's own words, the assistant's text, a title
@@ -8,7 +8,7 @@
 //! system prompt). It also says where the complete lines end, so the next read starts there: a
 //! last line with no newline yet is still being written and is never parsed.
 //!
-//! The readers are pure and never panic, whatever the bytes ([`claude`], [`codex`]); finding
+//! The readers are pure and never panic, whatever the bytes ([`claude`], [`codex`], [`agy`]); finding
 //! the file is the adapter's ([`crate::Adapter::transcript`]).
 
 use std::path::{Path, PathBuf};
@@ -107,7 +107,7 @@ fn lines(bytes: &[u8], from: u64, mut each: impl FnMut(&str, u64)) -> u64 {
 }
 
 /// An RFC 3339 time (`2026-10-25T05:05:24.025Z`, `…+02:00`) as Unix milliseconds.
-fn iso_ms(s: &str) -> Option<u64> {
+pub fn iso_ms(s: &str) -> Option<u64> {
     let b = s.as_bytes();
     if b.len() < 19 || b[4] != b'-' || b[7] != b'-' || !matches!(b[10], b'T' | b't' | b' ') {
         return None;
@@ -622,6 +622,118 @@ pub(crate) fn codex_title(at: &TranscriptAt<'_>) -> Option<String> {
         .find(|v| v["id"] == at.conversation)
         .and_then(|v| Some(telling(v["thread_name"].as_str()?)))
         .filter(|t| !t.is_empty())
+}
+
+// ── Antigravity ─────────────────────────────────────────────────────────────────────────────
+
+/// Tools of Antigravity's that change the file they name (`TargetFile`).
+const AGY_EDITS: [&str; 6] = [
+    "write_to_file",
+    "replace_file_content",
+    "multi_replace_file_content",
+    "write_file",
+    "create_file",
+    "edit_file",
+];
+
+/// A piece of an Antigravity transcript
+/// (`<home>/antigravity-cli/brain/<id>/.system_generated/logs/transcript_full.jsonl`), `bytes`
+/// being the file from offset `from`. One step a line: `{step_index, source, type, created_at,
+/// content, model, tool_calls: [{name, args}]}`.
+///
+/// Kept: a `USER_INPUT` step's request (inside `<USER_REQUEST>`; the metadata agy adds around
+/// it is not the user's), a `PLANNER_RESPONSE` step's text and a title for each of its tool
+/// calls. Never a `GENERIC` step (a tool's result).
+pub fn agy(bytes: &[u8], from: u64) -> Transcript {
+    let mut t = Transcript::default();
+    t.to = lines(bytes, from, |line, start| {
+        let Ok(v) = serde_json::from_str::<Value>(line) else { return };
+        let anchor =
+            v["step_index"].as_u64().map_or_else(|| format!("L{start}"), |n| format!("s{n}"));
+        let at = v["created_at"].as_str().and_then(iso_ms).unwrap_or(0);
+        let content = v["content"].as_str().unwrap_or("");
+        match v["type"].as_str() {
+            Some("USER_INPUT") => {
+                let typed = match between(content, "<USER_REQUEST>", "</USER_REQUEST>") {
+                    Some(r) => r,
+                    None if any_tag(content) => return,
+                    None => content,
+                };
+                t.push(ChunkKind::User, &anchor, typed, at);
+            }
+            Some("PLANNER_RESPONSE") => {
+                if let Some(m) = v["model"].as_str().filter(|m| !m.is_empty()) {
+                    t.model = Some(m.to_owned());
+                }
+                t.push(ChunkKind::Assistant, &anchor, content, at);
+                for call in v["tool_calls"].as_array().into_iter().flatten() {
+                    let name = call["name"].as_str().unwrap_or("tool");
+                    let args = &call["args"];
+                    if AGY_EDITS.contains(&name) {
+                        t.file(args["TargetFile"].as_str().unwrap_or(""));
+                    }
+                    t.push(ChunkKind::Tool, &anchor, &crate::agy::tool_title(name, args), at);
+                }
+            }
+            _ => {}
+        }
+    });
+    t
+}
+
+/// Antigravity's conversations, under its home.
+fn agy_brain(home: &Path) -> PathBuf {
+    home.join("antigravity-cli").join("brain")
+}
+
+/// A conversation's file under the brain folder.
+fn agy_file(brain: &Path, id: &str) -> PathBuf {
+    brain.join(id).join(".system_generated").join("logs").join("transcript_full.jsonl")
+}
+
+/// Antigravity's file for a conversation: the hook's when it is that file, else
+/// `<home>/antigravity-cli/brain/<id>/.system_generated/logs/transcript_full.jsonl`.
+pub(crate) fn agy_path(at: &TranscriptAt<'_>) -> Option<PathBuf> {
+    let brain = agy_brain(at.home);
+    let own = agy_file(&brain, at.conversation);
+    if let Some(hook) = at.hook
+        && hook == own
+        && inside(hook, &brain)
+    {
+        return Some(hook.to_owned());
+    }
+    own.is_file().then_some(own)
+}
+
+/// Every conversation Antigravity kept under `home`, by its id (its folder's name).
+pub(crate) fn agy_all(home: &Path) -> Vec<(String, PathBuf)> {
+    let brain = agy_brain(home);
+    let mut out: Vec<(String, PathBuf)> = std::fs::read_dir(&brain)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let id = e.file_name().to_str()?.to_owned();
+            let f = agy_file(&brain, &id);
+            (id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') && f.is_file())
+                .then_some((id, f))
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+/// The folder an Antigravity conversation ran in: its transcript doesn't say, but the prompt
+/// history (`<home>/antigravity-cli/history.jsonl`, one `{conversationId, workspace, …}` a
+/// line) does. The last line naming the conversation wins.
+pub(crate) fn agy_workspace(home: &Path, conversation: &str) -> Option<String> {
+    let text = std::fs::read_to_string(home.join("antigravity-cli").join("history.jsonl")).ok()?;
+    text.lines()
+        .rev()
+        .filter(|l| l.contains(conversation))
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .find(|v| v["conversationId"].as_str() == Some(conversation))
+        .and_then(|v| v["workspace"].as_str().filter(|w| !w.is_empty()).map(str::to_owned))
 }
 
 #[cfg(test)]

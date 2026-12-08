@@ -145,16 +145,11 @@ const scenarios = {
     const fits = async (what) => { if (!(await tab.eval(`document.documentElement.scrollWidth <= innerWidth`))) throw new Error(`${what} is wider than a phone`); };
     await tab.waitFor("the search box", `!!document.querySelector("input.search")`);
     await tab.waitFor("the history, under its day", `${rowWith("zqlibrary")} && document.querySelector("main.library h3.day")?.textContent === "Today"`);
-    await tab.waitFor("the filters: the kinds that are kept", `[...(document.querySelector('.kb-filters select[aria-label="Kind"]')?.options ?? [])].map((o) => o.value).join() === ",session,chat" && document.querySelectorAll(".kb-filters select").length === 4`);
+    await tab.waitFor("the filters: the kinds that are kept", `[...(document.querySelector('.kb-filters select[aria-label="Kind"]')?.options ?? [])].map((o) => o.value).join() === ",session" && document.querySelectorAll(".kb-filters select").length === 4`);
     // Kept while the page is open: shown without a reload (the daemon's `kb_updated`).
     ptyro("new", "-d", "-n", "lib2", "--agent", "claude");
     ptyro("send", "lib2", "edit other.txt zqsecond", "--wait-ready");
     await tab.waitFor("the second session's turn, as it is kept", rowWith("zqsecond"), 20_000);
-    // A filter that keeps nothing says so; back to every kind.
-    const kind = (v) => tab.eval(`(() => { const k = document.querySelector('.kb-filters select[aria-label="Kind"]'); k.value = ${JSON.stringify(v)}; k.dispatchEvent(new Event("change", { bubbles: true })); })()`);
-    await kind("chat");
-    await tab.waitFor("chats have no history here", `document.querySelector("main.library .rows")?.textContent.includes("Chats are on the Chats page")`);
-    await kind("");
     await type("input.search", "zqlibrary");
     await tab.waitFor("a hit with the match marked", `[...document.querySelectorAll("main.library .rows .row mark")].some((m) => m.textContent === "zqlibrary")`);
     if (await tab.eval(rowWith("zqsecond"))) throw new Error("the search lists what doesn't match");
@@ -793,10 +788,11 @@ const scenarios = {
     await tab.waitFor("the admin command", `[...document.querySelectorAll(".setup-admin code")].some(c => c.textContent === "ptyro install git gh")`);
     await tab.waitFor("the TUI's way", text("then U"));
     await tab.waitFor("the back arrow to Settings", `!!document.querySelector('header a[href="#/settings"]')`);
-    await tab.eval(`[...document.querySelectorAll("button")].find(b => b.textContent === "Install 2").click()`);
-    await tab.waitFor("the run's report", text("2 installed. git and GitHub CLI are left for the computer (administrator rights): run ptyro install git gh there."), 30_000);
+    await tab.eval(`[...document.querySelectorAll("button")].find(b => b.textContent === "Install 3").click()`);
+    await tab.waitFor("the run's report", text("3 installed. git and GitHub CLI are left for the computer (administrator rights): run ptyro install git gh there."), 30_000);
     await tab.waitFor("the admin skips' lines", text("git: left for the computer"));
     await tab.waitFor("its lines", text("fake vendor: install claude"));
+    await tab.waitFor("Antigravity's lines", text("fake vendor: install agy"));
     await tab.waitFor("Already here", `[...document.querySelectorAll(".setup-here")].some(e => e.innerText.includes("Claude Code") && e.innerText.includes("your default agent"))`, 30_000);
   },
 

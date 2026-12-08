@@ -7,6 +7,11 @@
 //! - **Codex** (opt-in, `[agents.codex] usage = true`): a side `codex app-server` per Codex home
 //!   answers `account/rateLimits/read` and pushes `account/rateLimits/updated`
 //!   (`primary`/`secondary`: `usedPercent`, `resetsAt`, `windowDurationMins`).
+//! - **Antigravity** (on unless `[agents.agy] usage = false`): `agy usage --json` every five
+//!   minutes while an agy session runs, and after each of its turns
+//!   (`command.data.groups[].buckets[]`: `window` `5h`/`weekly`, `remaining_fraction`,
+//!   `reset_time`; checked with 1.5.26). It has one account per user, so every profile shows
+//!   the same figures.
 //! - A `StopFailure` with `rate_limit` marks the profile rate-limited until the window resets.
 
 use ptyro_core::sync::MutexExt;
@@ -134,6 +139,70 @@ impl Daemon {
         self.put_usage(u);
     }
 
+    /// Antigravity's quotas for a session's profile, from `agy usage --json`: one loop per
+    /// profile while it has agy sessions; `refresh` asks it for figures now (a turn ended).
+    pub(crate) fn start_agy_usage(self: &Arc<Self>, s: &Arc<Session>) {
+        let (profile, agent) = {
+            let m = s.meta.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            (m.place.profile.clone(), m.place.agent.clone().unwrap_or_else(|| "agy".into()))
+        };
+        if ptyro_agents::def(&self.config(), &agent).usage == Some(false) {
+            return;
+        }
+        if !self.agy_usage.locked().insert(profile.clone()) {
+            return;
+        }
+        let me = Arc::clone(self);
+        tokio::spawn(async move {
+            let argv = me.agent_argv(&agent).unwrap_or_else(|| vec!["agy".into()]);
+            let mut last = 0u32;
+            loop {
+                let live = me.sessions().into_iter().filter(|s| {
+                    s.is_live()
+                        && s.adapter().as_deref() == Some("agy")
+                        && s.meta
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .place
+                            .profile
+                            == profile
+                });
+                // The newest turn's end among them: figures change with each turn.
+                let Some(turn) = live
+                    .map(|s| s.meta.lock().unwrap_or_else(std::sync::PoisonError::into_inner).turns)
+                    .max()
+                else {
+                    break;
+                };
+                if turn != last || me.agy_usage_due(&profile) {
+                    last = turn;
+                    if let Some(windows) = agy_read(&argv).await {
+                        me.put_usage(Usage {
+                            machine: None,
+                            profile: profile.clone(),
+                            agent: "agy".into(),
+                            windows,
+                            cost_millis: None,
+                            context_percent: None,
+                            limited_until_ms: None,
+                            at_ms: now_ms(),
+                        });
+                    }
+                }
+                tokio::time::sleep(Duration::from_secs(10)).await;
+            }
+            me.agy_usage.locked().remove(&profile);
+        });
+    }
+
+    /// Whether this profile's agy figures are five minutes old (or there are none).
+    fn agy_usage_due(&self, profile: &str) -> bool {
+        self.usage
+            .locked()
+            .get(&(profile.to_owned(), "agy".to_owned()))
+            .is_none_or(|u| now_ms().saturating_sub(u.at_ms) >= 300_000)
+    }
+
     pub(crate) fn usage_list(&self) -> Reply {
         let mut usage: Vec<Usage> = self.usage.locked().values().cloned().collect();
         usage.sort_by(|a, b| (&a.profile, &a.agent).cmp(&(&b.profile, &b.agent)));
@@ -242,9 +311,66 @@ impl Daemon {
     }
 }
 
+/// One `agy usage --json`: its windows, or `None` (not signed in, not there, too slow).
+async fn agy_read(argv: &[String]) -> Option<Vec<UsageWindow>> {
+    let out = tokio::time::timeout(
+        Duration::from_secs(20),
+        tokio::process::Command::new(argv.first()?)
+            .args(&argv[1..])
+            .args(["usage", "--json"])
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .kill_on_drop(true)
+            .output(),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    out.status.success().then(|| agy_windows(&serde_json::from_slice(&out.stdout).ok()?)).flatten()
+}
+
+/// `agy usage --json` → windows: the Gemini models' `5h` and `7d`, then the other models'
+/// (Claude and GPT through agy), named `3p 5h` and `3p 7d`.
+pub(crate) fn agy_windows(v: &Value) -> Option<Vec<UsageWindow>> {
+    let groups = v.pointer("/command/data/groups")?.as_array()?;
+    let mut out = Vec::new();
+    for b in groups.iter().filter_map(|g| g["buckets"].as_array()).flatten() {
+        let id = b["id"].as_str().unwrap_or("");
+        let window = match b["window"].as_str() {
+            Some("weekly") => "7d",
+            Some(w) => w,
+            None => continue,
+        };
+        let Some(left) = b["remaining_fraction"].as_f64() else { continue };
+        out.push(UsageWindow {
+            name: if id.starts_with("gemini") { window.to_owned() } else { format!("3p {window}") },
+            used_percent: ((1.0 - left.clamp(0.0, 1.0)) * 100.0).round() as u8,
+            resets_at_ms: b["reset_time"].as_str().and_then(ptyro_agents::transcript::iso_ms),
+        });
+    }
+    (!out.is_empty()).then_some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A real `agy usage --json` (1.5.26, signed in).
+    #[test]
+    fn agy_quotas() {
+        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../ptyro-agents/tests/fixtures/agy-1.5.26/usage.json");
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
+        let w = agy_windows(&v).unwrap();
+        let names: Vec<&str> = w.iter().map(|w| w.name.as_str()).collect();
+        assert_eq!(names, ["7d", "5h", "3p 7d", "3p 5h"]);
+        assert_eq!(w[0].used_percent, 0);
+        assert!(w[0].resets_at_ms.is_some());
+        let half = serde_json::json!({ "command": { "data": { "groups": [{ "buckets": [
+            { "id": "gemini-5h", "window": "5h", "remaining_fraction": 0.25 }] }] } } });
+        assert_eq!(agy_windows(&half).unwrap()[0].used_percent, 75);
+        assert!(agy_windows(&serde_json::json!({ "status": "ERROR" })).is_none());
+    }
 
     #[test]
     fn claude_statusline_and_codex_snapshot() {

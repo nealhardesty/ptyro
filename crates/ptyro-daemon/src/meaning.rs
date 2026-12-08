@@ -1,30 +1,27 @@
-//! Meaning search in the daemon (SPEC §22.10 tier 3, §25.8), opt-in with `[kb] meaning = true`
-//! (`[chat] meaning`, its old name, switches it on too): one switch, one model and one task for
-//! chats (`chat.db`'s `node_vec`) and the knowledge base (`kb.db`'s `chunk_vec`).
+//! Meaning search in the daemon (SPEC §25.8), opt-in with `[kb] meaning = true`: one model and one
+//! task for the knowledge base (`kb.db`'s `chunk_vec`).
 //!
 //! A background task does everything, at low priority: when meaning search is switched on it
 //! downloads the model (31 MB, once, resumable, checked) into `<data>/models/potion-base-8M/`,
-//! then embeds every message and every prose chunk that has no vector yet, newest first, a
-//! batch at a time, and after that each message as it is written. (What an ingest writes to
-//! the knowledge base is embedded by the ingest itself, [`Daemon::kb_embed`]; the task's pass
-//! is for what was there before the model was.) Switched off, it stops: what was downloaded
+//! then embeds every prose chunk that has no vector yet, newest first, a batch at a time. (What
+//! an ingest writes is embedded by the ingest itself, [`Daemon::kb_embed`]; the task's pass is
+//! for what was there before the model was.) Switched off, it stops: what was downloaded
 //! and embedded stays, so switching it on again is instant. A search embeds its words and
-//! merges the nearest messages with the keyword hits by reciprocal-rank fusion
+//! merges the nearest pieces with the keyword hits by reciprocal-rank fusion
 //! ([`ptyro_meaning::fuse`]).
 //!
 //! The model is loaded only while it is used: it is dropped after [`IDLE`] without a search or a
-//! message to embed (it is 30 MB of memory), and loading it again takes a few milliseconds.
+//! piece to embed (it is 30 MB of memory), and loading it again takes a few milliseconds.
 
 use ptyro_core::sync::MutexExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use ptyro_core::chats::Query;
+use ptyro_core::kb::search::Query;
 use ptyro_core::{Error, ErrorCode};
-use ptyro_meaning::{FILES, Found, MODEL_ID, Model};
+use ptyro_meaning::{FILES, MODEL_ID, Model};
 use ptyro_protocol::DomainEvent;
-use ptyro_store::chat::{ChatDb, RawHit, SearchFilter};
 use ptyro_store::kb::KbDb;
 use tokio::sync::Notify;
 
@@ -32,9 +29,9 @@ use crate::daemon::Daemon;
 
 /// An unused model is dropped after this long.
 const IDLE: Duration = Duration::from_secs(5 * 60);
-/// Messages embedded at a time; between batches the chat database is left to others.
+/// Pieces embedded at a time; between batches the database is left to others.
 const BATCH: usize = 128;
-/// A pass over every message this often; the passes between read only what is new.
+/// A pass over every piece this often; the passes between read only what is new.
 const FULL_PASS: Duration = Duration::from_secs(3600);
 /// After a failed download, the next try (switching it off and on tries at once).
 const RETRY: Duration = Duration::from_secs(10 * 60);
@@ -42,7 +39,7 @@ const RETRY: Duration = Duration::from_secs(10 * 60);
 /// `file://` folder laid out as `<repo>/resolve/<commit>/<file>`).
 const SOURCE: &str = "https://huggingface.co";
 
-/// Meaning search's state, kept on [`crate::chats::Chats`].
+/// Meaning search's state, kept on the daemon.
 #[derive(Default)]
 pub(crate) struct Meaning {
     state: Mutex<State>,
@@ -66,16 +63,6 @@ enum State {
     Ready,
 }
 
-/// Where the backfill is: messages up to `top` (a `node.seq`) have been looked at, with tools
-/// covered or not.
-#[derive(Debug, Default)]
-struct Pass {
-    top: i64,
-    tools: Option<bool>,
-    /// When the last pass over every message began.
-    full: Option<Instant>,
-}
-
 fn mb(n: u64) -> String {
     format!("{:.0} MB", n as f64 / 1_000_000.0)
 }
@@ -91,7 +78,7 @@ struct KbPass {
 impl Daemon {
     pub(crate) fn meaning_on(&self) -> bool {
         let c = self.config();
-        (c.chat.enabled || c.kb.enabled) && c.kb.meaning
+        c.kb.enabled && c.kb.meaning
     }
 
     fn meaning_dir(&self) -> PathBuf {
@@ -99,11 +86,11 @@ impl Daemon {
     }
 
     fn set_meaning(&self, s: State) {
-        *self.chats.meaning.state.locked() = s;
+        *self.meaning.state.locked() = s;
     }
 
     /// Start the task (at the daemon's start): it waits until meaning search is on, and then
-    /// works on whichever of `chat.db` and `kb.db` is there.
+    /// works on `kb.db`.
     pub(crate) fn start_meaning(self: &Arc<Self>) {
         let me = Arc::clone(self);
         tokio::spawn(async move { me.meaning_task().await });
@@ -112,9 +99,9 @@ impl Daemon {
             let mut events = me.events.subscribe();
             loop {
                 match events.recv().await {
-                    Ok(DomainEvent::ChatUpdated { .. } | DomainEvent::ConfigReloaded { .. })
+                    Ok(DomainEvent::ConfigReloaded { .. })
                     | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
-                        me.chats.meaning.wake.notify_one();
+                        me.meaning.wake.notify_one();
                     }
                     Ok(_) => {}
                     Err(_) => return,
@@ -123,24 +110,15 @@ impl Daemon {
         });
     }
 
-    /// `chat.db`, when chats are on and it opened.
-    pub(crate) fn meaning_chats(&self) -> Option<ChatDb> {
-        if !self.config().chat.enabled {
-            return None;
-        }
-        self.chats.db().ok().cloned()
-    }
-
     async fn meaning_task(self: Arc<Self>) {
         let mut failed: Option<Instant> = None;
         let mut was_on = false;
-        let mut pass = Pass::default();
         let mut kb_pass = KbPass::default();
         loop {
             let on = self.meaning_on();
             if !on {
                 self.set_meaning(State::Off);
-                *self.chats.meaning.model.locked() = None;
+                *self.meaning.model.locked() = None;
                 was_on = false;
                 failed = None;
                 self.meaning_wait(None).await;
@@ -149,12 +127,8 @@ impl Daemon {
             if !was_on {
                 was_on = true;
                 failed = None;
-                pass = Pass::default();
                 kb_pass = KbPass::default();
                 let mut n = 0;
-                if let Some(db) = self.meaning_chats() {
-                    n += db.drop_other_vecs(MODEL_ID.into()).await.unwrap_or(0);
-                }
                 if let Ok(kb) = self.kb_db() {
                     n += kb.drop_other_vecs(MODEL_ID.into()).await.unwrap_or(0);
                 }
@@ -196,11 +170,6 @@ impl Daemon {
                     continue;
                 }
             };
-            if let Some(db) = self.meaning_chats()
-                && let Err(e) = self.meaning_backfill(&db, Arc::clone(&model), &mut pass).await
-            {
-                tracing::warn!("meaning search: {e}");
-            }
             if let Ok(kb) = self.kb_db()
                 && let Err(e) = self.kb_backfill(&kb, model, &mut kb_pass).await
             {
@@ -208,7 +177,7 @@ impl Daemon {
             }
             // Idle: drop the model when nothing has used it for a while.
             let idle = {
-                let mut m = self.chats.meaning.model.locked();
+                let mut m = self.meaning.model.locked();
                 match m.as_ref().map(|(_, used)| used.elapsed()) {
                     Some(e) if e >= IDLE => {
                         *m = None;
@@ -222,10 +191,9 @@ impl Daemon {
         }
     }
 
-    /// Until something changes (or `at_most` passes). A burst of writes (a streaming answer)
-    /// wakes it once.
+    /// Until something changes (or `at_most` passes). A burst of changes wakes it once.
     async fn meaning_wait(&self, at_most: Option<Duration>) {
-        let wake = self.chats.meaning.wake.notified();
+        let wake = self.meaning.wake.notified();
         match at_most {
             Some(d) => {
                 let _ = tokio::time::timeout(d, wake).await;
@@ -235,37 +203,30 @@ impl Daemon {
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
 
-    /// One pass: embed every message above `pass.top` that has no vector, newest first, a batch
-    /// at a time, until none is left or it is switched off; then `pass.top` is where the next
-    /// pass starts (the first pass reads the whole table once; later ones only what is new).
-    async fn meaning_backfill(
+    /// One pass: embed every prose chunk above `pass.top` that has no vector, newest first, a
+    /// batch at a time, until none is left or it is switched off. The first pass (and one an
+    /// hour) reads the whole table, and its progress is shown; the others only what is new.
+    async fn kb_backfill(
         &self,
-        db: &ChatDb,
+        db: &KbDb,
         model: Arc<Model>,
-        pass: &mut Pass,
+        pass: &mut KbPass,
     ) -> Result<(), String> {
-        let tools = self.config().chat.index_tools;
-        // Every message is looked at again when tools are covered now, or no longer, and once an
-        // hour (a message whose text changed after its pass, a tool's output, is caught then).
-        if pass.tools != Some(tools) || pass.full.is_none_or(|t| t.elapsed() > FULL_PASS) {
-            *pass = Pass { top: 0, tools: Some(tools), full: Some(Instant::now()) };
+        if pass.full.is_none_or(|t| t.elapsed() > FULL_PASS) {
+            *pass = KbPass { top: 0, full: Some(Instant::now()) };
         }
         let e = |e: ptyro_store::StoreError| e.to_string();
-        let top = db.vec_top(pass.top).await.map_err(e)?;
+        let top = db.vec_top().await.map_err(e)?;
         // Progress is counted on the first pass (the long one).
-        let (mut done, all) = if pass.top == 0 {
-            db.vec_counts(MODEL_ID.into(), tools).await.map_err(e)?
-        } else {
-            (0, 0)
-        };
+        let (mut done, all) =
+            if pass.top == 0 { db.vec_counts(MODEL_ID.into()).await.map_err(e)? } else { (0, 0) };
         let mut below = top + 1;
-        while self.meaning_on() {
-            let todo =
-                db.vec_todo(MODEL_ID.into(), tools, (pass.top, below), BATCH).await.map_err(e)?;
+        while self.meaning_on() && top > pass.top {
+            let todo = db.vec_todo(MODEL_ID.into(), (pass.top, below), BATCH).await.map_err(e)?;
             let Some(last) = todo.last() else { break };
             below = last.seq;
-            if all > 0 {
-                self.set_meaning(State::Embedding { done, all: all.max(done) });
+            if all > done {
+                self.set_meaning(State::Embedding { done, all });
             }
             let n = todo.len() as u64;
             let m = Arc::clone(&model);
@@ -273,7 +234,7 @@ impl Daemon {
                 todo.into_iter()
                     .map(|t| {
                         let v = ptyro_meaning::quantize(&m.embed(&t.text));
-                        (t.node, t.text, v)
+                        (t.seq, t.text, v)
                     })
                     .collect::<Vec<_>>()
             })
@@ -287,46 +248,6 @@ impl Daemon {
         if self.meaning_on() {
             pass.top = top;
             self.set_meaning(State::Ready);
-        }
-        Ok(())
-    }
-
-    /// The knowledge base's pass: embed every prose chunk above `pass.top` that has no
-    /// vector, newest first, a batch at a time. The first pass (and one an hour) reads the
-    /// whole table; the others only what is new.
-    async fn kb_backfill(
-        &self,
-        db: &KbDb,
-        model: Arc<Model>,
-        pass: &mut KbPass,
-    ) -> Result<(), String> {
-        if pass.full.is_none_or(|t| t.elapsed() > FULL_PASS) {
-            *pass = KbPass { top: 0, full: Some(Instant::now()) };
-        }
-        let e = |e: ptyro_store::StoreError| e.to_string();
-        let top = db.vec_top().await.map_err(e)?;
-        let mut below = top + 1;
-        while self.meaning_on() && top > pass.top {
-            let todo = db.vec_todo(MODEL_ID.into(), (pass.top, below), BATCH).await.map_err(e)?;
-            let Some(last) = todo.last() else { break };
-            below = last.seq;
-            let m = Arc::clone(&model);
-            let rows = tokio::task::spawn_blocking(move || {
-                todo.into_iter()
-                    .map(|t| {
-                        let v = ptyro_meaning::quantize(&m.embed(&t.text));
-                        (t.seq, t.text, v)
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .await
-            .map_err(|e| e.to_string())?;
-            db.put_vecs(MODEL_ID.into(), rows).await.map_err(e)?;
-            self.touch_model();
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-        if self.meaning_on() {
-            pass.top = top;
         }
         Ok(())
     }
@@ -360,14 +281,14 @@ impl Daemon {
     }
 
     fn touch_model(&self) {
-        if let Some((_, used)) = self.chats.meaning.model.locked().as_mut() {
+        if let Some((_, used)) = self.meaning.model.locked().as_mut() {
             *used = Instant::now();
         }
     }
 
     /// The model, loaded if it isn't.
     pub(crate) async fn meaning_model(&self) -> Result<Arc<Model>, String> {
-        if let Some((m, used)) = self.chats.meaning.model.locked().as_mut() {
+        if let Some((m, used)) = self.meaning.model.locked().as_mut() {
             *used = Instant::now();
             return Ok(Arc::clone(m));
         }
@@ -376,9 +297,9 @@ impl Daemon {
             .await
             .map_err(|e| e.to_string())??;
         let m = Arc::new(m);
-        *self.chats.meaning.model.locked() = Some((Arc::clone(&m), Instant::now()));
+        *self.meaning.model.locked() = Some((Arc::clone(&m), Instant::now()));
         // (The task times its unloading.)
-        self.chats.meaning.wake.notify_one();
+        self.meaning.wake.notify_one();
         Ok(m)
     }
 
@@ -395,11 +316,11 @@ impl Daemon {
     /// `ptyro doctor`'s line about meaning search.
     pub(crate) async fn meaning_doctor(&self) -> Option<String> {
         let config = self.config();
-        if !config.chat.enabled && !config.kb.enabled {
+        if !config.kb.enabled {
             return None;
         }
         let dir = self.meaning_dir();
-        let state = self.chats.meaning.state.locked().clone();
+        let state = self.meaning.state.locked().clone();
         let total = mb(ptyro_meaning::total_bytes());
         Some(match state {
             State::Off if have_model(&dir) => format!(
@@ -414,34 +335,22 @@ impl Daemon {
             }
             State::Failed(e) => format!("meaning search: {e}"),
             State::Embedding { done, all } => {
-                format!("meaning search: {done} of {all} messages embedded so far")
+                format!("meaning search: {done} of {all} pieces embedded so far")
             }
-            State::Ready => {
-                let tools = self.config().chat.index_tools;
-                let n = match self.meaning_chats() {
-                    Some(db) => db.vec_counts(MODEL_ID.into(), tools).await.ok(),
-                    None => None,
-                };
-                let kb = match self.kb_db() {
-                    Ok(db) => db.vec_counts(MODEL_ID.into()).await.ok(),
-                    Err(_) => None,
-                };
-                let (done, all) = n.unwrap_or((0, 0));
-                let (kb_done, kb_all) = kb.unwrap_or((0, 0));
-                if done < all || kb_done < kb_all {
-                    format!(
-                        "meaning search: {done} of {all} messages and {kb_done} of {kb_all} pieces of the knowledge base embedded so far"
-                    )
-                } else if n.is_none() && kb.is_none() {
-                    "meaning search: ready".into()
-                } else {
-                    format!(
-                        "meaning search: ready, {done} messages and {kb_done} pieces of the knowledge base ({} in {})",
+            State::Ready => match self.kb_db() {
+                Ok(db) => match db.vec_counts(MODEL_ID.into()).await {
+                    Ok((done, all)) if done < all => {
+                        format!("meaning search: {done} of {all} pieces embedded so far")
+                    }
+                    Ok((done, _)) => format!(
+                        "meaning search: ready, {done} pieces of the knowledge base ({} in {})",
                         ptyro_meaning::NAME,
                         dir.display()
-                    )
-                }
-            }
+                    ),
+                    Err(_) => "meaning search: ready".into(),
+                },
+                Err(_) => "meaning search: ready".into(),
+            },
         })
     }
 
@@ -486,68 +395,6 @@ impl Daemon {
         }
     }
 
-    /// A chat search's two lists (SPEC §22.10), each best first: the keyword hits, and when
-    /// `near` is the query's vector, the messages nearest in meaning. `by:meaning` in the
-    /// query leaves the first empty.
-    pub(crate) async fn chat_lists(
-        &self,
-        db: &ChatDb,
-        filter: SearchFilter,
-        q: &Query,
-        near: Option<Vec<f32>>,
-    ) -> Result<(Vec<RawHit>, Vec<RawHit>), Error> {
-        let words = if q.by.as_deref() == Some("meaning") {
-            Vec::new()
-        } else {
-            db.search(filter.clone()).await.map_err(store_err)?
-        };
-        let near = match near {
-            Some(v) => db
-                .meaning(filter, v, MODEL_ID.into(), q.not.clone(), ptyro_meaning::MIN_SCORE)
-                .await
-                .map_err(store_err)?,
-            None => Vec::new(),
-        };
-        Ok((words, near))
-    }
-
-    /// A search's hits (SPEC §22.10): the keyword hits, and when meaning search is on, the
-    /// messages nearest in meaning, merged by reciprocal-rank fusion; each with how it was found.
-    /// `by:words` or `by:meaning` in the query asks for one kind only.
-    pub(crate) async fn search_hits(
-        &self,
-        db: &ChatDb,
-        filter: SearchFilter,
-        q: &Query,
-    ) -> Result<Vec<(RawHit, Found)>, Error> {
-        let limit = filter.limit;
-        let (vector, _) = self.meaning_vector(q).await?;
-        let (words, near) = self.chat_lists(db, filter, q, vector).await?;
-        if near.is_empty() {
-            return Ok(words.into_iter().map(|h| (h, Found::Words)).collect());
-        }
-        let key = |h: &RawHit| (h.chat.id.clone(), h.node.clone());
-        let order = ptyro_meaning::fuse(
-            &words.iter().map(key).collect::<Vec<_>>(),
-            &near.iter().map(key).collect::<Vec<_>>(),
-        );
-        let mut by_key: std::collections::HashMap<_, RawHit> =
-            near.into_iter().map(|h| (key(&h), h)).collect();
-        // Found both ways: the keyword hit, whose snippet shows the words.
-        by_key.extend(words.into_iter().map(|h| (key(&h), h)));
-        // Each kind brought up to `limit`; the best `limit` of both are the answer.
-        let limit = if limit == 0 { usize::MAX } else { limit };
-        Ok(order
-            .into_iter()
-            .filter_map(|(k, how, score)| {
-                let mut h = by_key.remove(&k)?;
-                h.rank = -score * 1000.0;
-                Some((h, how))
-            })
-            .take(limit)
-            .collect())
-    }
-
     /// `by:meaning` needs it on, and its model here.
     fn meaning_ready(&self, on: bool) -> Result<(), Error> {
         let total = mb(ptyro_meaning::total_bytes());
@@ -562,7 +409,7 @@ impl Daemon {
         if have_model(&self.meaning_dir()) {
             return Ok(());
         }
-        let msg = match self.chats.meaning.state.locked().clone() {
+        let msg = match self.meaning.state.locked().clone() {
             State::Fetching { got } => {
                 format!(
                     "meaning search is getting ready: its model is downloading, {} of {total}",
@@ -709,10 +556,6 @@ fn sha256_file(path: &Path) -> Result<String, String> {
         h.update(&buf[..n]);
     }
     Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
-}
-
-fn store_err(e: ptyro_store::StoreError) -> Error {
-    Error::new(ErrorCode::Internal, format!("chat.db: {e}"))
 }
 
 #[cfg(test)]

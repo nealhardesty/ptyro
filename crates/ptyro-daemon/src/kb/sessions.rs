@@ -1,4 +1,4 @@
-//! Agent sessions into the knowledge base (SPEC §25.6.1): every Claude Code and Codex session
+//! Agent sessions into the knowledge base (SPEC §25.6.1): every Claude Code, Codex and Antigravity session
 //! that runs in ptyro is read from the agent's own transcript as it happens.
 //!
 //! **When.** A turn's end and the session's end as its hooks say them ([`Daemon::kb_hook`],
@@ -18,8 +18,7 @@
 //! 15 ms after the hook. A read that doesn't find the hook's reply as the last thing said is
 //! tried again after [`RETRY`], in the background: the hook never waits.
 //!
-//! **Never**: a chat's engine (its text is in `chat.db`), a session that isn't an agent's, one
-//! that isn't recorded, and a private one (§25.7a: never queued, and refused by the gate).
+//! **Never**: a session that isn't an agent's, one that isn't recorded, and a private one (§25.7a: never queued, and refused by the gate).
 
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, Read, Seek, SeekFrom};
@@ -124,6 +123,9 @@ impl Piece {
 pub(super) fn import(adapter: &str, home: &Path, conversation: &str, path: &Path) -> Option<Piece> {
     let a = ptyro_agents::adapter(adapter);
     let mut piece = read(a.as_ref(), path, None, READ_MAX)?;
+    if piece.transcript.cwd.is_none() {
+        piece.transcript.cwd = a.conversation_cwd(home, conversation);
+    }
     let cwd = piece.cwd().map(PathBuf::from).unwrap_or_default();
     piece.title = a.transcript_title(&TranscriptAt { home, cwd: &cwd, conversation, hook: None });
     Some(piece)
@@ -252,7 +254,7 @@ impl Daemon {
     fn kb_queue_session(&self, s: &Session, job: SessionJob) {
         let (ours, out, project) = {
             let m = s.meta.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            let agent = m.kind == SessionKind::Agent && m.place.chat.is_none();
+            let agent = m.kind == SessionKind::Agent;
             // (A private session is never queued, §25.7a: the gate would refuse it too.)
             (
                 agent && !m.place.private,
@@ -353,10 +355,10 @@ impl Daemon {
     }
 
     /// What the daemon knows of `s` as a source, or `None` when it is never one: not an
-    /// agent's session, a chat's engine, or an agent whose conversation isn't known yet.
+    /// agent's session, or an agent whose conversation isn't known yet.
     fn kb_target(&self, s: &Session, conversation: Option<String>) -> Option<Target> {
         let m = s.meta.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
-        if m.kind != SessionKind::Agent || m.place.chat.is_some() {
+        if m.kind != SessionKind::Agent {
             return None;
         }
         let adapter = m.adapter.clone()?;

@@ -12,7 +12,6 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
 
-pub mod chat;
 pub mod kb;
 mod migrate;
 
@@ -399,7 +398,7 @@ fn opt_ms(v: Option<i64>) -> Option<u64> {
 /// it: a database from a newer ptyro is refused untouched ([`StoreError::TooNew`]); one from an
 /// older ptyro is copied to `<path>.bak-v<its version>` before its migrations run (the two
 /// newest copies are kept), so a bad migration never costs the history. `known`: how many
-/// migrations its schema has (`chat.db` has its own; the copy is private, as the file is).
+/// migrations its schema has (`kb.db` has its own; the copy is private, as the file is).
 pub(crate) fn prepare(path: &Path, known: usize) -> Result<()> {
     let Ok(conn) = Connection::open_with_flags(
         path,
@@ -541,7 +540,7 @@ impl Store {
         });
     }
 
-    /// A session's event; none for a session that isn't kept here (a chat's engine).
+    /// A session's event.
     pub fn event(&self, session: String, kind: &'static str, detail: serde_json::Value) {
         let at = ptyro_core::now_ms() as i64;
         self.spawn(move |c| {
@@ -1025,14 +1024,14 @@ mod tests {
         let e = |code| {
             super::StoreError::Sql(rusqlite::Error::SqliteFailure(ffi::Error::new(code), None))
         };
-        let fix = |code| e(code).fix("chat.db").unwrap_or_default();
+        let fix = |code| e(code).fix("kb.db").unwrap_or_default();
         assert!(fix(ffi::SQLITE_FULL).contains("free some space"));
         assert!(fix(ffi::SQLITE_BUSY).contains("in use by another program"));
         assert!(fix(ffi::SQLITE_READONLY).contains("writable"));
         assert!(fix(ffi::SQLITE_NOTADB).contains("move it aside"));
-        assert!(e(ffi::SQLITE_MISMATCH).fix("chat.db").is_none());
-        let new = super::StoreError::TooNew { path: "chat.db".into(), found: 9, known: 5 };
-        assert!(new.fix("chat.db").unwrap().contains("newer ptyro"));
+        assert!(e(ffi::SQLITE_MISMATCH).fix("kb.db").is_none());
+        let new = super::StoreError::TooNew { path: "kb.db".into(), found: 9, known: 5 };
+        assert!(new.fix("kb.db").unwrap().contains("newer ptyro"));
     }
 
     use super::*;

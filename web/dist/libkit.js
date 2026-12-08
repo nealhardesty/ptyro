@@ -4,13 +4,13 @@
 // asks, how they are grouped, what a new one sends), and the sources: what is read, how each
 // root stands, what the ingest form and the agents' history ask, and what is kept of shells.
 /// A search starts at this many characters (a shorter prefix matches everything), as the TUI's
-/// Library and the chat list do; fewer is the history.
+/// Library does; fewer is the history.
 export const MIN_QUERY = 3;
 /// How many items of the history one ask brings ("Older…" brings the next).
 export const PAGE = 50;
-/// `kind:`'s words, and the kind of item each is kept as (`null`: a chat, which is no item).
+/// `kind:`'s words, and the kind of item each is kept as.
 export const KINDS = {
-    session: "session", chat: null, note: "note", doc: "file", comment: "file", code: "file", path: "file", commit: "commit", command: "shell",
+    session: "session", note: "note", doc: "file", comment: "file", code: "file", path: "file", commit: "commit", command: "shell",
 };
 /// How far back `since` may look: what the pick offers.
 export const SINCE = [["1d", "The last day"], ["7d", "The last week"], ["30d", "The last 30 days"], ["90d", "The last 90 days"], ["365d", "The last year"]];
@@ -22,8 +22,7 @@ const writer = (wrote) => (wrote ? { writer: wrote === "you" ? "user" : "agent" 
 /// The query is one to search for (else the list is the history).
 export const searching = (q) => [...q.trim()].length >= MIN_QUERY;
 /// What the list asks the daemon for: the search, or (nothing typed) the history, under the
-/// filters; `before` is the next page of the history. `null`: the history of chats, which the
-/// knowledge base has none of.
+/// filters; `before` is the next page of the history.
 export function request(f, now, before) {
     const project = f.project || null;
     if (searching(f.query)) {
@@ -33,8 +32,6 @@ export function request(f, now, before) {
         // found is the row's, however much else holds the words).
         return { t: "kb_search", query, project, kinds: f.kind ? [f.kind] : [], limit: 30, machines: !f.machine, ...(f.machine ? { machine: f.machine } : {}), ...(f.of ? { [f.of.t]: f.of.id } : {}) };
     }
-    if (f.kind && KINDS[f.kind] === null)
-        return null;
     const far = f.machine && f.machine !== "here" ? { machine: f.machine } : {};
     return {
         t: "kb_recent", kinds: f.kind ? [KINDS[f.kind]] : [], project, limit: PAGE,
@@ -89,10 +86,10 @@ export const keepDraft = (d, file) => ({ ...d, base: file.version ?? "", from: f
 export const saveRequest = (id, d) => ({ t: "kb_note", addr: id, text: d.text, ...(d.base ? { base: d.base } : {}) });
 /// Who wrote an item, in a word: `you`, or the agent.
 export const wroteBy = (i) => (i.writer === "user" ? "you" : i.agent ?? i.writer ?? "");
-/// The kinds the kind filter offers: sessions and chats, and whatever else is kept.
+/// The kinds the kind filter offers: sessions, and whatever else is kept.
 export function kindsOffered(held) {
     const kept = new Set(held.filter((k) => k.items > 0).map((k) => k.kind));
-    return Object.keys(KINDS).filter((k) => k === "session" || KINDS[k] === null || kept.has(KINDS[k]));
+    return Object.keys(KINDS).filter((k) => k === "session" || kept.has(KINDS[k]));
 }
 /// When an item happened: its end, else its start, else when it was kept.
 export const when = (i) => i.ended_ms ?? i.started_ms ?? i.ingested_ms ?? 0;
@@ -259,7 +256,7 @@ export function historyRequest(v, now, dryRun) {
 export function historyText(p) {
     if (!p.found)
         return "No conversations in your agents' folders";
-    const parts = [[p.known, "kept already (or forgotten, or private)"], [p.chats, "a chat's (its text is in your chats)"], [p.old, "too old to keep"], [p.new, "to read"]];
+    const parts = [[p.known, "kept already (or forgotten, or private)"], [p.old, "too old to keep"], [p.new, "to read"]];
     return `${plural(p.found, "conversation")} in your agents' folders: ${parts.filter(([n]) => n > 0).map(([n, what]) => `${n} ${what}`).join(", ")}`;
 }
 /// The built-in settings: where the switches start when the computer's can't be read.

@@ -1,5 +1,5 @@
 //! The golden set (SPEC §25.16; `make kb-eval`, `make kb-eval-real`): a made-up corpus of 300
-//! items of every kind in two profiles, with chats beside it, and 63 questions, each with what
+//! items of every kind in two profiles, and 62 questions, each with what
 //! must be among the first five hits and what must never be in the answer at all (another
 //! profile's, a forgotten one, what a filter rules out).
 //!
@@ -25,7 +25,7 @@ use ptyro_core::now_ms;
 use ptyro_store::Registry;
 
 use super::search::KbScope;
-use super::search::tests::{chat, embed_chats, prepared, put_model, set_config};
+use super::search::tests::{prepared, put_model, set_config};
 use super::{Facts, Prepared};
 use crate::daemon::Daemon;
 
@@ -196,8 +196,6 @@ const FILLER: [&str; 12] = [
 const DISTRACTORS: usize = 90;
 /// The topics whose note is forgotten after it was kept.
 const FORGOTTEN: std::ops::Range<usize> = 27..30;
-/// The topics that also have a chat.
-const CHATS: usize = 7;
 
 impl Topic {
     fn profile(i: usize) -> &'static str {
@@ -230,9 +228,6 @@ impl Topic {
     }
     fn shell(i: usize) -> String {
         format!("shell://golden-sh{i}/2026-11-01")
-    }
-    fn chat(i: usize) -> String {
-        format!("chat:golden-chat-{i}")
     }
     fn words(&self) -> String {
         self.terms.join(" ")
@@ -404,9 +399,6 @@ fn questions() -> Vec<Question> {
         if Topic::shared(i).is_some() {
             never.extend([topic.doc(), topic.src()]);
         }
-        if i < CHATS {
-            never.push(Topic::chat(i));
-        }
         never
     };
     // The wall: a work profile's model asks about what the home profile did, and the other
@@ -431,12 +423,6 @@ fn questions() -> Vec<Question> {
         None,
         vec![TOPICS[6].src()],
         vec![TOPICS[6].doc(), TOPICS[6].session()],
-    );
-    ask(
-        f(0, "kind:chat"),
-        None,
-        vec![Topic::chat(0)],
-        vec![TOPICS[0].note(0), TOPICS[0].session()],
     );
     ask(f(8, "kind:session since:30d"), None, vec![TOPICS[8].session()], vec![TOPICS[8].old()]);
     ask(
@@ -519,8 +505,7 @@ async fn measure_offers(d: &Daemon, mode: &str) -> (f64, usize) {
             Ok(h) => h,
             Err(e) => panic!("{mode}: {:?}: {e:?}", p.text),
         };
-        let got: Vec<String> = hits.iter().filter_map(|h| h.uri.clone()).collect();
-        assert_eq!(got.len(), hits.len(), "{mode}: {:?}: a chat was offered", p.text);
+        let got: Vec<String> = hits.iter().map(|h| h.uri.clone()).collect();
         assert!(got.len() <= ptyro_core::kb::offer::MAX, "{mode}: {:?}: {got:?}", p.text);
         if std::env::var_os("KB_EVAL_VERBOSE").is_some() {
             println!("  {mode:8} offer {:?} as {}: {got:?}", p.text, p.profile);
@@ -562,7 +547,7 @@ async fn measure_offers(d: &Daemon, mode: &str) -> (f64, usize) {
     (offered as f64 / wanted as f64, pointers)
 }
 
-/// A daemon with the corpus kept, the chats written and three notes forgotten. Meaning
+/// A daemon with the corpus kept and three notes forgotten. Meaning
 /// search is on, so every prose chunk has its vector.
 async fn daemon(t: &tempfile::TempDir, now: u64) -> Arc<Daemon> {
     let d = crate::daemon::test_daemon(t.path(), Registry::default());
@@ -577,12 +562,6 @@ async fn daemon(t: &tempfile::TempDir, now: u64) -> Arc<Daemon> {
             panic!("{uri}: {e:?}");
         }
     }
-    for (i, topic) in TOPICS.iter().enumerate().take(CHATS) {
-        let id = format!("golden-chat-{i}");
-        chat(&d, &id, Topic::profile(i), "w1", &[topic.ask, topic.fix], now - (i as u64 + 1) * DAY)
-            .await;
-    }
-    embed_chats(&d).await;
     let db = d.kb_db().unwrap();
     for i in FORGOTTEN {
         let note = db.item_by_uri(TOPICS[i].note(i)).await.unwrap().unwrap();
@@ -591,15 +570,9 @@ async fn daemon(t: &tempfile::TempDir, now: u64) -> Arc<Daemon> {
     d
 }
 
-/// What an answer holds, in order, as the questions name things: an item's URI, a chat's id.
+/// What an answer holds, in order: the items' URIs.
 fn answer(hits: &KbHits) -> Vec<String> {
-    hits.hits
-        .iter()
-        .map(|h| match &h.uri {
-            Some(u) => u.clone(),
-            None => format!("chat:{}", h.item),
-        })
-        .collect()
+    hits.hits.iter().map(|h| h.uri.clone()).collect()
 }
 
 /// Ask every question: recall at 5 (of all the musts, how many were among the first five)
@@ -652,12 +625,7 @@ async fn the_golden_set() {
     model(&d);
     drop(d);
     let d = daemon(&t, now_ms()).await;
-    println!(
-        "kb-eval  {} items, {} chats, {} questions, the synthetic model",
-        300,
-        CHATS,
-        questions().len()
-    );
+    println!("kb-eval  {} items, {} questions, the synthetic model", 300, questions().len());
     let kept = || async {
         let all = ptyro_store::kb::ItemFilter::default();
         d.kb_db().unwrap().list(all).await.unwrap().len()

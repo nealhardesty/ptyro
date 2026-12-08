@@ -21,11 +21,12 @@ import { Cache, actions, ago, ask, badge, bar, confirm, enc, errText, facts, for
 import { HISTORY_SINCE, PAGE, SINCE, TIERS, WROTE, byProject, bytes, clock, conversation, day, forgetAddr, found, historyRequest, historyText, ingestRequest, keepDraft, kindsOffered, lit, matched, noDraft, noFilters, noteDraft, noteRequest, notesRequest, planLine, plural, question, request, rootBad, rootBusy, rootHolds, rootReads, rootState, rootsRequest, offered, saveRequest, searching, shellsKept, snippetParts, split, tiersOf, when, wroteBy } from "./libkit.js";
 const ACTIONS = {
     "kb.open": "The Library: everything ptyro kept of your work, searchable in one place (More → Library)",
-    "kb.search": "Search what was kept, and your chats: words (all must match), \"a phrase\", prefix*, -word, kind:session, project:NAME, since:7d, before:30d, agent:codex, machine:NAME, by:meaning. The filters under the box narrow it: kind, project, since, and which machine",
+    "kb.search": "Search what was kept: words (all must match), \"a phrase\", prefix*, -word, kind:session, project:NAME, since:7d, before:30d, agent:codex, machine:NAME, by:meaning. The filters under the box narrow it: kind, project, since, and which machine",
     "kb.recent": "The history: what was kept, newest first, by day (shown while nothing is typed); Older… brings more",
     "kb.history": "The history of this one alone: the Library with only what was kept of this session, worktree or project",
     "kb.show": "Open it in the reader: the piece that matched with what was said around it, then all of it; find in it, go to the session it happened in (resumed when it is hibernated), copy its address or its text",
     "kb.forget": "Forget it: its text is deleted for good, and nothing of it is kept again (the computer says what will go, and asks first)",
+    "kb.meaning": "Switch meaning search on: also find what is about the words, not only what holds them (downloads a 31 MB model once)",
     "kb.status": "How the knowledge base stands: on or off, what it holds, its size, how long sessions are kept, what was not kept and why",
     "kb.enable": "Switch the knowledge base on: agent sessions are kept from then on",
     "kb.notes": "The notes: what you and your agents wrote down, by project. A tap opens one to edit; ⋯ deletes it. They are Markdown files in ptyro's notes folder on the computer",
@@ -88,11 +89,10 @@ findBox.addEventListener("input", () => {
     clearTimeout(timer);
     timer = window.setTimeout(() => { state.f.query = state.typed; ui.render(); }, 250);
 });
-/// What a list under `f` asks, as its cache key; `null`: chats, which have no history here.
+/// What a list under `f` asks, as its cache key.
 function keyFor(f) {
     // (The history's `since` is a moment: to the minute, so the same list is the same ask.)
-    const req = request(f, Math.floor(Date.now() / 60_000) * 60_000);
-    return req ? JSON.stringify(req) : null;
+    return JSON.stringify(request(f, Math.floor(Date.now() / 60_000) * 60_000));
 }
 const listKey = () => keyFor(state.f);
 /// A filter as a pick: `any` first.
@@ -124,10 +124,7 @@ function hitRows(r) {
     return [...hits.map((x) => {
             const sub = h("span", { class: "snippet" }, x.how === "meaning" ? h("span", { title: "Found by meaning: none of the words is in it" }, "≈ ") : null, ...marks(snippetParts(x.snippet)));
             const title = h("span", {}, badge(x.kind), " ", (x.title ?? x.addr).replace(/\n/g, " "), h("small", {}, ` ${about(x.machine, x.project_name, x.agent, `${ago(x.at_ms)} ago`)}`));
-            // A chat's hit opens the chat at its message; anything else, the reader at its piece.
-            return x.kind === "chat"
-                ? row(title, sub, null, { href: `#/c/${enc(x.item)}${x.node ? `/${enc(x.node)}` : ""}`, cls: "wrap" })
-                : h("div", { title: tip("kb.show") }, row(title, sub, null, { onclick: () => open(x.addr, matched(x.snippet)), cls: "wrap" }));
+            return h("div", { title: tip("kb.show") }, row(title, sub, null, { onclick: () => open(x.addr, matched(x.snippet)), cls: "wrap" }));
         }), ...notes];
 }
 function historyRows(items, s) {
@@ -155,10 +152,7 @@ function historyRows(items, s) {
 /// The next page of the history, under what is shown.
 async function older(key, shown) {
     const before = Math.min(...shown.map((i) => when(i.item)));
-    const req = request(state.f, Date.now(), before);
-    if (!req)
-        return;
-    const r = await ask(req);
+    const r = await ask(request(state.f, Date.now(), before));
     if (!r || listKey() !== key)
         return;
     const have = new Set(shown.map((i) => i.item.id));
@@ -181,8 +175,6 @@ async function meaningOn() {
 function listRows(s) {
     const f = state.f;
     const key = listKey();
-    if (key === null)
-        return [h("p", { class: "empty" }, "Chats are on the Chats page: type to search them here.")];
     const wait = pending(lists, key, searching(f.query) ? "Searching…" : "Loading…");
     const r = lists.get(key);
     if (wait || !r)
@@ -190,7 +182,7 @@ function listRows(s) {
     if (r.t === "said") {
         // `by:meaning` while it is off: offer to switch it on.
         if (r.code === "needs_confirmation")
-            return [h("p", { class: "sub" }, `${r.text}. `, can("full") ? h("button", { class: "small", title: tipOf("chat.meaning"), onclick: () => void meaningOn() }, "Switch it on") : null)];
+            return [h("p", { class: "sub" }, `${r.text}. `, can("full") ? h("button", { class: "small", title: tip("kb.meaning"), onclick: () => void meaningOn() }, "Switch it on") : null)];
         return [h("p", { class: "sub" }, r.text)];
     }
     // (Within a row's history the computer itself keeps a search to that row: `request`.)
@@ -347,7 +339,7 @@ async function ingest() {
 async function backfill() {
     const profiles = await profilesHere();
     form("Agents' history", [
-        { key: "agent", label: "Whose", type: "select", options: [["", "Claude Code's and Codex's"], ["claude", "Claude Code's"], ["codex", "Codex's"]], value: "", hint: "Every conversation in the agents' own folders that isn't kept yet" },
+        { key: "agent", label: "Whose", type: "select", options: [["", "Every agent's"], ["claude", "Claude Code's"], ["codex", "Codex's"], ["agy", "Antigravity's"]], value: "", hint: "Every conversation in the agents' own folders that isn't kept yet" },
         { key: "profile", label: "Profile", type: "select", options: [["", "Every profile's folders"], ...profiles], value: "" },
         { key: "since", label: "Since", type: "select", options: [["", "Everything not too old to keep"], ...HISTORY_SINCE], value: "", hint: "Only conversations written to since then" },
         { key: "dry", label: "Only count: read nothing", type: "check", value: false },
@@ -707,9 +699,7 @@ conn.listeners.add((msg) => {
     home.refresh("");
     if (location.hash === "#/library/sources")
         roots.refresh(rootsKey());
-    const key = listKey();
-    if (key)
-        lists.refresh(key);
+    lists.refresh(listKey());
     const m = /^#\/library\/k\/(.+)$/.exec(location.hash);
     if (m)
         docs.refresh(docKey(safeDecode(m[1])));

@@ -9,7 +9,7 @@
 //! process), never from the request.
 
 use ptyro_core::kb::search::{
-    HitKind, KbCount, KbHit, KbListed, KbSearch, KbSkipped, KbStatusInfo, LIMIT, MAX_LIMIT,
+    KbCount, KbHit, KbListed, KbSearch, KbSkipped, KbStatusInfo, LIMIT, MAX_LIMIT,
 };
 use ptyro_core::kb::{ItemKind, KbItem};
 use ptyro_core::sync::MutexExt;
@@ -29,20 +29,19 @@ const NAMED: usize = 8;
 impl Daemon {
     /// The wall for whoever sent a request (SPEC §25.9): `None` for you (a client, a paired
     /// device, a plain shell), and for an agent's session what `kb.scope` lets its profile
-    /// and workspace see, without its own session and chat.
+    /// and workspace see, without its own session.
     pub(crate) fn kb_caller_scope(&self, caller: crate::guard::Caller) -> Option<KbScope> {
         let s = self.kb_agent(caller)?;
         Some(self.kb_session_scope(&s))
     }
 
     /// The wall for the agent in `s`: what `kb.scope` lets its profile and workspace see,
-    /// without its own session and chat.
+    /// without its own session.
     pub(crate) fn kb_session_scope(&self, s: &crate::session::Session) -> KbScope {
         let place = s.meta.locked().place.clone();
         let workspace = self.kb_workspace_id(place.workspace.as_deref());
         let mut scope = KbScope::of(&self.config().kb.scope, &place.profile, workspace.as_deref());
         scope.session = Some(s.id.full());
-        scope.chat = place.chat;
         scope
     }
 
@@ -134,7 +133,7 @@ impl Daemon {
                 // every linked one too (`machines`), else here. A session or a worktree is
                 // one machine's own: with one named, only a machine that is named is asked.
                 let machines = machines && session.is_none() && worktree.is_none();
-                let (query, named) = ptyro_core::chats::take_machine(&query);
+                let (query, named) = ptyro_core::kb::search::take_machine(&query);
                 let only = match machine.or(named) {
                     Some(m) => Some(self.kb_machine(&m)?),
                     None => None,
@@ -202,7 +201,7 @@ impl Daemon {
                 }
                 lists.extend(theirs);
                 // Interleaved by each machine's own rank: scores don't compare across them.
-                let mut hits = crate::chats::interleave_by(lists, |h| h.at_ms);
+                let mut hits = interleave_by(lists, |h| h.at_ms);
                 // A search with no words is a listing: newest first, whichever machine's.
                 if hits.iter().all(|h| h.how == "newest") {
                     hits.sort_by_key(|h| std::cmp::Reverse(h.at_ms));
@@ -212,11 +211,6 @@ impl Daemon {
             }
             Request::KbRead { addr, before, after, profile: _ } => {
                 let (machine, addr) = self.kb_split(&addr);
-                if lookup::key(&addr).starts_with("c:") {
-                    return Err(Error::invalid(format!(
-                        "{addr} is a chat's: `ptyro chat show` opens it"
-                    )));
-                }
                 // Another machine's is read there, within the same wall.
                 if let Some(m) = machine {
                     if walled {
@@ -395,11 +389,6 @@ impl Daemon {
         let db = self.kb_db()?;
         let mut items: Vec<KbItem> = Vec::new();
         for addr in &addrs {
-            if lookup::key(addr).starts_with("c:") {
-                return Err(Error::invalid(format!(
-                    "{addr} is a chat: `ptyro chat rm` deletes one"
-                )));
-            }
             let (item, _) = self.kb_find(&db, addr, None).await?;
             if !items.iter().any(|i| i.id == item.id) {
                 items.push(item);
@@ -408,7 +397,7 @@ impl Daemon {
         let mut more = false;
         if let Some(query) = query.filter(|q| !q.trim().is_empty()) {
             // A search with no words lists the newest of everything: never what to forget.
-            let words = ptyro_core::chats::parse_kb_query(&query, ptyro_core::now_ms())
+            let words = ptyro_core::kb::search::parse_kb_query(&query, ptyro_core::now_ms())
                 .map_err(Error::invalid)?
                 .fts;
             if words.is_empty() {
@@ -419,7 +408,7 @@ impl Daemon {
             let ask = KbSearch { query, limit: MAX_LIMIT, ..KbSearch::default() };
             let found = self.kb_search(ask, None).await?;
             more = found.hits.len() >= MAX_LIMIT as usize;
-            for h in found.hits.iter().filter(|h| h.kind != HitKind::Chat) {
+            for h in &found.hits {
                 if !items.iter().any(|i| i.id == h.item)
                     && let Some(item) = db.item(h.item.clone()).await.map_err(store_err)?
                 {
@@ -429,7 +418,7 @@ impl Daemon {
             if items.is_empty() {
                 return Err(Error::new(
                     ErrorCode::NotFound,
-                    "nothing in the knowledge base matches (a chat is deleted with `ptyro chat rm`)",
+                    "nothing in the knowledge base matches",
                 ));
             }
         }
@@ -665,3 +654,18 @@ impl Daemon {
 // (Last in the file: `scripts/unwrap-ratchet.py` stops counting at the first `#[cfg(test)]`.)
 #[cfg(test)]
 pub(crate) mod tests;
+
+/// Each machine's hits in turn, by their own rank: the first of every list (newest first among
+/// them), then the second of every list, and so on. Scores don't compare across machines.
+fn interleave_by<T>(lists: Vec<Vec<T>>, at: impl Fn(&T) -> u64) -> Vec<T> {
+    let mut iters: Vec<std::vec::IntoIter<T>> = lists.into_iter().map(Vec::into_iter).collect();
+    let mut out = Vec::new();
+    loop {
+        let mut round: Vec<T> = iters.iter_mut().filter_map(Iterator::next).collect();
+        if round.is_empty() {
+            return out;
+        }
+        round.sort_by_key(|h| std::cmp::Reverse(at(h)));
+        out.extend(round);
+    }
+}

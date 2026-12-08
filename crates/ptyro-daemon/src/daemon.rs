@@ -97,6 +97,8 @@ pub struct Daemon {
     /// Usage per (profile, agent).
     pub(crate) usage: Mutex<HashMap<(String, String), ptyro_core::status::Usage>>,
     pub(crate) codex_usage: Mutex<std::collections::HashSet<String>>,
+    /// Profiles whose Antigravity quotas are being read.
+    pub(crate) agy_usage: Mutex<std::collections::HashSet<String>>,
     /// OpenCode servers: session → (port, password).
     pub(crate) sidecars: Mutex<HashMap<SessionId, (u16, String)>>,
     /// Sessions whose sidecar event stream is connected right now.
@@ -146,8 +148,8 @@ pub struct Daemon {
     pub(crate) kv_gens: Arc<Mutex<HashMap<String, u64>>>,
     pub(crate) kv_writer: Arc<tokio::sync::Mutex<()>>,
     pub(crate) project_adding: tokio::sync::Mutex<()>,
-    /// Chats (SPEC §22): `chat.db` and the chats being followed or answered.
-    pub(crate) chats: crate::chats::Chats,
+    /// Meaning search (SPEC §25.8): its state, its model while it is used, its task's wake.
+    pub(crate) meaning: crate::meaning::Meaning,
     /// The knowledge base (SPEC §25): `kb.db` and the queue of what is to be ingested.
     pub(crate) kb: crate::kb::Kb,
 }
@@ -174,7 +176,6 @@ impl Daemon {
         let (feed_tx, feed_rx) = mpsc::unbounded_channel();
         let (io_pause, pause_rx) = watch::channel(false);
         let (run_id, started_ms) = identity.unwrap_or_else(|| (SessionId::new().full(), now_ms()));
-        let chats = crate::chats::Chats::open(&paths.data.join("chat.db"));
         let kb = crate::kb::Kb::new(paths.data.join("kb.db"));
         let tools_path = ptyro_agents::setup::path_dirs(&paths);
         Arc::new(Self {
@@ -235,6 +236,7 @@ impl Daemon {
             home: Mutex::new(crate::home::HomeState::default()),
             usage: Mutex::new(HashMap::new()),
             codex_usage: Mutex::new(std::collections::HashSet::new()),
+            agy_usage: Mutex::new(std::collections::HashSet::new()),
             sidecars: Mutex::new(HashMap::new()),
             sidecar_live: Mutex::new(std::collections::HashSet::new()),
             oc_pending: Mutex::new(HashMap::new()),
@@ -268,7 +270,7 @@ impl Daemon {
             kv_gens: Arc::new(Mutex::new(HashMap::new())),
             kv_writer: Arc::new(tokio::sync::Mutex::new(())),
             project_adding: tokio::sync::Mutex::new(()),
-            chats,
+            meaning: crate::meaning::Meaning::default(),
             kb,
         })
     }
@@ -288,9 +290,7 @@ impl Daemon {
         }
     }
 
-    /// Where a session records, if it does (`[recorder]`, an agent's `record = false`). A chat's
-    /// engine never does: its transcript is chat text, kept in `chat.db` alone (or, incognito,
-    /// nowhere; SPEC §22.4, §22.9).
+    /// Where a session records, if it does (`[recorder]`, an agent's `record = false`).
     pub(crate) fn record_spec(
         &self,
         id: SessionId,
@@ -298,7 +298,7 @@ impl Daemon {
     ) -> Option<(PathBuf, u64)> {
         let config = self.config();
         let agent = place.agent.as_deref();
-        if !config.recorder.enabled || place.chat.is_some() || place.unrecorded {
+        if !config.recorder.enabled || place.unrecorded {
             return None;
         }
         if agent.is_some_and(|a| ptyro_agents::def(&config, a).record == Some(false)) {
@@ -402,7 +402,7 @@ impl Daemon {
         let engines = self.paths.data.join("chat");
         for r in records {
             let Ok(id) = r.id.parse::<SessionId>() else { continue };
-            // A chat's engine is started again by its next message, never restored (§22.5).
+            // An old chat's agent (chats were removed 2026-12-08) is never restored.
             if std::path::Path::new(&r.cwd).starts_with(&engines) {
                 continue;
             }
@@ -423,7 +423,6 @@ impl Daemon {
                     agent: r.agent.clone(),
                     script: r.script.clone(),
                     quick: false,
-                    chat: None,
                     // Not in the store: a login session restarted after the daemon itself restarted is
                     // recorded as usual (it has ended by then).
                     unrecorded: false,
@@ -433,11 +432,6 @@ impl Daemon {
                 conversation: r.conversation.clone(),
                 ended_ms: r.ended_ms,
                 title: r.title.clone(),
-                structured: r
-                    .launch
-                    .as_ref()
-                    .and_then(|l| l["structured"].as_str())
-                    .map(str::to_owned),
             };
             let s = crate::session::Session::dormant(
                 id,
@@ -897,7 +891,6 @@ impl Daemon {
             agent: agent.clone(),
             script: None,
             quick: spec.quick && agent.is_none(),
-            chat: None,
             unrecorded: spec.unrecorded,
             // As asked, else as `kb.private` says; a pane of a private shell is private.
             private: spec.private.unwrap_or(self.config().kb.private)
@@ -929,8 +922,6 @@ impl Daemon {
             resume: None,
             prompt,
             command: None,
-            structured: false,
-            params: None,
         });
         if let Some(r) = &reservation {
             self.pend_shelf(id, r, scratch.clone(), asked_loose);
@@ -1010,9 +1001,6 @@ impl Daemon {
             resume: None,
             prompt: None,
             command: None,
-            // Only a chat's engine stays structured (see `resume`).
-            structured: meta.structured.is_some() && meta.place.chat.is_some(),
-            params: None,
         });
         let new = self
             .launch(Launch {
@@ -1114,39 +1102,7 @@ impl Daemon {
         let req = self.scope_slots(req, &caller);
         // Another machine's things (MM1.B): its requests go there, and lists here gain its part.
         // A link is answered with this machine's own, and never routed on (no echoes).
-        // A chat's own agent (its history tools) only searches, reads and lists this machine's
-        // chats, within its scope (`handle_chat`): never routed, merged with others' or guessed.
-        // The knowledge base's tools search and read too, behind the same wall (`handle_kb`).
-        let engine = self.engine_chat_of(caller).is_some();
-        if engine
-            && !matches!(
-                req,
-                Request::ChatSearch { .. }
-                    | Request::ChatRead { .. }
-                    | Request::ChatList { .. }
-                    | Request::KbSearch { .. }
-                    | Request::KbRead { .. }
-                    // (`remember`: a new note, which `handle_kb` stamps as the chat's agent's.)
-                    | Request::KbNote { addr: None, .. }
-            )
-        {
-            return Err(Error::new(
-                ErrorCode::PermissionDenied,
-                "a chat's agent may search and read chats, not change them",
-            ));
-        }
-        // An agent's session reading chats is walled the same way (`handle_chat`): never
-        // routed to another machine before the wall is asked.
-        let walled = !engine
-            && matches!(
-                req,
-                Request::ChatSearch { .. }
-                    | Request::ChatRead { .. }
-                    | Request::ChatList { .. }
-                    | Request::ChatExport { .. }
-            )
-            && self.kb_agent(caller).is_some();
-        let federate = !engine && !walled && !caller.is_link() && !self.links.locked().is_empty();
+        let federate = !caller.is_link() && !self.links.locked().is_empty();
         if federate && let Some(m) = self.machine_for(&req)? {
             self.guard_caller(&req, caller)?;
             self.guard_device(&req, caller)?;
@@ -1155,10 +1111,7 @@ impl Daemon {
         let asked = federate.then(|| req.clone());
         let out = self.handle_here(req, caller).await;
         match (asked, out) {
-            (Some(req), Ok(reply)) => {
-                let reply = self.archived_chats_too(&req, reply).await;
-                Ok(self.merge_mirrors(&req, reply))
-            }
+            (Some(req), Ok(reply)) => Ok(self.merge_mirrors(&req, reply)),
             // Not here, but on exactly one of them: `fix-flaky-test` for laptop2's.
             (Some(req), Err(e)) if e.code == ErrorCode::NotFound => {
                 match self.machine_guess(&req)? {
@@ -1186,20 +1139,6 @@ impl Daemon {
             | Request::PushSubscribe { .. }
             | Request::PushUnsubscribe { .. }
             | Request::PushTest) => self.handle_devices(req, caller).await,
-            req @ (Request::ChatNew { .. }
-            | Request::ChatList { .. }
-            | Request::ChatRead { .. }
-            | Request::ChatSend { .. }
-            | Request::ChatAnswer { .. }
-            | Request::ChatStop { .. }
-            | Request::ChatUpdate { .. }
-            | Request::ChatDelete { .. }
-            | Request::ChatExport { .. }
-            | Request::ChatRetry { .. }
-            | Request::ChatEdit { .. }
-            | Request::ChatSearch { .. }
-            | Request::ChatTask { .. }
-            | Request::ChatFind { .. }) => self.handle_chat(req, caller).await,
             req @ (Request::KbSearch { .. }
             | Request::KbRead { .. }
             | Request::KbRecent { .. }
@@ -1460,7 +1399,6 @@ impl Daemon {
                 let (notes, warnings) = self.left_behind().await;
                 report.left_behind = notes;
                 report.warnings.extend(warnings);
-                report.chats = self.chat_doctor().await;
                 report.meaning = self.meaning_doctor().await;
                 report.kb = self.kb_doctor().await;
                 Ok(Reply::Doctor { report })

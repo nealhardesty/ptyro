@@ -49,3 +49,8 @@ string.
 
 Name directories `<agent>-<version>/`, so a new agent version gets new fixtures next to the old
 ones. A diff between them is the changelog for our adapter.
+
+Antigravity's are in `crates/ptyro-agents/tests/fixtures/agy-1.5.26/` (captured 2026-12-08 through a
+plugin folder whose hooks wrote their stdin to files). They hold the hooks, a transcript, and
+`agy usage --json`. Home directories became `/home/u` and the account `user@example.com`; its
+`README.md` says what each file is and lists the OSC 7501 reports seen.

@@ -20,9 +20,9 @@ completions), and `--dry-run` only says so.
 
 It stops the daemon and every session, then removes:
 
-- **ptyro's directories**: config, data (history, chats, the knowledge base's `kb.db`, managed
-  profiles and the agent logins in them; the plan names `chat.db` and `kb.db` with their
-  sizes, and notes left from the old scratchpad, `scratchpad.md`), state, and the runtime directory, wherever `ptyro daemon status` says they are. **The knowledge base's notes
+- **ptyro's directories**: config, data (history, the knowledge base's `kb.db`, managed
+  profiles and the agent logins in them; the plan names `kb.db` with its size, a leftover
+  `chat.db` with its size as your old chats (chats were removed on 2026-12-08), and notes left from the old scratchpad, `scratchpad.md`), state, and the runtime directory, wherever `ptyro daemon status` says they are. **The knowledge base's notes
   (`<data>/kb/notes/`) are left in place**: they are your writing, as your repositories are.
   The plan says how many there are; `--delete-notes` removes them too
   (`PTYRO_HOME`, `XDG_*`), with their sizes;

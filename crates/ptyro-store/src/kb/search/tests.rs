@@ -1,8 +1,8 @@
 use proptest::prelude::*;
-use ptyro_core::chats::{MARK_OFF, MARK_ON, parse_kb_query, parse_query};
 use ptyro_core::kb::chunk::Part;
 use ptyro_core::kb::ingest::{self, Body, Gate, Never, Plan, Source, Stamp};
 use ptyro_core::kb::redact::Redactor;
+use ptyro_core::kb::search::{MARK_OFF, MARK_ON, parse_kb_query};
 
 use super::*;
 
@@ -38,7 +38,7 @@ async fn by_words(db: &KbDb, q: &str, f: KbFilter) -> Vec<KbHit> {
 }
 
 fn uris(hits: &[KbHit]) -> Vec<&str> {
-    hits.iter().map(|h| h.uri.as_deref().unwrap().rsplit('/').next().unwrap()).collect()
+    hits.iter().map(|h| h.uri.rsplit('/').next().unwrap()).collect()
 }
 
 fn unit(x: f32, y: f32) -> Vec<f32> {
@@ -171,7 +171,7 @@ async fn words_find_rank_and_mark() {
     );
     assert_eq!(h.heading.as_deref(), Some("retry.md › Policy"));
     assert_eq!(h.addr, format!("k:{}/1", h.item));
-    assert_eq!((h.idx, h.at_ms, h.project.as_deref()), (Some(1), 300, Some("p1")));
+    assert_eq!((h.idx, h.at_ms, h.project.as_deref()), (1, 300, Some("p1")));
     assert_eq!(
         (h.title.as_deref(), h.writer),
         (Some("title of file:///repo/docs/retry.md"), Some(Writer::File))
@@ -236,10 +236,9 @@ async fn every_filter_applies_to_words_and_to_meaning() {
     assert_eq!(both(KbFilter { project: Some("p2".into()), ..f() }).await, ["s-home"]);
     assert_eq!(both(KbFilter { kinds: vec![HitKind::Note], ..f() }).await, ["retry"]);
     assert_eq!(
-        both(KbFilter { kinds: vec![HitKind::Session, HitKind::Chat], ..f() }).await,
+        both(KbFilter { kinds: vec![HitKind::Session, HitKind::Doc], ..f() }).await,
         ["s-home", "s-work"]
     );
-    assert!(both(KbFilter { kinds: vec![HitKind::Chat], ..f() }).await.is_empty());
     assert!(both(KbFilter { kinds: vec![HitKind::Doc], ..f() }).await.is_empty());
     assert_eq!(both(KbFilter { agent: Some("codex".into()), ..f() }).await, ["s-home"]);
     assert_eq!(both(KbFilter { writer: Some(Writer::User), ..f() }).await, ["retry"]);
@@ -268,10 +267,7 @@ async fn every_filter_applies_to_words_and_to_meaning() {
     // A path part: the file's own, or one a commit (or a session) touched.
     let file = |p: &str| KbFilter { file: Some(p.into()), ..f() };
     let hits = by_words(&db, "retry", file("docs/retry")).await;
-    assert!(
-        hits.len() == 4
-            && hits.iter().all(|h| h.uri.as_deref() == Some("file:///repo/docs/retry.md"))
-    );
+    assert!(hits.len() == 4 && hits.iter().all(|h| h.uri == "file:///repo/docs/retry.md"));
     let hits = by_words(&db, "retry", file("src/retry.rs")).await;
     assert!(hits.len() == 2 && hits.iter().all(|h| h.kind == HitKind::Commit));
     // A left-out word rules a chunk out of the meaning's list too.
@@ -443,20 +439,20 @@ async fn a_word_most_chunks_hold_is_ranked_among_its_newest() {
     };
     // Under the cap: the best of all of them.
     let all = top(40).await;
-    assert_eq!((all.len(), all[0].idx), (5, Some(0)));
-    assert_eq!(top(1000).await[0].idx, Some(0));
+    assert_eq!((all.len(), all[0].idx), (5, 0));
+    assert_eq!(top(1000).await[0].idx, 0);
     // Over it: the best of the newest ten, and never an older one.
     let newest = top(10).await;
     assert_eq!(newest.len(), 5);
     assert!(
-        newest.iter().all(|h| h.idx >= Some(30)),
+        newest.iter().all(|h| h.idx >= 30),
         "{:?}",
         newest.iter().map(|h| h.idx).collect::<Vec<_>>()
     );
     // The same with a filter joined in.
     let f = KbFilter { kinds: vec![HitKind::Doc], ..KbFilter::default() };
     let filtered = db.call(move |c| words(c, "\"common\"", &f, 5, 10)).await.unwrap();
-    assert!(filtered.len() == 5 && filtered.iter().all(|h| h.idx >= Some(30)));
+    assert!(filtered.len() == 5 && filtered.iter().all(|h| h.idx >= 30));
 }
 
 proptest! {
@@ -485,7 +481,7 @@ proptest! {
     ) {
         let q: String = q.concat();
         let db = db_for_fuzz();
-        for parsed in [parse_kb_query(&q, 0), parse_query(&q, 0)] {
+        for parsed in [parse_kb_query(&q, 0)] {
             // (What a parser refuses, it refuses in words: a filter with a bad value.)
             let Ok(p) = parsed else { continue };
             let found = db.call_blocking({
@@ -543,7 +539,7 @@ async fn with_no_words_the_newest_items_are_listed_each_once() {
     let all = db.newest(KbFilter::default(), 10).await.unwrap();
     // Newest first, one hit an item, on its newest piece.
     assert_eq!(uris(&all), ["2026-11-01", "abc123", "retry", "retry.md", "s-home", "s-work"]);
-    let work = all.iter().find(|h| h.uri.as_deref() == Some("session://claude/s-work")).unwrap();
+    let work = all.iter().find(|h| h.uri == "session://claude/s-work").unwrap();
     assert_eq!((work.at_ms, work.how.as_str()), (130, "newest"));
     assert!(work.snippet.contains("Edit src/retry.rs"), "{}", work.snippet);
     // The filters still hold: a project, a kind, a time, a limit.

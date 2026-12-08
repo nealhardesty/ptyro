@@ -58,19 +58,6 @@ struct Conn {
     upstreams: HashMap<String, Upstream>,
     /// Mirrored sessions this client is subscribed to, and their machine.
     remote: HashMap<SessionId, String>,
-    /// Chats this client follows (SPEC §22.14): the task streaming each.
-    chats: HashMap<String, Aborting>,
-    /// Another machine's chats it follows, and their machine (CHAT1.9): over its upstream.
-    remote_chats: HashMap<String, String>,
-}
-
-/// A task that ends when this is dropped (a client that goes away stops its streams).
-struct Aborting(JoinHandle<()>);
-
-impl Drop for Aborting {
-    fn drop(&mut self) {
-        self.0.abort();
-    }
 }
 
 struct Upstream {
@@ -169,28 +156,13 @@ pub async fn serve(daemon: Arc<Daemon>, stream: crate::listen::Stream, pid: Opti
             } else {
                 encode(&msg, enc)
             };
-            // A message too big for a frame (a whole scrollback, a huge chat) is answered, if it
+            // A message too big for a frame (a whole scrollback) is answered, if it
             // was a response, with the reason; either way the connection lives on. Only a real
             // write failure ends it.
             let bytes = match bytes {
                 Ok(b) if b.len() <= ptyro_protocol::MAX_FRAME => b,
                 other => {
-                    let transcript = matches!(
-                        &msg,
-                        ServerMsg::Response {
-                            outcome: ptyro_protocol::Outcome::Ok {
-                                reply: ptyro_protocol::Reply::ChatTranscript { .. }
-                            },
-                            ..
-                        }
-                    );
                     let why = match &other {
-                        // A chat read in parts (`from`, `limit`) always fits.
-                        Ok(b) if transcript => format!(
-                            "the chat is too large to read at once ({} bytes; the limit is {}): read it in parts (from, limit)",
-                            b.len(),
-                            ptyro_protocol::MAX_FRAME
-                        ),
                         Ok(b) => format!(
                             "the reply is too large ({} bytes; the limit is {}): ask for less",
                             b.len(),
@@ -243,8 +215,6 @@ pub async fn serve(daemon: Arc<Daemon>, stream: crate::listen::Stream, pid: Opti
         link,
         upstreams: HashMap::new(),
         remote: HashMap::new(),
-        chats: HashMap::new(),
-        remote_chats: HashMap::new(),
     };
     let mut shutdown = daemon.shutdown.subscribe();
     let mut goodbye = daemon.goodbye.subscribe();
@@ -315,20 +285,6 @@ pub async fn serve(daemon: Arc<Daemon>, stream: crate::listen::Stream, pid: Opti
 
 impl Conn {
     async fn handle(&mut self, msg: ClientMsg) {
-        // A chat's own agent, and whatever it runs, may search, read and list, by requests that
-        // are scoped to its chat (SPEC §22.5): it never follows a chat, a screen or the events,
-        // nor types into a session, here or on another machine.
-        if !matches!(
-            msg,
-            ClientMsg::Hello { .. }
-                | ClientMsg::Request { .. }
-                | ClientMsg::Ping
-                | ClientMsg::Ack { .. }
-        ) && self.placed_session().is_some_and(|s| s.meta.locked().place.chat.is_some())
-        {
-            tracing::debug!(client = %self.id, "a chat engine's stream refused");
-            return;
-        }
         // Another machine's session (MM1.B): what is said about it goes to its machine.
         let msg = match self.route_to_machine(msg).await {
             Some(m) => m,
@@ -374,8 +330,6 @@ impl Conn {
                 self.subscribe(session, size, control).await
             }
             ClientMsg::Unsubscribe { session } => self.unsubscribe(session),
-            ClientMsg::ChatSubscribe { chat } => self.chat_subscribe(chat).await,
-            ClientMsg::ChatUnsubscribe { chat } => self.chat_unsubscribe(chat).await,
             ClientMsg::Ack { session, seq } => {
                 if let Some(sub) = self.subs.get(&session) {
                     sub.acks.send_modify(|a| *a = (*a).max(seq));
@@ -706,89 +660,6 @@ impl Conn {
 
     /// Say `msg` to `machine` over this client's own connection to it (made the first time; one
     /// fresh one if it went away). Frames and transcripts come back through `relay_upstream`.
-    /// Another machine's chat this client may follow (SPEC §22.11): named with its machine, by
-    /// its id, or by a handle only that machine has. `None`: one of this machine's.
-    async fn remote_chat(
-        &self,
-        chat: &str,
-    ) -> Option<(String, String, ptyro_core::model::MachineTransport, bool)> {
-        if self.link {
-            return None;
-        }
-        if let Some(r) = self.daemon.machine_of_chat(chat, false) {
-            return Some(r);
-        }
-        // A handle: ours first.
-        match self.daemon.find_chat(chat).await {
-            Err(e) if e.code == ptyro_core::ErrorCode::NotFound => {
-                self.daemon.machine_of_chat(chat, true)
-            }
-            _ => None,
-        }
-    }
-
-    /// Follow a chat. Kept by its full id (`laptop2:<id>` for another machine's), so any of its
-    /// addresses stops it.
-    async fn chat_subscribe(&mut self, chat: String) {
-        // Another machine's chat (SPEC §22.11): followed over this client's own upstream to it,
-        // as screens are; its engine runs there.
-        if let Some((machine, there, transport, online)) = self.remote_chat(&chat).await {
-            // Kept even while it is down: an unsubscribe goes to it, and the client follows
-            // again when it is back (the machine's update says so).
-            self.remote_chats.insert(format!("{machine}:{there}"), machine.clone());
-            if !online {
-                let since = self.daemon.offline_since(&machine);
-                let text = format!(
-                    "{machine} is offline{since}; this chat opens when it is back (it reconnects by itself)"
-                );
-                let item = ptyro_core::chat::ChatItem::new(
-                    "offline",
-                    ptyro_core::chat::ChatBody::Notice {
-                        level: ptyro_core::chat::NoticeLevel::Warn,
-                        text,
-                    },
-                );
-                let msg = ServerMsg::ChatLive { chat, rev: 0, reset: true, items: vec![item] };
-                let _ = self.out.send(msg).await;
-                return;
-            }
-            self.send_upstream(&machine, &transport, ClientMsg::ChatSubscribe { chat: there })
-                .await;
-            return;
-        }
-        // (One that can't be found says why in the stream, kept by what was typed.)
-        let key = self.daemon.find_chat(&chat).await.map_or_else(|_| chat.clone(), |c| c.id);
-        let task =
-            tokio::spawn(stream_chat_live(Arc::clone(&self.daemon), key.clone(), self.out.clone()));
-        self.chats.insert(key, Aborting(task));
-    }
-
-    async fn chat_unsubscribe(&mut self, chat: String) {
-        if self.chats.remove(&chat).is_some() || self.remote_chats.contains_key(&chat) {
-            if let Some(machine) = self.remote_chats.remove(&chat) {
-                self.unsubscribe_remote_chat(&machine, &chat);
-            }
-            return;
-        }
-        if let Some((machine, there, _, _)) = self.remote_chat(&chat).await {
-            let key = format!("{machine}:{there}");
-            if self.remote_chats.remove(&key).is_some() {
-                self.unsubscribe_remote_chat(&machine, &key);
-            }
-            return;
-        }
-        if let Ok(c) = self.daemon.find_chat(&chat).await {
-            self.chats.remove(&c.id);
-        }
-    }
-
-    fn unsubscribe_remote_chat(&self, machine: &str, key: &str) {
-        let there = key.strip_prefix(&format!("{machine}:")).unwrap_or(key).to_owned();
-        if let Some(u) = self.upstreams.get(machine) {
-            let _ = u.client.send(ClientMsg::ChatUnsubscribe { chat: there });
-        }
-    }
-
     async fn send_upstream(
         &mut self,
         machine: &str,
@@ -994,105 +865,6 @@ async fn stream_frames(
     }
 }
 
-/// A followed chat (SPEC §22.14): its conversation, then what changed; the whole of it again
-/// when it is reloaded (a retry, an edit). A chat that can't be followed says why, as a notice.
-async fn stream_chat_live(daemon: Arc<Daemon>, chat: String, out: mpsc::Sender<ServerMsg>) {
-    let live = match daemon.chat_follow(&chat).await {
-        Ok(l) => l,
-        Err(e) => {
-            let item = ptyro_core::chat::ChatItem::new(
-                "error",
-                ptyro_core::chat::ChatBody::Notice {
-                    level: ptyro_core::chat::NoticeLevel::Error,
-                    text: e.message,
-                },
-            );
-            let _ = out
-                .send(ServerMsg::ChatLive { chat, rev: 0, reset: true, items: vec![item] })
-                .await;
-            return;
-        }
-    };
-    // Stops following when this task ends, however it ends.
-    struct Following(Arc<Daemon>, Arc<crate::chats::Live>);
-    impl Drop for Following {
-        fn drop(&mut self) {
-            self.0.chat_unfollow(&self.1);
-        }
-    }
-    let _f = Following(Arc::clone(&daemon), Arc::clone(&live));
-    let (mut revs, mut epochs) = (live.rev.subscribe(), live.epoch.subscribe());
-    let mut seen = 0u64;
-    let mut epoch = u64::MAX;
-    loop {
-        let now = *epochs.borrow_and_update();
-        revs.borrow_and_update();
-        let reset = now != epoch;
-        let (rev, items) = {
-            let t = live.items.locked();
-            (t.rev, if reset { t.items.clone() } else { t.since(seen) })
-        };
-        if reset || !items.is_empty() {
-            for msg in live_frames(&live.id, rev, reset, items) {
-                if out.send(msg).await.is_err() {
-                    return;
-                }
-            }
-        }
-        epoch = now;
-        seen = rev;
-        tokio::select! {
-            r = revs.changed() => if r.is_err() { return },
-            r = epochs.changed() => if r.is_err() { return },
-        }
-        // Streamed text arrives in many small pieces: send them a few at a time.
-        tokio::time::sleep(Duration::from_millis(30)).await;
-    }
-}
-
-/// A chat's items as `ChatLive` frames that each fit in a frame (a long chat is more than one
-/// holds, and a frame too big is dropped): the first carries `reset`, the rest carry on from
-/// it. A tool's output too big for a frame by itself is cut.
-fn live_frames(
-    chat: &str,
-    rev: u64,
-    reset: bool,
-    items: Vec<ptyro_core::chat::ChatItem>,
-) -> Vec<ServerMsg> {
-    const BUDGET: usize = ptyro_protocol::MAX_FRAME / 2;
-    let size = |i: &ptyro_core::chat::ChatItem| serde_json::to_vec(i).map_or(0, |v| v.len());
-    let mut frames: Vec<Vec<ptyro_core::chat::ChatItem>> = Vec::new();
-    let mut cur = Vec::new();
-    let mut used = 0;
-    for mut it in items {
-        let mut n = size(&it);
-        if n > BUDGET
-            && let ptyro_core::chat::ChatBody::Tool { output: Some(o), .. } = &mut it.body
-        {
-            *o = ptyro_core::chats::clip(o, BUDGET / 2);
-            n = size(&it);
-        }
-        if used + n > BUDGET && !cur.is_empty() {
-            frames.push(std::mem::take(&mut cur));
-            used = 0;
-        }
-        used += n;
-        cur.push(it);
-    }
-    // The last (or only, maybe empty: a reset to nothing) frame.
-    frames.push(cur);
-    frames
-        .into_iter()
-        .enumerate()
-        .map(|(i, items)| ServerMsg::ChatLive {
-            chat: chat.to_owned(),
-            rev,
-            reset: reset && i == 0,
-            items,
-        })
-        .collect()
-}
-
 /// What another machine sends this client over its upstream: the frames and transcripts it
 /// subscribed to, and clipboard writes for the session it controls there. Everything else about
 /// that machine comes through the daemon's link (`machines.rs`).
@@ -1102,7 +874,7 @@ async fn relay_upstream(
 ) {
     while let Some(msg) = pushes.recv().await {
         let pass = match &msg {
-            ServerMsg::Screen { .. } | ServerMsg::ChatLive { .. } | ServerMsg::Typed { .. } => true,
+            ServerMsg::Screen { .. } | ServerMsg::Typed { .. } => true,
             ServerMsg::Event { event: DomainEvent::Clipboard { .. } } => true,
             ServerMsg::Goodbye { .. } => return,
             _ => false,
@@ -1168,8 +940,6 @@ async fn forward_events(
             | DomainEvent::HostLoad { .. }
             | DomainEvent::MachineUpdated { .. }
             | DomainEvent::MachineRemoved { .. }
-            | DomainEvent::ChatUpdated { .. }
-            | DomainEvent::ChatRemoved { .. }
             | DomainEvent::KbUpdated { .. }
             | DomainEvent::KbProgress { .. }
             | DomainEvent::SetupProgress { .. } => {
@@ -1253,48 +1023,5 @@ mod tests {
         // An old ack (a reconnect's) changes nothing.
         f.acked(3, ms(80_000));
         assert_eq!(f.window(), Inflight::MAX);
-    }
-
-    #[test]
-    fn a_long_chat_is_sent_in_frames_that_fit() {
-        use ptyro_core::chat::{ChatBody, ChatItem, ToolStatus};
-        let big = "x".repeat(ptyro_protocol::MAX_FRAME / 5);
-        let mut items: Vec<ChatItem> = (0..6)
-            .map(|i| {
-                ChatItem::new(
-                    format!("a{i}"),
-                    ChatBody::Assistant { text: big.clone(), streaming: false },
-                )
-            })
-            .collect();
-        let tool = ChatBody::Tool {
-            name: "Bash".into(),
-            title: "cat huge".into(),
-            status: ToolStatus::Done,
-            output: Some("y".repeat(ptyro_protocol::MAX_FRAME)),
-            diff: None,
-            files: Vec::new(),
-        };
-        items.push(ChatItem::new("t", tool));
-        let frames = live_frames("c1", 7, true, items);
-        assert!(frames.len() >= 4, "{}", frames.len());
-        let mut ids = Vec::new();
-        for (i, f) in frames.iter().enumerate() {
-            let ServerMsg::ChatLive { reset, items, rev, .. } = f else { panic!() };
-            assert_eq!((*reset, *rev), (i == 0, 7));
-            let bytes = ptyro_protocol::encode(f, ptyro_protocol::Encoding::Json).unwrap();
-            assert!(bytes.len() <= ptyro_protocol::MAX_FRAME, "frame {i}: {}", bytes.len());
-            ids.extend(items.iter().map(|i| i.id.clone()));
-        }
-        assert_eq!(ids, ["a0", "a1", "a2", "a3", "a4", "a5", "t"], "every item, in order");
-        // A small one is one frame, as before.
-        let one = live_frames(
-            "c1",
-            1,
-            true,
-            vec![ChatItem::new("n", ChatBody::User { text: "hi".into() })],
-        );
-        assert_eq!(one.len(), 1);
-        assert_eq!(live_frames("c1", 1, true, Vec::new()).len(), 1, "an empty reset still resets");
     }
 }

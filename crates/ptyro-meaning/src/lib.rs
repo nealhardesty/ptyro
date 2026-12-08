@@ -1,4 +1,4 @@
-//! Meaning search for chats (SPEC §22.10 tier 3): a static embedding of each message, compared
+//! Meaning search for the knowledge base (SPEC §25.8): a static embedding of each piece, compared
 //! with the query's by cosine, merged with the keyword hits by reciprocal-rank fusion.
 //!
 //! The model is model2vec's `potion-base-8M` (MIT), read in pure Rust: no ONNX, no `tokenizers`
@@ -152,7 +152,7 @@ fn normalize(v: &mut [f32]) {
     }
 }
 
-/// A unit vector as stored (SPEC §22.10): its scale (f32, little endian) then one signed byte a
+/// A unit vector as stored (SPEC §25.8): its scale (f32, little endian) then one signed byte a
 /// dimension, `x ≈ scale × byte`. 260 bytes for 256 dimensions, a quarter of f32's, and the
 /// ranking it gives is the f32 one but for near ties.
 pub fn quantize(v: &[f32]) -> Vec<u8> {
@@ -185,8 +185,8 @@ pub fn score(blob: &[u8], q: &[f32]) -> Option<f32> {
     Some((acc.iter().sum::<f32>() + tail) * f32::from_le_bytes(*scale))
 }
 
-/// Below this cosine a message is not "about" the query. Measured on the synthetic model only:
-/// unverified for `potion-base-8M` until it is tried on real chats.
+/// Below this cosine a piece is not "about" the query. Measured on the synthetic model only:
+/// unverified for `potion-base-8M` until it is tried on real text.
 pub const MIN_SCORE: f32 = 0.3;
 
 /// The best `k` of `items` by score, best first (a brute-force scan's top list).
@@ -230,8 +230,7 @@ pub fn fuse<K: Eq + Hash + Clone>(words: &[K], meaning: &[K]) -> Vec<(K, Found, 
     fuse_lists(&[(Found::Words, words), (Found::Meaning, meaning)])
 }
 
-/// Any number of ranked lists (best first) as one (SPEC §25.8: words and meaning, in `kb.db`
-/// and in `chat.db`): each item scores Σ 1/(k + rank) over the lists it is in, and is found
+/// Any number of ranked lists (best first) as one (SPEC §25.8: words and meaning, in `kb.db`): each item scores Σ 1/(k + rank) over the lists it is in, and is found
 /// by `Words`, by `Meaning`, or by `Both` when lists of both kinds hold it. Scores of two
 /// files can't be compared; ranks can. Ties keep the order of the lists, then of each list.
 pub fn fuse_lists<K: Eq + Hash + Clone>(lists: &[(Found, &[K])]) -> Vec<(K, Found, f64)> {

@@ -18,7 +18,6 @@ import "./settings.js";
 import "./panel.js";
 import "./library.js";
 import { landOnHome } from "./home.js";
-import { chatsAside, chatsShown, findAllChats, newChat } from "./chats.js";
 import { machineChip, stateWords } from "./machines.js";
 import { broadcast, currentTab, followSession, marked, newTask, sessionMenu, setTab, stripTabs, useSessions } from "./sessions.js";
 import { offerSetup, setupBanner, setupConnected, setupEvent } from "./settings.js";
@@ -144,21 +143,18 @@ function route(): { view: string; id?: string } {
 }
 
 /// The tabs along the bottom of a top-level page; the active one is the page's.
-const TABS: [string, string, string][] = [["home", "#/home", "Home"], ["list", "#/", "Sessions"], ["chats", "#/chats", "Chats"], ["p", "#/p", "Projects"], ["more", "#/more", "More"]];
+const TABS: [string, string, string][] = [["home", "#/home", "Home"], ["list", "#/", "Sessions"], ["p", "#/p", "Projects"], ["more", "#/more", "More"]];
 function withTabs(view: string, page: HTMLElement): HTMLElement {
-  // Chats switched off (`[chat] enabled = false`) have no tab.
-  const tabs = TABS.filter(([v]) => v !== "chats" || chatsShown());
-  if (!tabs.some(([v]) => v === view)) return page;
+  if (!TABS.some(([v]) => v === view)) return page;
   page.classList.add("tabbed");
-  page.append(h("nav", { class: "tabs" }, ...tabs.map(([v, href, label]) => h("a", { href, class: v === view ? "on" : "" }, label))));
+  page.append(h("nav", { class: "tabs" }, ...TABS.map(([v, href, label]) => h("a", { href, class: v === view ? "on" : "" }, label))));
   return page;
 }
 
 async function refresh(): Promise<void> {
   try {
     const r = await conn.request({ t: "list" });
-    // A chat's engine belongs to its chat, not to the session list (SPEC §22.2).
-    app.sessions = new Map((r.sessions as Session[]).filter((s) => !s.chat).map((s) => [s.id, s]));
+    app.sessions = new Map((r.sessions as Session[]).map((s) => [s.id, s]));
   } catch { /* reconnecting */ }
   render();
 }
@@ -325,10 +321,8 @@ function listView(): HTMLElement {
   const counts = SHOWS.map((m) => all.filter(KEEPS[m]).length);
   const filter = all.length ? h("div", { class: "chips filter", title: tipOf("sidebar.filter") },
     ...SHOWS.map((m, i) => h("button", { class: `${m === show ? "on" : ""} ${m}`, "aria-pressed": String(m === show), onclick: () => setShow(m) }, `${m} `, h("span", { class: "n" }, String(counts[i]))))) : null;
-  // On a wide screen, the CHATS section beside them (the TUI's sidebar has it under each workspace).
-  const aside = chatsShown() ? chatsAside() : null;
   const shells = can("full") || inTab.some((s) => s.loose) ? shellsGroup(inTab, sessionCard, tab) : null;
-  return h("div", {}, head, tools, scopeStrip(tabs, tab), filter, all.length > 6 || query ? searchBar : null, h("main", { class: `list${aside ? " with-chats" : ""}`, title: tip("sessions") }, setupBanner(), homeScreenBanner(), shells, h("div", { class: "cards" }, ...body), aside));
+  return h("div", {}, head, tools, scopeStrip(tabs, tab), filter, all.length > 6 || query ? searchBar : null, h("main", { class: "list", title: tip("sessions") }, setupBanner(), homeScreenBanner(), shells, h("div", { class: "cards" }, ...body)));
 }
 
 /// The open session's page. Its compose box and terminal stay in the DOM across renders (updated
@@ -881,7 +875,6 @@ conn.listeners.add((msg) => {
     staleMaybeChanged(e);
     moveMaybeSpotted(e);
     if (onEvent(e)) { render(); return; }
-    if (e.info?.chat) return;
     if (e.info && (e.t === "session_created" || e.t === "session_updated" || e.t === "session_exited" || e.t === "session_restarted")) {
       app.sessions.set(e.info.id, e.info);
       if (e.t === "session_restarted" && e.info.id === app.viewing) { app.viewing = null; }
@@ -931,16 +924,14 @@ window.addEventListener("keydown", (e) => {
   void goShell(app.sessions.values(), n, shellsWorkspace(r.view === "session" ? app.sessions.get(r.id ?? "") : undefined));
 }, true);
 
-// Keys, for a desktop: n new task, m new chat, / find, C-g find in every chat, g then s c p m go to a tab, ? this list.
+// Keys, for a desktop: n new task, / find, g then h s p m go to a tab, ? this list.
 let goKey = 0;
 document.addEventListener("keydown", (e) => {
   const t = e.target as HTMLElement;
   // On a session this device may type to, a key pressed anywhere goes to its terminal (WEB2.2).
   if (!e.defaultPrevented && token() && strayToTerm(e)) return;
-  // C-g: find across every chat (not in a terminal, whose program has the key).
-  if (e.ctrlKey && !e.metaKey && !e.altKey && e.key === "g" && token() && chatsShown() && route().view !== "session" && !document.querySelector(".scrim")) { e.preventDefault(); findAllChats(); return; }
   if (e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable || document.querySelector(".scrim") || !token()) return;
-  const tabs: Record<string, string> = { h: "#/home", s: "#/", c: "#/chats", p: "#/p", m: "#/more" };
+  const tabs: Record<string, string> = { h: "#/home", s: "#/", p: "#/p", m: "#/more" };
   if (goKey && Date.now() - goKey < 1500 && tabs[e.key]) { goKey = 0; location.hash = tabs[e.key]; e.preventDefault(); return; }
   goKey = 0;
   if (e.key === "g") goKey = Date.now();
@@ -952,15 +943,8 @@ document.addEventListener("keydown", (e) => {
     const here = app.sessions.get(route().id ?? "");
     void goShell(app.sessions.values(), Number(e.key), here?.loose ? here.workspace ?? "main" : listWorkspace());
   }
-  else if (e.key === "m" && chatsShown()) { e.preventDefault(); newChat(); }
-  else if (e.key === "/" && route().view === "chats") { e.preventDefault(); document.querySelector<HTMLInputElement>("input.search")?.focus(); }
-  // In a chat, `/` starts a slash command in its composer.
-  else if (e.key === "/" && route().view === "c") {
-    const r = document.querySelector<HTMLTextAreaElement>(".chat-page .reply textarea");
-    if (r) { e.preventDefault(); if (!r.value) { r.value = "/"; r.dispatchEvent(new Event("input")); } r.focus(); }
-  }
   else if (e.key === "/") { e.preventDefault(); if (route().view !== "list") location.hash = "#/"; setTimeout(() => (searchBox.isConnected ? searchBox : document.querySelector<HTMLInputElement>("input.search"))?.focus(), 50); }
-  else if (e.key === "?") sheet("Keys", [h("dl", { class: "facts" }, ...([["n", "New task"], ["m", "New chat"], ["Alt+1…9", "Shell N of SHELLS, from anywhere, while typing in a terminal too (Option on a Mac; Alt+0: shell 10)"], ["1…9", "Shell N of SHELLS (on the list, and a shell's page you only watch)"], ["any key", "On a session you may type to: typed into its terminal (Tab still moves between buttons)"], ["/", "Find a session (in the chats: a chat; in a chat: a command)"], ["Ctrl-G", "Search every chat"], ["Enter", "In a chat: send (Shift+Enter: a new line)"], ["@", "In a chat's box: its folders"], ["g h", "Home"], ["g s", "Sessions"], ["g c", "Chats"], ["g p", "Projects"], ["g m", "More"], ["Esc", "Close a dialog"]] as [string, string][]).flatMap(([k, d]) => [h("dt", {}, h("kbd", {}, k)), h("dd", {}, d)]))]);
+  else if (e.key === "?") sheet("Keys", [h("dl", { class: "facts" }, ...([["n", "New task"], ["Alt+1…9", "Shell N of SHELLS, from anywhere, while typing in a terminal too (Option on a Mac; Alt+0: shell 10)"], ["1…9", "Shell N of SHELLS (on the list, and a shell's page you only watch)"], ["any key", "On a session you may type to: typed into its terminal (Tab still moves between buttons)"], ["/", "Find a session"], ["g h", "Home"], ["g s", "Sessions"], ["g p", "Projects"], ["g m", "More"], ["Esc", "Close a dialog"]] as [string, string][]).flatMap(([k, d]) => [h("dt", {}, h("kbd", {}, k)), h("dd", {}, d)]))]);
 });
 
 window.addEventListener("hashchange", () => { takePairCode(); render(); });

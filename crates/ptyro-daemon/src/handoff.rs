@@ -65,6 +65,53 @@ pub struct Image {
     /// retry to the next image types nothing twice.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sends: Vec<(Option<u64>, String, String, u64)>,
+    /// The chats' agents an older daemon handed over (chats and the structured sessions they ran
+    /// on were removed 2026-12-08): left out of `sessions`, since this daemon can't drive them,
+    /// and their processes ended ([`end_chat_engines`]). Their pids.
+    #[serde(skip)]
+    pub chat_engines: Vec<u32>,
+}
+
+/// What an older daemon's image says of a session that this one no longer reads: a chat's
+/// agent (`meta.place.chat`), driven over its structured protocol (`structured`).
+#[derive(Deserialize)]
+struct OldSession {
+    #[serde(default)]
+    meta: OldMeta,
+    #[serde(default)]
+    structured: Option<serde::de::IgnoredAny>,
+}
+
+#[derive(Deserialize, Default)]
+struct OldMeta {
+    #[serde(default)]
+    pid: Option<u32>,
+    #[serde(default)]
+    place: OldPlace,
+}
+
+#[derive(Deserialize, Default)]
+struct OldPlace {
+    #[serde(default)]
+    chat: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct OldImage {
+    #[serde(default)]
+    sessions: Vec<OldSession>,
+}
+
+/// End the chats' agents an older daemon handed over (see [`Image::chat_engines`]): the next
+/// message of the chat would have resumed them, and there are no chats now.
+#[cfg(unix)]
+pub fn end_chat_engines(pids: &[u32]) {
+    for pid in pids {
+        tracing::info!("handoff: ending pid {pid}, a chat's agent (chats were removed)");
+        if let Some(p) = i32::try_from(*pid).ok().and_then(rustix::process::Pid::from_raw) {
+            let _ = rustix::process::kill_process(p, rustix::process::Signal::TERM);
+        }
+    }
 }
 
 /// What the new image got from the old one.
@@ -349,6 +396,7 @@ impl Daemon {
             written_ms: now_ms(),
             counters: crate::watchdog::counters(),
             sends: self.sends.locked().image(),
+            chat_engines: Vec::new(),
         };
         let bytes = rmp_serde::to_vec_named(&image).map_err(std::io::Error::other)?;
         let fd = ptyro_pty::handoff::image_file(&self.paths.state, &bytes)?;
@@ -362,9 +410,6 @@ impl Daemon {
         let mut carried = vec![raw, lock];
         for s in &image.sessions {
             carried.extend(s.master_fd);
-            if let Some(f) = s.structured.as_ref().and_then(|st| st.fds) {
-                carried.extend(f);
-            }
         }
         let sock = ptyro_pty::handoff::carry(&carried)?;
         tracing::info!(
@@ -392,10 +437,24 @@ impl Daemon {
 
 /// An image's bytes as an [`Image`], or why this binary can't read them.
 fn decode(bytes: &[u8]) -> Result<Image, String> {
-    let img =
+    let mut img =
         rmp_serde::from_slice::<Image>(bytes).map_err(|e| format!("unreadable image: {e}"))?;
     if img.version != IMAGE_VERSION {
         return Err(format!("image version {} (this binary reads {IMAGE_VERSION})", img.version));
+    }
+    // An older daemon's chats' agents stay out (their sessions are in the same order).
+    if let Ok(old) = rmp_serde::from_slice::<OldImage>(bytes)
+        && old.sessions.len() == img.sessions.len()
+    {
+        let mut keep =
+            old.sessions.iter().map(|o| o.structured.is_none() && o.meta.place.chat.is_none());
+        img.chat_engines = old
+            .sessions
+            .iter()
+            .filter(|o| o.structured.is_some() || o.meta.place.chat.is_some())
+            .filter_map(|o| o.meta.pid)
+            .collect();
+        img.sessions.retain(|_| keep.next().unwrap_or(true));
     }
     Ok(img)
 }
@@ -425,7 +484,10 @@ pub fn take_image(state_dir: &Path) -> Option<Inherited> {
             }
         });
     match parsed {
-        Ok(image) => Some(Inherited { image, rolled_back }),
+        Ok(image) => {
+            end_chat_engines(&image.chat_engines);
+            Some(Inherited { image, rolled_back })
+        }
         Err(why) => {
             let prev = state_dir.join("daemon.prev");
             if !rolled_back
@@ -485,7 +547,6 @@ mod tests {
             done_means_idle: false,
             stale_after_ms: 30_000,
             engine_clocks: [Some(1), None, Some(3)],
-            structured: None,
             typed: crate::typed::StreamsImage::default(),
         };
         Image {
@@ -502,6 +563,7 @@ mod tests {
             written_ms: 1_700_000_001_000,
             counters: [10, 20, 1],
             sends: vec![],
+            chat_engines: Vec::new(),
         }
     }
 
@@ -546,18 +608,48 @@ mod tests {
         assert_eq!(img.sessions[0].meta.name, "build");
     }
 
-    /// An older daemon's session that had a summary and was started structured (both removed
-    /// 2026-11-17) comes across; it keeps running as it is, and resumes in its own UI later.
+    /// An older daemon's session that had a summary (removed 2026-11-17) comes across.
     #[test]
-    fn a_summarized_structured_session_from_an_older_daemon_comes_across() {
+    fn a_summarized_session_from_an_older_daemon_comes_across() {
         let mut v = as_value(&sample());
         let meta = &mut v["sessions"][0]["meta"];
         meta["summary"] = serde_json::json!({ "text": "fixing it", "turn": 2, "at_ms": 1 });
         meta["summarizing"] = true.into();
-        meta["structured"] = "stream-json".into();
         let img = decode(&encode(&v)).expect("it decodes");
-        assert_eq!(img.sessions[0].meta.structured.as_deref(), Some("stream-json"));
-        assert!(img.sessions[0].meta.place.chat.is_none());
+        assert_eq!(img.sessions[0].meta.name, "build");
+        assert!(img.chat_engines.is_empty());
+    }
+
+    /// An older daemon's chats' agents (chats and structured sessions were removed 2026-12-08)
+    /// are left out, and their pids kept to end them; its other sessions come across.
+    #[test]
+    fn an_older_daemons_chat_agents_are_left_out() {
+        let mut v = as_value(&sample());
+        let plain = v["sessions"][0].clone();
+        let mut engine = plain.clone();
+        engine["meta"]["pid"] = 777.into();
+        engine["meta"]["place"]["chat"] = "01jbchat".into();
+        engine["structured"] =
+            serde_json::json!({ "protocol": "stream-json", "fds": [10, 11, 12] });
+        let mut driven = plain.clone();
+        driven["meta"]["pid"] = 778.into();
+        driven["structured"] = serde_json::json!({ "protocol": "app-server" });
+        v["sessions"] = serde_json::json!([engine, plain, driven]);
+        let img = decode(&encode(&v)).expect("it decodes");
+        assert_eq!(img.sessions.len(), 1);
+        assert_eq!(img.sessions[0].meta.pid, Some(4242));
+        assert_eq!(img.chat_engines, [777, 778]);
+    }
+
+    /// What 0.0.102 wrote (each session with its `structured`, chats' agents' drivers, since
+    /// removed) still comes across.
+    #[test]
+    fn an_image_from_before_chats_were_removed_still_decodes() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/handoff-image-v1-0.0.102.msgpack");
+        let img = decode(&std::fs::read(path).unwrap()).expect("it decodes");
+        assert_eq!((img.sessions.len(), img.sessions[0].meta.pid), (1, Some(4242)));
+        assert!(img.chat_engines.is_empty());
     }
 
     /// What the code writes now is what the fixture holds: a change to `Image` that alters the
@@ -639,16 +731,12 @@ mod tests {
         let mut v = as_value(&sample());
         let obj = v.as_object_mut().unwrap();
         obj.remove("counters");
-        let session = obj["sessions"][0].as_object_mut().unwrap().clone();
-        let mut session = session;
-        for k in ["engine_clocks", "structured"] {
-            session.remove(k);
-        }
+        let mut session = obj["sessions"][0].as_object_mut().unwrap().clone();
+        session.remove("engine_clocks");
         obj["sessions"][0] = session.into();
         let img = decode(&encode(&v)).expect("optional fields may be missing");
         assert_eq!(img.counters, [0, 0, 0]);
         assert_eq!(img.sessions[0].engine_clocks, [None, None, None]);
-        assert!(img.sessions[0].structured.is_none());
     }
 
     #[test]

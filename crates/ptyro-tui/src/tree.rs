@@ -33,14 +33,6 @@ pub enum Row {
     Quick(SessionId),
     /// A non-selectable label (`other sessions`).
     Group(String),
-    /// A workspace's CHATS heading (SPEC §22.12); ⏎ folds it, like a project's.
-    Chats(String),
-    /// A chat (its id).
-    Chat(String),
-    /// `＋ new chat` in a workspace with none yet.
-    ChatNew(String),
-    /// `all chats… (N)`: the workspace's chat list.
-    ChatAll(String),
     /// A workspace's SHELLS heading (SPEC §23.6); ⏎ folds it. Its shells are `Session` rows.
     Shells(String),
     /// `＋ new shell` in a workspace with none yet.
@@ -57,16 +49,7 @@ impl Row {
         match self {
             Self::Project(id) | Self::Worktree(id) => Some(id.clone()),
             Self::Workspace(ws) => Some(fold_key(ws)),
-            Self::Chats(ws) => Some(chats_key(ws)),
             Self::Shells(ws) => Some(shells_key(ws)),
-            _ => None,
-        }
-    }
-
-    /// The chat a chat row stands for.
-    pub fn chat(&self) -> Option<&str> {
-        match self {
-            Self::Chat(id) => Some(id),
             _ => None,
         }
     }
@@ -83,11 +66,6 @@ impl Row {
 /// The key a folded workspace has in `collapsed` (never a project's or a worktree's id).
 pub fn fold_key(workspace: &str) -> String {
     format!("ws:{workspace}")
-}
-
-/// The key a workspace's folded CHATS section has in `collapsed`.
-pub fn chats_key(workspace: &str) -> String {
-    format!("chats:{workspace}")
 }
 
 /// The key a workspace's folded SHELLS section has in `collapsed`.
@@ -107,10 +85,6 @@ pub struct Inputs<'a> {
     pub show: Show,
     /// The tab over the sidebar (SPEC §11.2k): one machine and one profile; `None` is `all`.
     pub scope: Option<&'a Scope>,
-    /// Chats not archived, pinned first then the newest (SPEC §22.12).
-    pub chats: &'a [ptyro_core::chats::ChatInfo],
-    /// How many unpinned chats each CHATS section shows; `None`: chats are off.
-    pub recent: Option<usize>,
     /// When each workspace's SHELLS section shows (`[shell] section`, SPEC §23.6).
     pub shells: ShellsSection,
 }
@@ -231,15 +205,12 @@ impl Inputs<'_> {
             })
     }
 
-    /// Every key that folds a row the sidebar can show: workspaces, their CHATS sections,
+    /// Every key that folds a row the sidebar can show: workspaces, their SHELLS sections,
     /// projects and worktrees (`sidebar.fold_all`).
     pub fn fold_keys(&self) -> HashSet<String> {
         let mut keys: HashSet<String> = HashSet::new();
         for ws in self.workspaces {
             keys.insert(fold_key(&ws.name));
-            if self.recent.is_some() {
-                keys.insert(chats_key(&ws.name));
-            }
             if self.shells != ShellsSection::Never {
                 keys.insert(shells_key(&ws.name));
             }
@@ -301,7 +272,6 @@ impl Inputs<'_> {
             rows.push(Row::Workspace(ws.name.clone()));
             if !folded {
                 rows.extend(body);
-                rows.extend(self.chat_rows(&ws.name, honour_collapse));
             }
         }
         rows
@@ -434,52 +404,6 @@ impl Inputs<'_> {
     }
 }
 
-impl Inputs<'_> {
-    /// A workspace's CHATS section: its pinned chats, then the newest `recent`, then `all chats…`
-    /// when there are more; `＋ new chat` when it has none. Other machines' workspaces have one too
-    /// (SPEC §22.11): their chats are mirrored, and a new one is made there.
-    fn chat_rows(&self, ws: &str, honour_collapse: bool) -> Vec<Row> {
-        let Some(recent) = self.recent else { return Vec::new() };
-        let mine: Vec<&ptyro_core::chats::ChatInfo> =
-            self.chats.iter().filter(|c| c.workspace == ws).collect();
-        // Filtered to running or active sessions, chats aren't sessions: only the one last
-        // written to stays, to pick up where you were, and nothing when there is none.
-        if self.filtering() {
-            let Some(last) = mine.iter().max_by_key(|c| c.last_ms) else { return Vec::new() };
-            let mut rows = vec![Row::Chats(ws.to_owned())];
-            if !(honour_collapse && self.collapsed.contains(&chats_key(ws))) {
-                rows.push(Row::Chat(last.id.clone()));
-            }
-            return rows;
-        }
-        let mut rows = vec![Row::Chats(ws.to_owned())];
-        if honour_collapse && self.collapsed.contains(&chats_key(ws)) {
-            return rows;
-        }
-        if mine.is_empty() {
-            rows.push(Row::ChatNew(ws.to_owned()));
-            return rows;
-        }
-        let pinned = mine.iter().filter(|c| c.pinned);
-        let newest = mine.iter().filter(|c| !c.pinned).take(recent);
-        let mut shown = 0;
-        for c in pinned.chain(newest) {
-            rows.push(Row::Chat(c.id.clone()));
-            shown += 1;
-        }
-        if shown < mine.len() {
-            rows.push(Row::ChatAll(ws.to_owned()));
-        }
-        rows
-    }
-
-    /// How many chats a workspace has (`all chats… (N)`): as the chat list counts them,
-    /// without incognito ones.
-    pub fn chat_count(&self, ws: &str) -> usize {
-        self.chats.iter().filter(|c| c.workspace == ws && !c.incognito).count()
-    }
-}
-
 /// Quick terminals, then other sessions, as rows.
 fn tail_rows(quick: &[&SessionInfo], rest: &[&SessionInfo]) -> Vec<Row> {
     quick.iter().map(|s| Row::Quick(s.id)).chain(rest.iter().map(|s| Row::Session(s.id))).collect()
@@ -543,7 +467,6 @@ mod tests {
             turns: 0,
             last_output_ms: None,
             held: false,
-            structured: None,
             task: None,
             last_reply: None,
             command: None,
@@ -551,7 +474,6 @@ mod tests {
             window_title: None,
             quick: false,
             model: None,
-            chat: None,
             loose: false,
             slot: None,
             watch: None,
@@ -623,8 +545,6 @@ mod tests {
             collapsed: &collapsed,
             show: Show::All,
             scope: None,
-            chats: &[],
-            recent: None,
             shells: ShellsSection::Never,
         }
         .rows();
@@ -660,84 +580,6 @@ mod tests {
         }
     }
 
-    fn chat(id: &str, ws: &str, pinned: bool) -> ptyro_core::chats::ChatInfo {
-        ptyro_core::chats::ChatInfo {
-            id: id.into(),
-            handle: id.into(),
-            workspace: ws.into(),
-            machine: None,
-            title: Some(id.into()),
-            title_src: "auto".into(),
-            agent: "claude".into(),
-            profile: "default".into(),
-            tools: "chat".into(),
-            pinned,
-            archived: false,
-            incognito: false,
-            leaf: None,
-            nodes: 2,
-            unread: 0,
-            created_ms: 0,
-            last_ms: 0,
-            cost_micro_usd: 0,
-            status: None,
-            attention: None,
-            engine: None,
-            folders: Vec::new(),
-            best_effort: false,
-        }
-    }
-
-    #[test]
-    fn chats_under_each_workspace_pinned_then_recent_then_all() {
-        let wss = vec![ws("w", "main", &[]), ws("x", "side", &[])];
-        let chats =
-            vec![chat("pin", "main", true), chat("a", "main", false), chat("b", "main", false)];
-        let collapsed = HashSet::new();
-        let i = Inputs {
-            workspaces: &wss,
-            projects: &[],
-            worktrees: &[],
-            sessions: &[],
-            collapsed: &collapsed,
-            chats: &chats,
-            recent: Some(1),
-            shells: ShellsSection::Never,
-            show: Show::All,
-            scope: None,
-        };
-        assert_eq!(
-            i.rows(),
-            vec![
-                Row::Workspace("main".into()),
-                Row::Chats("main".into()),
-                Row::Chat("pin".into()),
-                Row::Chat("a".into()),
-                Row::ChatAll("main".into()),
-                Row::Workspace("side".into()),
-                Row::Chats("side".into()),
-                Row::ChatNew("side".into()),
-            ],
-            "pinned, then the newest `recent`, then `all chats…`; `＋ new chat` where there are none"
-        );
-        assert_eq!(i.chat_count("main"), 3);
-        // Incognito ones aren't counted, as the chat list doesn't list them.
-        let mut more = chats.clone();
-        let mut gone = chat("g", "main", false);
-        gone.incognito = true;
-        more.push(gone);
-        assert_eq!(Inputs { chats: &more, ..i }.chat_count("main"), 3);
-        let mut folded = HashSet::new();
-        folded.insert(chats_key("main"));
-        let rows = Inputs { collapsed: &folded, ..i }.rows();
-        assert!(
-            rows.contains(&Row::Chats("main".into())) && !rows.contains(&Row::Chat("a".into()))
-        );
-        // Off: no section at all.
-        let off = Inputs { recent: None, ..i }.rows();
-        assert!(!off.iter().any(|r| matches!(r, Row::Chats(_) | Row::ChatNew(_))));
-    }
-
     #[test]
     fn every_workspace_stacked_with_its_tree_and_other_sessions() {
         let wss = vec![ws("w", "main", &["p"]), ws("x", "side", &[])];
@@ -758,8 +600,6 @@ mod tests {
             collapsed: &collapsed,
             show: Show::All,
             scope: None,
-            chats: &[],
-            recent: None,
             shells: ShellsSection::Never,
         };
         let rows = i.rows();
@@ -822,8 +662,6 @@ mod tests {
             collapsed: &collapsed,
             show: Show::All,
             scope: None,
-            chats: &[],
-            recent: None,
             shells: ShellsSection::Never,
         };
         let rows = i.rows();
@@ -891,8 +729,6 @@ mod tests {
             collapsed: &collapsed,
             show: Show::All,
             scope: None,
-            chats: &[],
-            recent: None,
             shells: ShellsSection::Never,
         };
         assert_eq!(
@@ -961,8 +797,6 @@ mod tests {
             worktrees: &worktrees,
             sessions: &sessions,
             collapsed: &collapsed,
-            chats: &[],
-            recent: None,
             shells: ShellsSection::Never,
             show,
             scope: None,
@@ -985,23 +819,6 @@ mod tests {
         );
         // Numbering and cycling follow the filter.
         assert_eq!(inputs(Show::Active).sessions(), [working.id, waiting.id, building.id]);
-        // Chats aren't sessions: filtered, only the chat last written to stays, under a
-        // workspace that is listed; the other machine's has none listed, so none.
-        let (mut old, mut new, mut far) =
-            (chat("old", "main", false), chat("new", "main", true), chat("far", "box:main", false));
-        (old.last_ms, new.last_ms, far.last_ms) = (5, 9, 99);
-        let chats = [old, new, far];
-        let with = |show| Inputs { chats: &chats, recent: Some(5), ..inputs(show) }.rows();
-        let rows = with(Show::Active);
-        assert!(
-            rows.contains(&Row::Chats("main".into())) && rows.contains(&Row::Chat("new".into()))
-        );
-        assert!(
-            !rows.contains(&Row::Chat("old".into()))
-                && !rows.contains(&Row::ChatAll("main".into()))
-        );
-        assert!(!rows.contains(&Row::Chat("far".into())), "{rows:?}");
-        assert!(with(Show::All).contains(&Row::Chat("old".into())));
         // A folded project still shows its header, with nothing under it.
         let folded: HashSet<String> = ["p".to_owned()].into();
         let rows = Inputs { collapsed: &folded, ..inputs(Show::Active) }.rows();
@@ -1057,8 +874,6 @@ mod tests {
             collapsed: &collapsed,
             show,
             scope: tab.map(|i| &tabs[i].scope),
-            chats: &[],
-            recent: None,
             shells: ShellsSection::WhenUsed,
         };
         let (me, work, laptop2) = (Some(0), Some(1), Some(2));
@@ -1139,8 +954,6 @@ mod tests {
                 collapsed: &collapsed,
                 show: Show::All,
                 scope: Some(scope),
-                chats: &[],
-                recent: None,
                 shells: ShellsSection::WhenUsed,
             }
             .rows()
@@ -1178,8 +991,6 @@ mod tests {
                 collapsed,
                 show: Show::All,
                 scope: None,
-                chats: &[],
-                recent: None,
                 shells,
             }
             .rows()

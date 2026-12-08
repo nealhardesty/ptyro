@@ -7,7 +7,6 @@
 
 use std::path::PathBuf;
 
-use ptyro_core::chats::{ChatInfo, ChatNode};
 use ptyro_core::input::InputEvent;
 use ptyro_core::model::{
     DiffDoc, GcEntry, ProfileInfo, ProfileReason, ProjectInfo, RemoveOpts, ScriptsInfo,
@@ -22,8 +21,7 @@ use std::collections::BTreeMap;
 
 pub const MAX_FRAME: usize = 16 * 1024 * 1024;
 
-/// The largest message a browser may send `ptyro serve` (H2.7): 4 MiB (a large paste or chat
-/// message), with room for the rest of the request. The limit
+/// The largest message a browser may send `ptyro serve` (H2.7): 4 MiB (a large paste), with room for the rest of the request. The limit
 /// applies before login too (the WebSocket library can't change it afterwards), so it is what an
 /// unauthenticated peer can make the server hold per pending login. Replies are not limited by it.
 pub const MAX_CLIENT_MESSAGE: usize = (4 << 20) + (256 << 10);
@@ -35,89 +33,106 @@ pub struct Version {
 }
 
 /// This build's protocol version. A different `major` is rejected (SPEC §6.3).
-pub const PROTO: Version = Version { major: 1, minor: 64 };
+pub const PROTO: Version = Version { major: 1, minor: 65 };
 
-/// Requests an older ptyro answered and this one no longer has (the pare-down, 2026-11-17): the
-/// request's `t`, and what went. A client that still sends one is told so, not "unreadable".
-pub const RETIRED_REQUESTS: &[(&str, &str)] = &[
-    ("cs", "change sets"),
-    ("run_list", "runs"),
-    ("run_get", "runs"),
-    ("run_events", "runs"),
-    ("run_cancel", "runs"),
-    ("run_retry", "runs"),
-    ("run_fork", "runs"),
-    ("recipe_list", "recipes"),
-    ("recipe_show", "recipes"),
-    ("recipe_run", "recipes"),
-    ("gate_list", "gates"),
-    ("gate_resolve", "gates"),
-    ("fanout", "fan-out"),
-    ("compare", "fan-out"),
-    ("pick", "fan-out"),
-    ("discard", "fan-out"),
-    ("iterate", "fan-out"),
-    ("msg_post", "agent mail"),
-    ("msg_check", "agent mail"),
-    ("msg_ack", "agent mail"),
-    ("msg_list", "agent mail"),
-    ("lease_claim", "file leases"),
-    ("lease_release", "file leases"),
-    ("lease_list", "file leases"),
-    ("radar", "the collision radar"),
-    ("lead_start", "lead agents"),
-    ("lead", "lead agents"),
-    ("worktree_diff", "the diff inspector"),
-    ("worktree_log", "the diff inspector"),
-    ("worktree_commit", "committing from ptyro"),
-    ("worktree_integrate", "integrating worktrees"),
-    ("worktree_finish", "finishing worktrees"),
-    ("pr_get", "pull requests"),
-    ("pr_create", "pull requests"),
-    ("pr_fix", "pull requests"),
-    ("pr_automerge", "pull requests"),
-    ("pr_watch", "pull requests"),
-    ("pr_reply", "pull requests"),
-    ("review_add", "review"),
-    ("review_list", "review"),
-    ("review_remove", "review"),
-    ("review_send", "review"),
-    ("review_queue", "the review queue"),
-    ("review_done", "the review queue"),
-    ("set_verify", "verified-done"),
-    ("scratch_get", "the scratchpad"),
-    ("scratch_put", "the scratchpad"),
-    ("scratch_add", "the scratchpad"),
-    ("scratch_todo", "the scratchpad"),
-    ("scratch_mark", "the scratchpad"),
-    ("scratch_history", "the scratchpad"),
-    ("scratch_restore", "the scratchpad"),
-    ("scratch_pane", "the scratchpad"),
-    ("inbox", "the inbox"),
-    ("inbox_mark", "the inbox"),
-    ("worktree_archive", "archived worktrees"),
-    ("worktree_restore", "archived worktrees"),
-    ("worktree_archive_delete", "archived worktrees"),
-    ("worktree_archive_get", "archived worktrees"),
-    ("worktree_archives", "archived worktrees"),
-    ("worktree_pair", "pair mode"),
-    ("worktree_lock", "locking worktrees by hand"),
-    ("worktree_rename_branch", "renaming a worktree's branch"),
-    ("project_suggest", "setup suggestions"),
-    ("project_line_endings", "rewriting scripts' line endings"),
-    ("convert", "structured sessions (`convert`, `new --structured`)"),
-    ("chat_get", "structured sessions' chat view"),
-    ("summarize", "session summaries"),
-    ("adopt", "adopting an agent started by hand"),
-    ("report", "`ptyro report`"),
-    ("replay", "replaying recordings"),
-    ("export", "exporting recordings"),
-    ("chat_branch", "chat branches"),
-    ("chat_fork", "forks and side chats"),
-    ("chat_presets", "chat tool presets"),
-    ("chat_compare", "comparing agents' answers"),
-    ("chat_pick", "comparing agents' answers"),
-    ("chat_import", "importing the agents' own histories"),
+/// Requests an older ptyro answered and this one no longer has (the pare-down, 2026-11-17;
+/// chats, 2026-12-08): the request's `t`, what went, and when. A client that still sends one is
+/// told so, not "unreadable".
+pub const RETIRED_REQUESTS: &[(&str, &str, &str)] = &[
+    ("cs", "change sets", "2026-11-17"),
+    ("run_list", "runs", "2026-11-17"),
+    ("run_get", "runs", "2026-11-17"),
+    ("run_events", "runs", "2026-11-17"),
+    ("run_cancel", "runs", "2026-11-17"),
+    ("run_retry", "runs", "2026-11-17"),
+    ("run_fork", "runs", "2026-11-17"),
+    ("recipe_list", "recipes", "2026-11-17"),
+    ("recipe_show", "recipes", "2026-11-17"),
+    ("recipe_run", "recipes", "2026-11-17"),
+    ("gate_list", "gates", "2026-11-17"),
+    ("gate_resolve", "gates", "2026-11-17"),
+    ("fanout", "fan-out", "2026-11-17"),
+    ("compare", "fan-out", "2026-11-17"),
+    ("pick", "fan-out", "2026-11-17"),
+    ("discard", "fan-out", "2026-11-17"),
+    ("iterate", "fan-out", "2026-11-17"),
+    ("msg_post", "agent mail", "2026-11-17"),
+    ("msg_check", "agent mail", "2026-11-17"),
+    ("msg_ack", "agent mail", "2026-11-17"),
+    ("msg_list", "agent mail", "2026-11-17"),
+    ("lease_claim", "file leases", "2026-11-17"),
+    ("lease_release", "file leases", "2026-11-17"),
+    ("lease_list", "file leases", "2026-11-17"),
+    ("radar", "the collision radar", "2026-11-17"),
+    ("lead_start", "lead agents", "2026-11-17"),
+    ("lead", "lead agents", "2026-11-17"),
+    ("worktree_diff", "the diff inspector", "2026-11-17"),
+    ("worktree_log", "the diff inspector", "2026-11-17"),
+    ("worktree_commit", "committing from ptyro", "2026-11-17"),
+    ("worktree_integrate", "integrating worktrees", "2026-11-17"),
+    ("worktree_finish", "finishing worktrees", "2026-11-17"),
+    ("pr_get", "pull requests", "2026-11-17"),
+    ("pr_create", "pull requests", "2026-11-17"),
+    ("pr_fix", "pull requests", "2026-11-17"),
+    ("pr_automerge", "pull requests", "2026-11-17"),
+    ("pr_watch", "pull requests", "2026-11-17"),
+    ("pr_reply", "pull requests", "2026-11-17"),
+    ("review_add", "review", "2026-11-17"),
+    ("review_list", "review", "2026-11-17"),
+    ("review_remove", "review", "2026-11-17"),
+    ("review_send", "review", "2026-11-17"),
+    ("review_queue", "the review queue", "2026-11-17"),
+    ("review_done", "the review queue", "2026-11-17"),
+    ("set_verify", "verified-done", "2026-11-17"),
+    ("scratch_get", "the scratchpad", "2026-11-17"),
+    ("scratch_put", "the scratchpad", "2026-11-17"),
+    ("scratch_add", "the scratchpad", "2026-11-17"),
+    ("scratch_todo", "the scratchpad", "2026-11-17"),
+    ("scratch_mark", "the scratchpad", "2026-11-17"),
+    ("scratch_history", "the scratchpad", "2026-11-17"),
+    ("scratch_restore", "the scratchpad", "2026-11-17"),
+    ("scratch_pane", "the scratchpad", "2026-11-17"),
+    ("inbox", "the inbox", "2026-11-17"),
+    ("inbox_mark", "the inbox", "2026-11-17"),
+    ("worktree_archive", "archived worktrees", "2026-11-17"),
+    ("worktree_restore", "archived worktrees", "2026-11-17"),
+    ("worktree_archive_delete", "archived worktrees", "2026-11-17"),
+    ("worktree_archive_get", "archived worktrees", "2026-11-17"),
+    ("worktree_archives", "archived worktrees", "2026-11-17"),
+    ("worktree_pair", "pair mode", "2026-11-17"),
+    ("worktree_lock", "locking worktrees by hand", "2026-11-17"),
+    ("worktree_rename_branch", "renaming a worktree's branch", "2026-11-17"),
+    ("project_suggest", "setup suggestions", "2026-11-17"),
+    ("project_line_endings", "rewriting scripts' line endings", "2026-11-17"),
+    ("convert", "structured sessions (`convert`, `new --structured`)", "2026-11-17"),
+    ("chat_get", "structured sessions' chat view", "2026-11-17"),
+    ("summarize", "session summaries", "2026-11-17"),
+    ("adopt", "adopting an agent started by hand", "2026-11-17"),
+    ("report", "`ptyro report`", "2026-11-17"),
+    ("replay", "replaying recordings", "2026-11-17"),
+    ("export", "exporting recordings", "2026-11-17"),
+    ("chat_branch", "chat branches", "2026-11-17"),
+    ("chat_fork", "forks and side chats", "2026-11-17"),
+    ("chat_presets", "chat tool presets", "2026-11-17"),
+    ("chat_compare", "comparing agents' answers", "2026-11-17"),
+    ("chat_pick", "comparing agents' answers", "2026-11-17"),
+    ("chat_import", "importing the agents' own histories", "2026-11-17"),
+    ("chat_new", "chats", "2026-12-08"),
+    ("chat_list", "chats", "2026-12-08"),
+    ("chat_read", "chats", "2026-12-08"),
+    ("chat_send", "chats", "2026-12-08"),
+    ("chat_retry", "chats", "2026-12-08"),
+    ("chat_edit", "chats", "2026-12-08"),
+    ("chat_search", "chats", "2026-12-08"),
+    ("chat_find", "chats", "2026-12-08"),
+    ("chat_answer", "chats", "2026-12-08"),
+    ("chat_stop", "chats", "2026-12-08"),
+    ("chat_update", "chats", "2026-12-08"),
+    ("chat_delete", "chats", "2026-12-08"),
+    ("chat_export", "chats", "2026-12-08"),
+    ("chat_task", "chats", "2026-12-08"),
+    ("chat_subscribe", "chats", "2026-12-08"),
+    ("chat_unsubscribe", "chats", "2026-12-08"),
 ];
 
 /// A checkpoint of a session's worktree, taken after an agent turn (SPEC §15.3).
@@ -136,17 +151,18 @@ pub struct Checkpoint {
     pub files: u32,
 }
 
-/// What a request this ptyro no longer has did (see [`RETIRED_REQUESTS`]): `the scratchpad`.
-pub fn retired_what(t: &str) -> Option<&'static str> {
-    RETIRED_REQUESTS.iter().find(|(name, _)| *name == t).map(|(_, what)| *what)
+/// What a request this ptyro no longer has did, and the day it went (see
+/// [`RETIRED_REQUESTS`]): `("the scratchpad", "2026-11-17")`.
+pub fn retired_what(t: &str) -> Option<(&'static str, &'static str)> {
+    RETIRED_REQUESTS.iter().find(|(name, ..)| *name == t).map(|(_, what, when)| (*what, *when))
 }
 
 /// The answer to a request this ptyro no longer has (see [`RETIRED_REQUESTS`]); `None` for any
 /// other `t`.
 pub fn retired_request(t: &str) -> Option<Error> {
-    let what = retired_what(t)?;
+    let (what, when) = retired_what(t)?;
     Some(Error::invalid(format!(
-        "this ptyro no longer has {what} (removed 2026-11-17); the client that asked is older than the daemon: update it (`ptyro update`)"
+        "this ptyro no longer has {what} (removed {when}); the client that asked is older than the daemon: update it (`ptyro update`)"
     )))
 }
 
@@ -854,93 +870,7 @@ pub enum Request {
         #[serde(default)]
         turn: Option<u32>,
     },
-    // ── Chats (1.22, SPEC §22.14). A `chat` is an address: `7f3k`, `c:7f3k`, a title that
-    // matches one chat, `@last`, or `laptop2:c:7f3k` for another machine's. ──
-    /// A new chat (in the workspace given, else `main`); with `prompt`, its first message.
-    ChatNew {
-        #[serde(default)]
-        workspace: Option<String>,
-        /// `agent` or `agent@profile`; default `[chat] agent`.
-        #[serde(default)]
-        agent: Option<String>,
-        #[serde(default)]
-        title: Option<String>,
-        #[serde(default)]
-        prompt: Option<String>,
-        /// Nothing of it is written; it ends with its agent (1.23, SPEC §22.9). `None` (1.25):
-        /// as `[chat] incognito` says; `Some(false)` keeps it even when that is on.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        incognito: Option<bool>,
-        /// Folders it may read (1.24, SPEC §22.5).
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        folders: Vec<String>,
-    },
-    /// Chats, pinned first then the newest: one workspace's, or every one's with `all`.
-    ChatList {
-        #[serde(default)]
-        workspace: Option<String>,
-        #[serde(default)]
-        all: bool,
-        #[serde(default)]
-        pinned: bool,
-        #[serde(default)]
-        archived: bool,
-        #[serde(default)]
-        limit: Option<u32>,
-    },
-    /// A chat and its conversation.
-    ChatRead {
-        chat: String,
-        /// Only part of them, oldest first (1.25): from the `from`-th node (0: the first), at
-        /// most `limit` (a chat too big for one reply is read so; fewer than `limit` is the end).
-        #[serde(default)]
-        from: Option<u32>,
-        #[serde(default)]
-        limit: Option<u32>,
-    },
-    /// A message to a chat; its agent starts (or carries on) to answer it.
-    ChatSend {
-        chat: String,
-        text: String,
-    },
-    /// Ask again: a new answer replaces the last one (1.47, SPEC §22.7). `node`, when given, is
-    /// the last message or a node of its answer: an earlier one is refused.
-    ChatRetry {
-        chat: String,
-        #[serde(default)]
-        node: Option<String>,
-    },
-    /// Say it differently: `text` replaces the person's last message `node` (and its answer),
-    /// answered afresh (1.47). An earlier message is refused.
-    ChatEdit {
-        chat: String,
-        node: String,
-        text: String,
-    },
-    /// Search every chat's messages and titles (SPEC §22.10). `query` takes words, `"phrases"`,
-    /// `-word`, `prefix*`, `agent:`, `since:`, `workspace:`. `machines`: linked machines too.
-    ChatSearch {
-        query: String,
-        #[serde(default)]
-        chat: Option<String>,
-        #[serde(default)]
-        workspace: Option<String>,
-        #[serde(default)]
-        agent: Option<String>,
-        #[serde(default)]
-        pinned: bool,
-        #[serde(default)]
-        archived: bool,
-        #[serde(default)]
-        limit: Option<u32>,
-        #[serde(default)]
-        machines: bool,
-        /// Only that profile's chats (1.25): a chat's history tools asking another machine
-        /// (SPEC §22.10), whose `[chat] history_scope` is its profile, named as both have it.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        profile: Option<String>,
-    },
-    /// Search the knowledge base and the chats (1.54, SPEC §25.8, §25.14; on this machine,
+    /// Search the knowledge base (1.54, SPEC §25.8, §25.14; on this machine,
     /// and on every linked one with `machines`, 1.57):
     /// agent sessions, and whatever else is kept, best first. `query` is the search box's:
     /// words, `"phrases"`, `-word`, `prefix*`, `kind:`, `project:`, `since:`, `before:`,
@@ -983,8 +913,7 @@ pub enum Request {
         profile: Option<String>,
         /// Only what was kept of this ptyro session (its id; 1.63): a search within a row's
         /// history, as `KbRecent.session` lists it. A session is one machine's: with it (or
-        /// `worktree`) no other machine is asked unless `machine` names one, and no chat is
-        /// found.
+        /// `worktree`) no other machine is asked unless `machine` names one.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         session: Option<String>,
         /// Only what happened in this worktree (its id; 1.63).
@@ -993,7 +922,7 @@ pub enum Request {
     },
     /// Open an address a search gave (1.54): `k:7f3k/12` with `before` and `after` of its
     /// neighbours (`None`: 2 each), or `k:7f3k`, the item from its start (`after`: how many
-    /// pieces, `None`: all). A chat's address (`c:…`) is `ChatRead`'s. Another machine's
+    /// pieces, `None`: all). Another machine's
     /// (`laptop2:k:7f3k/12`, 1.57) is read there. → `KbDoc`.
     KbRead {
         addr: String,
@@ -1161,8 +1090,8 @@ pub enum Request {
         machine: Option<String>,
     },
     /// Read what the agents kept before ptyro did (1.59, `ptyro ingest --history`): every
-    /// conversation in each profile's Claude Code and Codex folders that is not kept
-    /// already, not forgotten, not private, not a chat's and not older than
+    /// conversation in each profile's Claude Code and Codex folders, and Antigravity's, that is not kept
+    /// already, not forgotten, not private and not older than
     /// `kb.retain_days`. `agent`: only that agent's; `profile`: only that profile's;
     /// `since_ms`: only files written since. `dry_run`: count, and read nothing.
     /// → `KbHistory`.
@@ -1178,82 +1107,6 @@ pub enum Request {
         /// A linked machine's instead of this one's (1.60, SPEC §25.11): its name.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         machine: Option<String>,
-    },
-    /// Ask your chats a question: an incognito chat whose agent has only the chat history tools
-    /// answers it, citing `c:7f3k/node` (SPEC §22.10).
-    ChatFind {
-        question: String,
-        #[serde(default)]
-        agent: Option<String>,
-        #[serde(default)]
-        workspace: Option<String>,
-    },
-    /// Answer the chat's open permission request: `allow`, `always` or `deny`. `node` (1.25):
-    /// the card answered; another one waiting (or none) refuses it, so a double tap or a card
-    /// answered elsewhere never decides the next request.
-    ChatAnswer {
-        chat: String,
-        decision: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        node: Option<String>,
-    },
-    /// Stop the answer being written.
-    ChatStop {
-        chat: String,
-    },
-    /// Change a chat: its title (empty: none), pin, archive, agent, folders.
-    ChatUpdate {
-        chat: String,
-        #[serde(default)]
-        title: Option<String>,
-        #[serde(default)]
-        pinned: Option<bool>,
-        #[serde(default)]
-        archived: Option<bool>,
-        #[serde(default)]
-        agent: Option<String>,
-        /// The folders it may read, all of them (empty: none; 1.24).
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        folders: Option<Vec<String>>,
-        /// The person agreed to switch to an agent under another profile than the chat's
-        /// (`NeedsConfirmation`, 1.25).
-        #[serde(default)]
-        confirmed: bool,
-        /// A new automatic title instead of `title` (1.38). Before 1.38 an empty `title` asked
-        /// for one; now it clears the title, as `Retitle` does for a session or a worktree.
-        #[serde(default)]
-        auto_title: bool,
-    },
-    /// `chat` is an exact address (a handle, an id, `@last`): never a title (1.38). Unconfirmed,
-    /// the daemon asks first: `NeedsConfirmation`, naming the chat and what goes (1.38).
-    ChatDelete {
-        chat: String,
-        #[serde(default)]
-        confirmed: bool,
-    },
-    /// The conversation as Markdown (`md`) or JSON (`json`).
-    ChatExport {
-        chat: String,
-        #[serde(default)]
-        format: String,
-    },
-    /// Make it a task (1.24, SPEC §22.7): an agent session in a new worktree of `project`, its
-    /// first prompt the chat's conversation and last answer. Answered like `WorktreeNew`.
-    ChatTask {
-        chat: String,
-        /// Default: the only project of the chat's workspace.
-        #[serde(default)]
-        project: Option<String>,
-        /// `agent` or `agent@profile`; default: the chat's agent.
-        #[serde(default)]
-        agent: Option<String>,
-        /// The worktree's name; default: from the chat's title.
-        #[serde(default)]
-        name: Option<String>,
-        /// The person agreed to what the daemon asked (`NeedsConfirmation`): the task runs
-        /// under another profile than the chat's, or a profile guard (SPEC §22.7).
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        confirmed: bool,
     },
 }
 
@@ -1290,11 +1143,8 @@ pub struct DaemonDoctor {
     /// The daemon's config failed to load and it runs on defaults.
     #[serde(default)]
     pub config_error: Option<String>,
-    /// `chat.db`: what it holds, or why it can't be opened (SPEC §22.4).
-    #[serde(default)]
-    pub chats: Option<String>,
-    /// Meaning search: off, downloading, how many messages it has embedded, or why it can't
-    /// run (SPEC §22.10).
+    /// Meaning search: off, downloading, how many pieces it has embedded, or why it can't
+    /// run (SPEC §25.8).
     #[serde(default)]
     pub meaning: Option<String>,
     /// `kb.db`, the knowledge base: what it holds, or why it can't be opened (SPEC §25.4).
@@ -1682,27 +1532,10 @@ pub enum Reply {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         replaced: Option<DeviceInfo>,
     },
-    Chat {
-        info: ChatInfo,
-    },
-    Chats {
-        chats: Vec<ChatInfo>,
-        /// A new chat is incognito unless the person says otherwise (`[chat] incognito`; 1.47,
-        /// before in `ChatPresets`).
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        incognito: bool,
-    },
-    /// A chat and nodes of it, oldest first (1.23).
-    ChatTranscript {
-        info: ChatInfo,
-        nodes: Vec<ChatNode>,
-    },
-    /// Search hits, best first (1.23).
-    ChatHits {
-        hits: Vec<ptyro_core::chats::ChatHit>,
-    },
     /// What a search of the knowledge base found, best first (1.54).
     KbHits {
+        /// (A hit of a kind this ptyro doesn't have, an older machine's chat, is left out.)
+        #[serde(deserialize_with = "ptyro_core::kb::search::known_hits")]
         hits: Vec<ptyro_core::kb::search::KbHit>,
         /// Why it was by words alone when the query didn't ask for that: meaning search is
         /// off, or its model isn't here yet.
@@ -1934,14 +1767,6 @@ pub enum ClientMsg {
         terminal_focused: bool,
     },
     Ping,
-    /// Follow a chat (1.22): its conversation, then each change (`ServerMsg::ChatLive`). Being
-    /// shown clears its unread count.
-    ChatSubscribe {
-        chat: String,
-    },
-    ChatUnsubscribe {
-        chat: String,
-    },
 }
 
 /// One numbered input event of a [`ClientMsg::Keys`] (1.52).
@@ -2159,15 +1984,6 @@ pub enum DomainEvent {
     EventsLost {
         count: u64,
     },
-    /// A chat was made or changed: title, pin, status, unread (1.22).
-    ChatUpdated {
-        info: ChatInfo,
-    },
-    ChatRemoved {
-        id: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        machine: Option<String>,
-    },
     /// The knowledge base changed (1.56, SPEC §25.14): something new can be found (an item
     /// written or grown), or something went (forgotten, expired). `kinds`: the kinds of the
     /// items that changed. It says nothing of what they hold: a client that shows the Library
@@ -2266,17 +2082,6 @@ pub enum ServerMsg {
         reason: String,
     },
     Pong,
-    /// A followed chat (1.22): its conversation on subscribe and when it is reloaded (`reset`:
-    /// a retry or an edit replaced the last turn), then the items that changed. Item ids are
-    /// node ids.
-    ChatLive {
-        /// The chat's full id.
-        chat: String,
-        rev: u64,
-        #[serde(default)]
-        reset: bool,
-        items: Vec<ptyro_core::chat::ChatItem>,
-    },
     /// Keys of a `stream` (1.52, `ClientMsg::Keys`): every number up to `upto` is settled (typed,
     /// or refused), and `refused` says which weren't typed, and why: this message's, and those
     /// of keys it brought again (that answer may have been lost with its connection).
@@ -2471,7 +2276,7 @@ mod tests {
         round_trip(Request::KbSearch {
             query: "retry policy kind:session".into(),
             project: Some("ptyro".into()),
-            kinds: vec![HitKind::Session, HitKind::Chat],
+            kinds: vec![HitKind::Session, HitKind::Note],
             since_ms: Some(1),
             before_ms: Some(2),
             limit: Some(5),
@@ -2696,9 +2501,8 @@ mod tests {
             hits: vec![KbHit {
                 addr: "k:7f3k/1".into(),
                 item: "01JB0000000000000000007F3K".into(),
-                idx: Some(1),
-                node: None,
-                uri: Some("session://claude/c1".into()),
+                idx: 1,
+                uri: "session://claude/c1".into(),
                 kind: HitKind::Session,
                 part: "user".into(),
                 title: Some("retry policy".into()),

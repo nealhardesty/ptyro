@@ -264,7 +264,6 @@ console.log("setup: ok");
 {
   const noAgent = "No coding agent is installed: `ptyro setup` installs one (Claude Code, Codex or OpenCode)";
   assert.deepEqual(setupOffer(noAgent), []);
-  assert.deepEqual(setupOffer("No agent that can chat is installed: `ptyro setup` installs one (Claude Code, Codex or OpenCode)"), []);
   assert.deepEqual(setupOffer("codex isn't installed (codex is nowhere ptyro looks): `ptyro install codex` installs it"), ["codex"]);
   assert.deepEqual(setupOffer("gh not found (optional): starting work from a GitHub issue (`--issue`) needs it; `ptyro install gh` installs it"), ["gh"]);
   assert.equal(setupOffer("setup is running already: `ptyro install` (process 42)"), null);

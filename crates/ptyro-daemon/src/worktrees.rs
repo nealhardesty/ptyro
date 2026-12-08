@@ -563,7 +563,6 @@ impl Daemon {
                 agent: None,
                 script: Some(role),
                 quick: false,
-                chat: None,
                 unrecorded: false,
                 private: false,
             },

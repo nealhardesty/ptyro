@@ -18,6 +18,10 @@ use crate::keymap::{Command, Table};
 use crate::palette::{Item, Palette, Target};
 use crate::tree::Row;
 
+/// Where a click on the SHELLS heading (` ▾ SHELLS  ＋`) is past its name: from there it
+/// starts a shell, as its `＋` says; before it, the heading folds.
+pub(crate) const HEADING_PLUS: u16 = 8;
+
 impl App {
     /// The workspace SHELLS keys act on: the selected row's (in the sidebar), else the focused
     /// session's, else the one shown.

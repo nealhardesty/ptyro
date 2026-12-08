@@ -1,0 +1,23 @@
+{
+  "artifactDirectoryPath": "/home/u/.gemini/antigravity-cli/brain/9fd2bf41-c8d3-4929-821e-f72954c34501",
+  "conversationId": "9fd2bf41-c8d3-4929-821e-f72954c34501",
+  "cwd": "/home/u/src/demo",
+  "hookEventName": "PreToolUse",
+  "lastUserInput": "Use the shell to run exactly this command and report its output: curl -s -o /dev/null -w ptyro-probe-%{http_code} https://example.com",
+  "modelName": "gemini-4-neon-high",
+  "rootConversationId": "9fd2bf41-c8d3-4929-821e-f72954c34501",
+  "stepIdx": 2,
+  "toolCall": {
+    "args": {
+      "CommandLine": "curl -s -o /dev/null -w ptyro-probe-%{http_code} https://example.com",
+      "WaitMsBeforeAsync": 5000,
+      "toolSummary": "Run curl probe command"
+    },
+    "id": "call_16951299666083797032",
+    "name": "run_command"
+  },
+  "transcriptPath": "/home/u/.gemini/antigravity-cli/brain/9fd2bf41-c8d3-4929-821e-f72954c34501/.system_generated/logs/transcript_full.jsonl",
+  "workspacePaths": [
+    "/home/u/src/demo"
+  ]
+}

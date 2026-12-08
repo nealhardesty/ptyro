@@ -343,7 +343,7 @@ impl App {
             _ => {}
         }
         let path = l.root().map(|r| r.root.path.clone());
-        self.chat_panel = Some(ChatPanel::Library(l));
+        self.over = Some(Over::Library(l));
         match act {
             Some('1') => self.library_tab(Tab::Search),
             Some('2') => self.library_tab(Tab::Notes),
@@ -644,9 +644,10 @@ impl App {
     /// The backfill's form: everything `ptyro ingest --history` takes.
     pub(crate) fn open_backfill_form(&mut self) {
         let agents = vec![
-            (String::new(), "Claude Code's and Codex's".to_owned()),
+            (String::new(), "every agent's".to_owned()),
             ("claude".to_owned(), "Claude Code's".to_owned()),
             ("codex".to_owned(), "Codex's".to_owned()),
+            ("agy".to_owned(), "Antigravity's".to_owned()),
         ];
         let mut profiles = vec![(String::new(), "every profile's folders".to_owned())];
         profiles.extend(

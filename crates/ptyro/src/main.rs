@@ -10,7 +10,6 @@ compile_error!(
 
 mod about;
 mod agents;
-mod chat;
 mod checkpoint;
 mod cli;
 mod complete;
@@ -145,7 +144,7 @@ const REMOVED_COMMANDS: &[(&[&str], &str, &str)] = &[
     (
         &["integrations"],
         "Gemini and Antigravity extensions",
-        "Claude Code, Codex and OpenCode need nothing installed for ptyro",
+        "Claude Code, Codex, Antigravity and OpenCode need nothing installed for ptyro",
     ),
     (
         &["cs", "changeset"],
@@ -197,6 +196,11 @@ const REMOVED_COMMANDS: &[(&[&str], &str, &str)] = &[
         "`ptyro read SESSION --scrollback` prints what a session shows",
     ),
     (&["convert"], "it switched an agent between chat view and its own UI", ""),
+    (
+        &["chat", "chats"],
+        "chats with your agents (removed 2026-12-08)",
+        "start an agent with `ptyro new`; `ptyro recall` still searches what your agents did",
+    ),
     (&["summarize"], "one-line session summaries", "`ptyro status` says what every agent is doing"),
     (&["retitle"], "it is part of rename now", "`ptyro rename SESSION --title TITLE`"),
     (
@@ -268,15 +272,10 @@ const REMOVED_PARTS: &[(&[&str], &[&str], &str, &str)] = &[
         "commit them on a branch and check that out: `ptyro wt new --branch B --existing`",
     ),
     (&["new"], &["--verify"], "verified-done checks", ""),
-    (&["new"], &["--structured"], "structured sessions (an agent in chat view)", "`ptyro chat`"),
+    (&["new"], &["--structured"], "structured sessions (an agent in chat view)", ""),
     (&["new"], &["--lead", "--lead-agent", "--max-workers"], "lead agents", ""),
     (&["new"], &["--unqueued"], "the review queue", ""),
-    (
-        &["chat"],
-        &["--preset", "--tools", "--compare"],
-        "tool presets and comparing agents",
-        "every chat searches the web and reads the folders you give it (`--folder DIR`)",
-    ),
+    (&["list", "ls"], &["--chats"], "the agents answering chats (chats were removed)", ""),
 ];
 
 /// The error for a removed subcommand or flag of a command that stays (`ptyro wt archive x`,
@@ -375,7 +374,7 @@ enum Cmd {
         /// Print the session as JSON (doesn't attach)
         #[arg(long)]
         json: bool,
-        /// Start an agent: claude, codex, opencode, or one from [agents]; `claude@work`
+        /// Start an agent: claude, codex, agy, opencode, or one from [agents]; `claude@work`
         /// picks a profile too
         #[arg(short, long, add = ArgValueCandidates::new(complete::agents))]
         agent: Option<String>,
@@ -477,9 +476,6 @@ enum Cmd {
         /// workspace's)
         #[arg(long, value_name = "PROFILE", add = ArgValueCandidates::new(complete::scope_profiles))]
         profile: Option<String>,
-        /// Also the agents answering chats (hidden otherwise)
-        #[arg(long)]
-        chats: bool,
     },
     /// Kill sessions now: SIGKILL, no chance to clean up. They stay listed (`rm` forgets them).
     /// SESSION may be a selector: `@all`, `@live`, `@exited`, `@blocked`, `build-*`, `a,b`…
@@ -638,15 +634,9 @@ enum Cmd {
         #[command(subcommand)]
         cmd: checkpoint::CheckpointCmd,
     },
-    /// MCP server with the knowledge base's tools (`recall`, `recall_read`) for an agent's
-    /// session, and the chat history tools (`chat_search`, `chat_read`, `chat_list`) for a
-    /// chat's agent (started for you)
-    Mcp {
-        /// The chat history tools, as a chat's agent gets them (a bare `ptyro mcp` in an
-        /// agent's session serves the knowledge base's)
-        #[arg(long, hide = true)]
-        chat: bool,
-    },
+    /// MCP server with the knowledge base's tools (`recall`, `recall_read`, `remember`) for an
+    /// agent's session (started for you)
+    Mcp,
     /// Bridge stdin/stdout to this machine's daemon (what `--remote` runs over ssh)
     Proxy,
     /// Your workspace's SHELLS: numbered terminals (any command) that belong to no worktree,
@@ -677,19 +667,7 @@ enum Cmd {
         #[arg(long, requires = "read", num_args = 0..=1)]
         scrollback: Option<Option<u32>>,
     },
-    /// Chats with your agents: `ptyro chat "a question"` asks and keeps it (the CHATS section of
-    /// the TUI and the web show it too); `ptyro chat ask` answers once and keeps nothing. A
-    /// question whose first word is a subcommand (`show me how…`, `find`, `set`) needs quotes or
-    /// `ptyro chat new`
-    #[command(args_conflicts_with_subcommands = true)]
-    Chat {
-        #[command(subcommand)]
-        cmd: Option<chat::ChatCmd>,
-        /// A new chat's first message and options (the same as `ptyro chat new …`)
-        #[command(flatten)]
-        new: chat::NewArgs,
-    },
-    /// Search everything ptyro kept, here and in your chats: what you asked your agents, what
+    /// Search everything ptyro kept: what you asked your agents, what
     /// they answered and did. `ptyro recall retry policy`; `ptyro kb show` opens a hit
     Recall {
         #[command(flatten)]
@@ -851,11 +829,11 @@ enum Cmd {
     /// preferences and repositories, written to your config
     Setup {
         /// Ask nothing: install what --agents and --tools name (with neither, the defaults: Claude
-        /// Code, Codex, git, GitHub CLI). A step that needs administrator rights runs only if it
+        /// Code, Codex, Antigravity, git, GitHub CLI). A step that needs administrator rights runs only if it
         /// can without a password prompt; otherwise it is reported with its command
         #[arg(short, long)]
         yes: bool,
-        /// The agents to tick: claude, codex, opencode (comma-separated; `none`)
+        /// The agents to tick: claude, codex, agy, opencode (comma-separated; `none`)
         #[arg(long, value_delimiter = ',', value_name = "NAMES")]
         agents: Option<Vec<String>>,
         /// The tools to tick: git, gh, node (comma-separated; `none`)
@@ -880,7 +858,7 @@ enum Cmd {
     /// offered the move to the recommended installer, which asks first; with --yes it is left as
     /// it is (updated the way it's installed) unless --move
     Install {
-        /// claude, codex, opencode, git, gh, node
+        /// claude, codex, agy, opencode, git, gh, node
         #[arg(required = true, value_name = "NAME")]
         names: Vec<String>,
         /// Don't ask first; a step that needs administrator rights runs only if it can without a
@@ -910,7 +888,7 @@ enum Cmd {
     /// way it was installed: `ptyro update`, `ptyro update codex`, `ptyro update ptyro`;
     /// `--check` only looks
     Update {
-        /// claude, codex, opencode, ptyro (default: every one with a newer version,
+        /// claude, codex, agy, opencode, ptyro (default: every one with a newer version,
         /// less what `updates.ignore` skips)
         #[arg(value_name = "NAME")]
         names: Vec<String>,
@@ -932,7 +910,7 @@ enum Cmd {
     /// Log in to the agents and the GitHub CLI, one account each: each tool's own sign-in, in
     /// this terminal, confirmed by its own status command (ptyro never sees a credential)
     Login {
-        /// claude, codex, opencode, gh (default: every one installed that isn't
+        /// claude, codex, agy, opencode, gh (default: every one installed that isn't
         /// logged in)
         #[arg(value_name = "NAME")]
         names: Vec<String>,
@@ -1061,7 +1039,7 @@ enum Cmd {
         #[arg(long)]
         restore: bool,
     },
-    /// Rate limits and usage per profile (Claude, Codex)
+    /// Rate limits and usage per profile (Claude, Codex, Antigravity)
     Usage {
         #[arg(long)]
         json: bool,
@@ -1574,7 +1552,9 @@ mod tests {
             assert!(said(&["ptyro", c, "ls"]).is_some(), "{c}");
         }
         assert_eq!(said(&["ptyro", "setup"]), None);
-        assert_eq!(said(&["ptyro", "chat", "new", "backup"]), None, "only the command word");
+        let chat = said(&["ptyro", "chat", "a question"]).unwrap();
+        assert!(chat.contains("`ptyro chat` was removed") && chat.contains("ptyro new"), "{chat}");
+        assert_eq!(said(&["ptyro", "send", "s", "backup"]), None, "only the command word");
         assert_eq!(said(&["ptyro"]), None);
     }
 
@@ -1608,10 +1588,8 @@ mod tests {
                 );
                 let e = err(&["ptyro", "new", "fix it", "--verify=cargo test"]);
                 assert!(e.contains("`ptyro new --verify` was removed"), "{e}");
-                assert!(
-                    err(&["ptyro", "chat", "new", "--preset", "none", "hi"])
-                        .contains("`--folder DIR`")
-                );
+                let e = err(&["ptyro", "ls", "--chats"]);
+                assert!(e.contains("`ptyro ls --chats` was removed"), "{e}");
                 // Mistyped, not removed: clap's own words.
                 let e = err(&["ptyro", "wt", "rename", "x", "--titel", "y"]);
                 assert!(!e.contains("was removed"), "{e}");
@@ -1783,7 +1761,7 @@ mod tests {
     #[test]
     fn starting_a_session_takes_detach_and_name_alike() {
         let flags = every_flag();
-        for cmd in ["ptyro new", "ptyro wt new", "ptyro shells new", "ptyro chat task"] {
+        for cmd in ["ptyro new", "ptyro wt new", "ptyro shells new"] {
             for (short, long) in [('d', "detach"), ('n', "name")] {
                 assert!(
                     flags.iter().any(|(p, s, l, _)| p == cmd

@@ -6,7 +6,6 @@ mod agents;
 mod approvals;
 mod autoreg;
 mod background;
-mod chats;
 mod checkpoints;
 mod conn;
 mod daemon;
@@ -35,7 +34,6 @@ mod session;
 mod setup;
 mod shells;
 mod sidecar;
-mod structured;
 mod typed;
 mod usage;
 mod watchdog;
@@ -388,7 +386,6 @@ async fn serve(
     daemon.start_moves();
     daemon.start_serve_supervisor();
     daemon.start_wsl_hold();
-    daemon.start_chats().await;
     daemon.start_kb();
     daemon.start_meaning();
     // Retention (SPEC §14.2) is applied once a day while the daemon runs, not only at its start.

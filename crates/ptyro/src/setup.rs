@@ -102,7 +102,7 @@ pub async fn setup(ctx: &Ctx, a: SetupArgs) -> Result<i32, Error> {
     ids.extend(ids_of(a.tools.as_deref().unwrap_or_default(), Kind::Tool, "--tools")?);
     if !a.yes && !a.dry_run && !interactive() {
         return Err(Error::invalid(
-            "`ptyro setup` is a checklist: run it in a terminal, or pass --yes (with --agents and --tools, or the defaults: Claude Code, Codex, git, GitHub CLI)",
+            "`ptyro setup` is a checklist: run it in a terminal, or pass --yes (with --agents and --tools, or the defaults: Claude Code, Codex, Antigravity, git, GitHub CLI)",
         ));
     }
     // Already running (the web's, another terminal's, the TUI's): say so before the checklist,

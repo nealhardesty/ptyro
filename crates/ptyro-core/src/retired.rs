@@ -128,6 +128,16 @@ pub const RETIRED: &[Retired] = &[
         removed: "2026-11-17",
         why: "themes of your own were removed; `ui.theme` picks ptyro-dark, ptyro-light or high-contrast, and NO_COLOR still turns colour off",
     },
+    Retired {
+        key: "chat",
+        removed: "2026-12-08",
+        why: "chats were removed; meaning search is `kb.meaning` alone (`chat.meaning`, its old name, no longer switches it on), and what agents may see is `kb.scope`",
+    },
+    Retired {
+        key: "agents.*.protocol",
+        removed: "2026-12-08",
+        why: "structured sessions, which only chats ran on, were removed with chats",
+    },
 ];
 
 /// A key a test retires, in this crate's tests and, in a debug build, when
@@ -191,12 +201,16 @@ fn scan(doc: &toml_edit::DocumentMut) -> Vec<Found> {
             }
         }
     }
-    let mut out = Vec::new();
+    let mut out: Vec<Found> = Vec::new();
     for r in table() {
         let mut keys = Vec::new();
         walk(doc.as_item(), &r.key.split('.').collect::<Vec<_>>(), &mut Vec::new(), &mut keys);
         out.extend(keys.into_iter().map(|key| Found { key, removed: r.removed, why: r.why }));
     }
+    // A key under a retired table that is reported (`chat.preset` under `chat`) goes with it.
+    let under = |k: &str, t: &str| k.strip_prefix(t).is_some_and(|r| r.starts_with('.'));
+    let all: Vec<String> = out.iter().map(|f| f.key.clone()).collect();
+    out.retain(|f| !all.iter().any(|t| under(&f.key, t)));
     out
 }
 
@@ -470,33 +484,39 @@ mod tests {
         assert_eq!(pc.project.default_agent.as_deref(), Some("codex"));
     }
 
-    /// Summaries (2026-11-17) load and are reported; a chat's titler is its own setting now,
-    /// with the command the summaries had as its default.
+    /// Summaries (2026-11-17) load and are reported.
     #[test]
-    fn the_summaries_are_retired_and_the_chat_titler_stands_alone() {
-        let old = "[summaries]\nenabled = true\ndaily_cap = 50\ncommand = [\"my-llm\"]\n\n[chat]\ntitle = \"auto\"\n";
-        let c = crate::config::Config::parse(old).expect("an old config loads");
-        assert_eq!(c.chat.title, "auto");
+    fn the_summaries_are_retired() {
+        let old = "[summaries]\nenabled = true\ndaily_cap = 50\ncommand = [\"my-llm\"]\n";
+        crate::config::Config::parse(old).expect("an old config loads");
         assert_eq!(found(old).into_iter().map(|f| f.key).collect::<Vec<_>>(), ["summaries"]);
         assert!(find("summaries.command").is_some());
-        assert_eq!(crate::config::Config::default().chat.title_command[..2], ["claude", "-p"]);
-        // The model it named still titles chats while `title_command` names none (unset, or
-        // empty, which before meant "the summaries' command"); a titler of its own wins.
-        assert_eq!(c.chat.title_command, ["my-llm"]);
-        let empty = "[summaries]\ncommand = [\"my-llm\"]\n[chat]\ntitle_command = []\n";
-        assert_eq!(crate::config::Config::parse(empty).unwrap().chat.title_command, ["my-llm"]);
-        let own = "[summaries]\ncommand = [\"my-llm\"]\n[chat]\ntitle_command = [\"mine\"]\n";
-        assert_eq!(crate::config::Config::parse(own).unwrap().chat.title_command, ["mine"]);
-        let off = "[summaries]\ncommand = []\n";
-        assert!(crate::config::Config::parse(off).unwrap().chat.title_command.is_empty());
-        // An empty titler, with no summaries, stays empty: chats aren't sent to Claude.
-        let none = "[chat]\ntitle_command = []\n";
-        assert!(crate::config::Config::parse(none).unwrap().chat.title_command.is_empty());
+    }
+
+    /// Chats and the structured sessions they ran on (2026-12-08): `[chat]` and an agent's
+    /// `protocol` load and are reported, each once (`chat.preset`, retired before, goes with
+    /// `chat`); meaning search is `[kb] meaning` alone.
+    #[test]
+    fn chats_are_retired() {
+        let old = "[chat]\nenabled = true\nmeaning = true\npreset = \"read\"\n\n[agents.mine]\ncommand = \"mine\"\nprotocol = \"acp\"\n";
+        let c = crate::config::Config::parse(old).expect("an old config loads");
+        assert!(!c.kb.meaning, "the old name no longer switches it on");
+        assert_eq!(
+            found(old).into_iter().map(|f| f.key).collect::<Vec<_>>(),
+            ["chat", "agents.mine.protocol"]
+        );
+        assert!(find("chat.history_scope").is_some());
+        let (out, _) = strip(old).unwrap();
+        assert!(
+            !out.contains("[chat]") && !out.contains("protocol") && out.contains("mine"),
+            "{out}"
+        );
     }
 
     /// Gemini CLI and Antigravity (2026-11-17): a profile's Gemini directory is retired; an
     /// `[agents.gemini]` that gives its own command is an agent of yours, and a default agent
-    /// that names a removed one still loads (`ptyro doctor` switches it).
+    /// that names a removed one still loads (`ptyro doctor` switches it). Antigravity is built
+    /// in again (2026-12-08): a default that names it by its old name is `agy`.
     #[test]
     fn the_removed_agents_leave_configs_that_load() {
         let old = "[agents]\ndefault = \"antigravity\"\n\n[agents.gemini]\ncommand = \"gemini\"\n\n[profiles.work]\nclaude = \"~/.claude-work\"\ngemini = \"~/.gemini-work\"\n";
@@ -507,7 +527,8 @@ mod tests {
             ["profiles.work.gemini"]
         );
         let removed = |n: &str| crate::config::removed_agent(&c.agents, n).map(|(_, l)| l);
-        assert_eq!(removed("antigravity"), Some("Antigravity"));
+        assert_eq!(removed("antigravity"), None, "built in again, as agy");
+        assert_eq!(crate::config::builtin_agent("antigravity"), Some("agy"));
         assert_eq!(removed("gemini"), None, "it has a command of its own");
         assert_eq!(removed("claude"), None);
         let e = crate::config::Config::parse("[agents]\ndefault = \"nope\"\n").unwrap_err();

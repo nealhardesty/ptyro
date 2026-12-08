@@ -253,6 +253,13 @@ pub trait Adapter: Send + Sync {
         let _ = at;
         None
     }
+
+    /// The folder a conversation ran in, when the agent keeps it outside the transcript (the
+    /// history's backfill: it names the project).
+    fn conversation_cwd(&self, home: &Path, conversation: &str) -> Option<String> {
+        let _ = (home, conversation);
+        None
+    }
 }
 
 /// 32 random hex characters from the OS's CSPRNG (also an HMAC key, so there is no weak

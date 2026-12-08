@@ -1,4 +1,4 @@
-//! Agent adapters: claude, codex, opencode, shell, generic (SPEC §8). The only crate with
+//! Agent adapters: claude, codex, agy, opencode, shell, generic (SPEC §8). The only crate with
 //! agent-specific knowledge.
 //!
 //! M3 has what workspaces and profiles need: how to start an agent, which variables point each
@@ -6,6 +6,7 @@
 //! detection of existing multi-account setups. Adapters proper (hooks, status, resume) are M4.
 
 pub mod adapter;
+pub mod agy;
 pub mod catalog;
 pub mod claude;
 pub mod codex;
@@ -28,10 +29,10 @@ pub use transcript::{Transcript, TranscriptAt};
 
 /// Agents ptyro knows without configuration: name → the CLI on `PATH`.
 pub const BUILTIN: &[(&str, &str)] =
-    &[("claude", "claude"), ("codex", "codex"), ("opencode", "opencode")];
+    &[("claude", "claude"), ("codex", "codex"), ("agy", "agy"), ("opencode", "opencode")];
 
 /// Adapter ids.
-pub const ADAPTERS: &[&str] = &["claude", "codex", "opencode", "generic"];
+pub const ADAPTERS: &[&str] = &["claude", "codex", "agy", "opencode", "generic"];
 
 /// `claude@work` → (`claude`, `Some("work")`).
 pub fn split_agent(spec: &str) -> (&str, Option<&str>) {
@@ -52,7 +53,11 @@ pub fn command(config: &Config, agent: &str) -> Option<Vec<String>> {
     let d = config.agents.get(agent);
     let mut argv = match d.and_then(|d| d.command.as_ref()) {
         Some(c) => c.argv(),
-        None => vec![BUILTIN.iter().find(|(n, _)| *n == agent).map(|(_, c)| (*c).to_owned())?],
+        None => {
+            // (`antigravity` is `agy`'s other name.)
+            let b = ptyro_core::config::builtin_agent(agent)?;
+            vec![BUILTIN.iter().find(|(n, _)| *n == b).map(|(_, c)| (*c).to_owned())?]
+        }
     };
     argv.extend(d.map(|d| d.args.clone()).unwrap_or_default());
     (!argv.is_empty()).then_some(argv)
@@ -71,15 +76,20 @@ pub fn resolve(config: &Config, agent: &str, path: &str) -> Option<(Vec<String>,
 /// Which adapter drives `agent`: configured, else its name if that's an adapter, else generic.
 pub fn adapter_name(config: &Config, agent: &str) -> String {
     if let Some(a) = config.agents.get(agent).and_then(|d| d.adapter.clone()) {
-        return a;
+        return ptyro_core::config::builtin_agent(&a).map_or(a, str::to_owned);
     }
-    if ADAPTERS.contains(&agent) { agent.to_owned() } else { "generic".into() }
+    match ptyro_core::config::builtin_agent(agent) {
+        Some(b) if ADAPTERS.contains(&b) => b.to_owned(),
+        _ if ADAPTERS.contains(&agent) => agent.to_owned(),
+        _ => "generic".into(),
+    }
 }
 
 pub fn adapter(id: &str) -> Box<dyn Adapter> {
     match id {
         "claude" => Box::new(claude::Claude),
         "codex" => Box::new(codex::Codex),
+        "agy" | "antigravity" => Box::new(agy::Agy),
         "opencode" => Box::new(others::OpenCode),
         _ => Box::new(others::Generic),
     }
@@ -143,14 +153,8 @@ pub fn unknown(config: &Config, name: &str) -> String {
     } else {
         ""
     };
-    // Gemini CLI chats over ACP, whose flag ptyro added while it was built in.
-    let acp = if n == "gemini" {
-        " (to chat with it too: `protocol = \"acp\"` and its ACP flag in the command, `command = [\"gemini\", \"--acp\"]`)"
-    } else {
-        ""
-    };
     format!(
-        "{label} ({n}) is no longer built into ptyro (removed 2026-11-17): use claude, codex or opencode, or give [agents.{n}] a command to run it as an agent of your own{acp}{default}"
+        "{label} ({n}) is no longer built into ptyro (removed 2026-11-17): use claude, codex, agy or opencode, or give [agents.{n}] a command to run it as an agent of your own{default}"
     )
 }
 
@@ -171,6 +175,8 @@ pub fn default_dir(agent: &str) -> Option<PathBuf> {
         "claude" => expand_home("~/.claude"),
         "codex" => expand_home("~/.codex"),
         "opencode" => expand_home("~/.config/opencode"),
+        // (Nothing relocates it: `agy` has no variable, and one account per user.)
+        "agy" => expand_home("~/.gemini"),
         "gh" => expand_home("~/.config/gh"),
         _ => return None,
     })
@@ -182,6 +188,8 @@ pub fn login_argv(target: &str) -> Option<Vec<String>> {
         // A fresh config dir starts Claude's login on first run; `/login` switches accounts.
         "claude" => &["claude"],
         "codex" => &["codex", "login"],
+        // Sign-in happens when it starts (a browser, or a code to paste over SSH).
+        "agy" => &["agy"],
         "opencode" => &["opencode", "auth", "login"],
         "gh" => &["gh", "auth", "login"],
         _ => return None,
@@ -196,7 +204,7 @@ mod tests {
         let config = Config::default();
         assert_eq!(super::adapter_for_program(&config, "claude").as_deref(), Some("claude"));
         assert_eq!(super::adapter_for_program(&config, "opencode").as_deref(), Some("opencode"));
-        assert_eq!(super::adapter_for_program(&config, "agy"), None, "removed (2026-11-17)");
+        assert_eq!(super::adapter_for_program(&config, "agy").as_deref(), Some("agy"));
         assert_eq!(super::adapter_for_program(&config, "zsh"), None);
         let mut config = Config::default();
         config.agents.insert(
@@ -217,8 +225,8 @@ mod tests {
 
     use super::*;
 
-    /// Gemini CLI and Antigravity are no longer built in (2026-11-17): naming one says so and
-    /// what to do; one given a command of its own is an agent of yours.
+    /// Gemini CLI is no longer built in (2026-11-17): naming it says so and what to do; one
+    /// given a command of its own is an agent of yours.
     #[test]
     fn a_removed_built_in_says_why_it_cant_start() {
         let c = Config::parse("[agents]\ndefault = \"gemini\"\n").unwrap();
@@ -226,7 +234,6 @@ mod tests {
         let said = unknown(&c, "gemini");
         assert!(said.contains("Gemini CLI (gemini) is no longer built into ptyro"), "{said}");
         assert!(said.contains("`ptyro doctor` switches the default"), "{said}");
-        assert!(!unknown(&c, "antigravity").contains("ptyro doctor"), "not the default");
         assert!(unknown(&c, "nope").starts_with("no agent named \"nope\""));
         let mine = Config::parse("[agents.gemini]\ncommand = \"gemini\"\n").unwrap();
         assert_eq!(command(&mine, "gemini").unwrap(), ["gemini"]);
@@ -241,7 +248,12 @@ mod tests {
         .unwrap();
         assert_eq!(command(&c, "claude").unwrap(), ["/opt/claude", "--x", "--y"]);
         assert_eq!(command(&c, "codex").unwrap(), ["codex"]);
-        assert!(command(&c, "antigravity").is_none(), "no longer a built-in (2026-11-17)");
+        // Built in again (2026-12-08), by its program's name and by its own.
+        assert_eq!(command(&c, "agy").unwrap(), ["agy"]);
+        assert_eq!(command(&c, "antigravity").unwrap(), ["agy"]);
+        assert_eq!(adapter_name(&c, "antigravity"), "agy");
+        assert_eq!(adapter(&adapter_name(&c, "agy")).id(), "agy");
+        assert!(!names(&c).contains(&"antigravity".to_owned()), "an alias isn't listed");
         assert_eq!(command(&c, "aider").unwrap(), ["aider"]);
         assert!(command(&c, "nope").is_none());
         assert_eq!(default_agent(&c), "aider");

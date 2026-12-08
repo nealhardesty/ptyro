@@ -4,8 +4,6 @@
 
 mod about;
 mod app;
-pub mod chat;
-mod chats;
 mod cli_actions;
 mod clock;
 pub mod copy;
@@ -17,6 +15,7 @@ mod keys;
 pub mod layout;
 mod library;
 mod onboard;
+mod over;
 pub mod tab;
 // The reply parsers are tested everywhere; only Unix asks the terminal yet (outer.rs).
 #[cfg_attr(not(unix), allow(dead_code))]
@@ -31,6 +30,7 @@ pub mod settings;
 mod setup_list;
 mod shells;
 pub mod theme;
+mod transcript;
 pub mod tree;
 mod ui;
 mod windows;
@@ -91,8 +91,6 @@ pub struct Options {
     pub welcome: bool,
     /// A bare `ptyro`: open on home (SPEC §26.9), unless `[ui] home_at_start = false`.
     pub home: bool,
-    /// Open this chat's view (`ptyro chat open`).
-    pub chat: Option<String>,
     /// Started in an older TUI's place (`from`, `to`: the version it meant to start).
     pub restarted: Option<(String, String)>,
 }
