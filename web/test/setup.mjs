@@ -4,9 +4,18 @@
 // missed or shown twice.
 //   node web/test/setup.mjs
 import assert from "node:assert/strict";
-import { adminSteps, bannerWants, isHere, leftForComputer, moveOffer, movesOf, moveWords, noAgent, retryOf, runningAgent, selfUpdate, setupLabel, setupOffer, SetupLog, updateOffer, viaWords, waitsForAdmin, webSteps } from "../dist/setupkit.js";
+import { adminSteps, bannerWants, canTick, isHere, leftForComputer, moveOffer, movesOf, moveWords, noAgent, retryOf, runningAgent, selfUpdate, setupLabel, setupOffer, SetupLog, updateOffer, viaWords, waitsForAdmin, webSteps } from "../dist/setupkit.js";
 
 const entry = (id, kind, state, more = {}) => ({ id, name: id[0].toUpperCase() + id.slice(1), kind, state, ticked: false, picked: false, ...more });
+
+// Installed but this processor can't run it: not here, and not tickable (reinstalling gets the
+// same program); everything else can be ticked.
+{
+  const broken = entry("agy", "agent", "unusable", { reason: "pclmul not available", path: "~/.local/bin/agy" });
+  assert.equal(isHere(broken), false);
+  assert.equal(canTick(broken), false);
+  for (const st of ["missing", "outdated", "too_old", "other", "installed"]) assert.equal(canTick(entry("agy", "agent", st)), true, st);
+}
 
 // The banner: no agent here; an installed (or other-installed) one hides it; an
 // empty or missing plan never shows it.
@@ -16,6 +25,7 @@ const entry = (id, kind, state, more = {}) => ({ id, name: id[0].toUpperCase() +
   assert.equal(noAgent({ entries: [entry("claude", "agent", "other"), entry("git", "tool", "missing")] }), false);
 
   assert.equal(noAgent({ entries: [entry("claude", "agent", "outdated")] }), false, "an outdated agent is still an agent");
+  assert.equal(noAgent({ entries: [entry("agy", "agent", "unusable")] }), true, "an unusable agent can't run");
   assert.equal(noAgent(undefined), false);
   assert.equal(noAgent({ entries: [] }), false);
   // It asks (a survey) only on a device that can install, before "Not now", and until this

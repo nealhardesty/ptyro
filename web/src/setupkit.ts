@@ -9,8 +9,12 @@ type Plan = { platform?: string; entries?: any[] } | null | undefined;
 /// offered the move to the recommended installer (BOOT7, `moves`) is a row to tick instead.
 export const isHere = (e: any): boolean => e.state === "installed" || (e.state === "other" && !e.moves);
 
-/// No coding agent (an outdated one is still there): the first-run banner shows.
-export const noAgent = (plan: Plan): boolean => !!plan?.entries?.length && !plan.entries.some((e) => e.kind === "agent" && e.state !== "missing");
+/// Installed but this processor can't run it (the engine's `Unusable`): reinstalling gets the same
+/// program, so it can't be ticked; its line says what fixes it.
+export const canTick = (e: any): boolean => e.state !== "unusable";
+
+/// No usable coding agent (an outdated one is still there): the first-run banner shows.
+export const noAgent = (plan: Plan): boolean => !!plan?.entries?.length && !plan.entries.some((e) => e.kind === "agent" && e.state !== "missing" && e.state !== "unusable");
 
 /// Whether the first-run banner may ask (a survey) and show: only on a device that can install
 /// (`full`: on another the page could only say it can't), not after "Not now", and not once this

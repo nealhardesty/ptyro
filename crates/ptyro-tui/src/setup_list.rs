@@ -100,10 +100,11 @@ impl Setup {
 
     /// The survey is in: tick the defaults (or what was asked for).
     pub fn found(&mut self, survey: Survey) {
-        let picks = match &self.want {
+        let mut picks = match &self.want {
             Some(ids) => ids.clone(),
             None => setup::defaults(&survey),
         };
+        picks.retain(|id| !matches!(survey.states.get(id), Some(setup::State::Unusable { .. })));
         let plan = setup::plan(&survey, &picks);
         self.found = Found::Ready(Box::new(Ready { survey, picks, plan }));
     }
@@ -149,8 +150,13 @@ impl Setup {
     /// is.
     pub fn command(&self) -> Option<Vec<String>> {
         let r = self.ready()?;
-        let mut ids: Vec<String> =
-            r.plan.entries.iter().filter(|e| e.picked).map(|e| program(&e.id)).collect();
+        let mut ids: Vec<String> = r
+            .plan
+            .entries
+            .iter()
+            .filter(|e| e.picked && e.will_run())
+            .map(|e| program(&e.id))
+            .collect();
         ids.dedup();
         (!ids.is_empty()).then(|| {
             std::iter::once("install".to_owned())

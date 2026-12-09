@@ -2294,7 +2294,7 @@ dependencies = [
 
 [[package]]
 name = "ptyro"
-version = "0.0.110"
+version = "0.0.111"
 dependencies = [
  "aes-gcm",
  "bytes",
@@ -2342,7 +2342,7 @@ dependencies = [
 
 [[package]]
 name = "ptyro-agents"
-version = "0.0.110"
+version = "0.0.111"
 dependencies = [
  "ptyro-core",
  "ptyro-git",
@@ -2356,7 +2356,7 @@ dependencies = [
 
 [[package]]
 name = "ptyro-client"
-version = "0.0.110"
+version = "0.0.111"
 dependencies = [
  "futures",
  "ptyro-core",
@@ -2370,7 +2370,7 @@ dependencies = [
 
 [[package]]
 name = "ptyro-core"
-version = "0.0.110"
+version = "0.0.111"
 dependencies = [
  "etcetera",
  "getrandom 0.4.3",
@@ -2390,7 +2390,7 @@ dependencies = [
 
 [[package]]
 name = "ptyro-daemon"
-version = "0.0.110"
+version = "0.0.111"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -2426,7 +2426,7 @@ dependencies = [
 
 [[package]]
 name = "ptyro-git"
-version = "0.0.110"
+version = "0.0.111"
 dependencies = [
  "ptyro-core",
  "serde_json",
@@ -2436,7 +2436,7 @@ dependencies = [
 
 [[package]]
 name = "ptyro-meaning"
-version = "0.0.110"
+version = "0.0.111"
 dependencies = [
  "serde_json",
  "tempfile",
@@ -2444,7 +2444,7 @@ dependencies = [
 
 [[package]]
 name = "ptyro-protocol"
-version = "0.0.110"
+version = "0.0.111"
 dependencies = [
  "bytes",
  "ptyro-agents",
@@ -2459,7 +2459,7 @@ dependencies = [
 
 [[package]]
 name = "ptyro-pty"
-version = "0.0.110"
+version = "0.0.111"
 dependencies = [
  "libc",
  "pty-process",
@@ -2471,7 +2471,7 @@ dependencies = [
 
 [[package]]
 name = "ptyro-store"
-version = "0.0.110"
+version = "0.0.111"
 dependencies = [
  "proptest",
  "ptyro-core",
@@ -2487,7 +2487,7 @@ dependencies = [
 
 [[package]]
 name = "ptyro-term"
-version = "0.0.110"
+version = "0.0.111"
 dependencies = [
  "alacritty_terminal",
  "criterion",
@@ -2502,7 +2502,7 @@ dependencies = [
 
 [[package]]
 name = "ptyro-testkit"
-version = "0.0.110"
+version = "0.0.111"
 dependencies = [
  "anyhow",
  "ptyro-agents",
@@ -2523,7 +2523,7 @@ dependencies = [
 
 [[package]]
 name = "ptyro-tui"
-version = "0.0.110"
+version = "0.0.111"
 dependencies = [
  "anyhow",
  "criterion",

@@ -11,7 +11,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::host::Host;
-use super::{Plan, Report};
+use super::{Plan, Report, State};
 use crate::catalog::{self, Item};
 
 /// Where an item's login stands.
@@ -101,7 +101,9 @@ pub fn log_in(host: &dyn Host, item: &Item) -> Result<Outcome, String> {
 pub fn after(plan: &Plan, report: &Report) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for e in &plan.entries {
-        let here = report.done.contains(&e.id) || (e.picked && e.state.present());
+        // One this processor can't run can't log in either.
+        let here = report.done.contains(&e.id)
+            || (e.picked && e.state.present() && !matches!(e.state, State::Unusable { .. }));
         if here && catalog::item(&e.id).is_some_and(|i| i.login.is_some()) && !out.contains(&e.id) {
             out.push(e.id.clone());
         }

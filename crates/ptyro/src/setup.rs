@@ -608,6 +608,9 @@ fn standing(id: &str, v: &updates::Versions, survey: &setup::Survey) -> String {
         (None | Some(State::Missing), _) => {
             format!("{name} isn't installed: `ptyro install {program}` installs it")
         }
+        (Some(State::Unusable { reason, .. }), _) => {
+            format!("✗ {name} can't run here: {reason}; {}", ptyro_agents::locate::CPU_FIX)
+        }
         (Some(s), None) => format!(
             "? {name} {}: its newest version couldn't be looked up ({})",
             s.version().unwrap_or("(version unknown)"),
@@ -728,10 +731,21 @@ fn go(
     lock: Option<setup::lock::Lock>,
     who: &str,
 ) -> Result<i32, Error> {
+    let mut unusable = false;
     for e in plan.entries.iter().filter(|e| e.picked && e.action.is_none() && e.blocked.is_none()) {
+        if let State::Unusable { reason, .. } = &e.state {
+            // Installing it again gets the same program: the processor is what needs changing.
+            eprintln!("✗ {} is installed but can't run here: {reason}", e.name);
+            eprintln!("  fix: {}", ptyro_agents::locate::CPU_FIX);
+            unusable = true;
+            continue;
+        }
         eprintln!("✓ {} is here already ({})", e.name, e.state.words());
     }
     if !plan.entries.iter().any(|e| e.will_run() || (e.ticked && e.blocked.is_some())) {
+        if unusable {
+            return Ok(1);
+        }
         eprintln!("Nothing to install.");
         if !json {
             logins(host, plan, &Report::default(), admin);
@@ -769,7 +783,7 @@ fn go(
     if !json {
         logins(host, plan, &total, admin);
     }
-    Ok(if total.ok() { 0 } else { 1 })
+    Ok(if total.ok() && !unusable { 0 } else { 1 })
 }
 
 /// The machine's setup lock (`setup::lock`): one install at a time, whoever starts it.
@@ -976,6 +990,10 @@ fn notes_of(plan: &Plan, e: &Entry) -> Vec<String> {
     if matches!(e.state, State::TooOld { .. } | State::Outdated { .. }) {
         notes.push(e.state.words());
     }
+    if matches!(e.state, State::Unusable { .. }) {
+        notes.push(e.state.words());
+        notes.push(ptyro_agents::locate::CPU_FIX.to_owned());
+    }
     // Installed another way (BOOT7): the move, offered or ticked.
     if let Some(m) = &e.moves {
         notes.push(e.state.words());
@@ -1131,6 +1149,24 @@ mod tests {
         assert!(out.contains("\"9\": not on the list"), "{out}");
         let (r, _) = drive(&s, &[], "");
         assert!(r.is_none(), "end of input is quit");
+    }
+
+    #[test]
+    fn the_checklist_shows_an_unusable_items_reason_and_fix() {
+        let mut s = survey(&[]);
+        s.states.insert(
+            "agy".to_owned(),
+            State::Unusable {
+                reason: "pclmul not available on this processor".to_owned(),
+                path: Some("/usr/local/bin/agy".to_owned()),
+            },
+        );
+        let (_, out) = drive(&s, &[], "q\n");
+        assert!(
+            out.contains("installed, but can't run here: pclmul not available on this processor"),
+            "{out}"
+        );
+        assert!(out.contains(ptyro_agents::locate::CPU_FIX), "{out}");
     }
 
     /// The old `--where` (native Windows' sides, removed 2026-11-18) is refused with what to do.

@@ -7271,7 +7271,14 @@ the daemon runs it for the web, and the TUI shows its own checklist on it, then 
 `node_modules`/`npm`/`_npx`, Homebrew's `Cellar`/`Caskroom`, read where the file
 really is (a link in `~/.npm-global/bin` names npm's folder); offered the move to the recommended
 installer unless kept, §24.9); `too_old` (older than a minimum something ticked needs: git below
-the 2.23 Codex's helpers want).
+the 2.23 Codex's helpers want); `unusable` (`reason`, `path`: found, but asked its version it died
+of an illegal instruction: SIGILL or a shell's 132; `locate::cpu_unfit`). That is a program built
+for a processor feature this processor lacks. Found 2026-12-09: agy 1.5.27's Go build needs
+PCLMULQDQ, which QEMU's default `qemu64` CPU model doesn't show a VM. Reinstalling gets the same
+build, so it can't be ticked (`toggle` says why), `ptyro install` exits 1, an install that leaves
+one fails (`Failed`, not `Done`), and no login follows. The checklists (CLI, TUI, web),
+`ptyro update` and `doctor`'s agents section give `locate::CPU_FIX`: set the VM's CPU type to
+`host`, then power it off and on again.
 
 **Prerequisites:** only *required* ones tick; recommended ones (git for Codex's PR helpers) don't, but
 git is a default tick. A ticked prerequisite can't be unticked while what needs it is ticked.

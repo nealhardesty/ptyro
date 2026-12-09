@@ -8,7 +8,7 @@ import { actions, NAME_HINT, ago, ask, badge, bar, Cache, confirm, download, enc
 import type { Item, Sheet } from "./kit.js";
 import { bytes } from "./libkit.js";
 import { qrMatrix } from "./qr.js";
-import { adminSteps, bannerWants, isHere, linkedBehind, moveOffer, movesOf, moveWords, noAgent, retryOf, runningAgent, selfUpdate, setupLabel, setupOffer, SetupLog, updateOffer, viaWords, waitsForAdmin, webSteps } from "./setupkit.js";
+import { adminSteps, bannerWants, canTick, isHere, linkedBehind, moveOffer, movesOf, moveWords, noAgent, retryOf, runningAgent, selfUpdate, setupLabel, setupOffer, SetupLog, updateOffer, viaWords, waitsForAdmin, webSteps } from "./setupkit.js";
 import type { MoveOffer } from "./setupkit.js";
 import type { UpdateOffer } from "./setupkit.js";
 import { allSessions } from "./sessions.js";
@@ -943,7 +943,7 @@ function installSection(): HTMLElement {
     const c = h("input", { type: "checkbox", "aria-label": e.name }) as HTMLInputElement;
     c.checked = e.ticked;
     // A prerequisite something ticked needs stays ticked (untick that first).
-    c.disabled = running || (e.ticked && !e.picked);
+    c.disabled = running || (e.ticked && !e.picked) || !canTick(e);
     c.addEventListener("change", () => toggle(e.id, c.checked));
     return c;
   };
