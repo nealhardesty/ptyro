@@ -37,6 +37,9 @@ pub struct Installed {
     /// Where that file really is (links followed): how a vendor installer's copy is known
     /// ([`super::installed_by`]).
     pub real: Option<String>,
+    /// It can't run here: asked its version, it died of an illegal instruction (built for a
+    /// processor feature this one lacks, [`crate::locate::cpu_unfit`]). What it said.
+    pub unusable: Option<String>,
 }
 
 /// Whether administrator rights can be had.
@@ -417,7 +420,9 @@ impl RealHost {
     fn copy_of(&self, item: &Item, found: &crate::locate::Found) -> Installed {
         let mut cmd = found.argv.clone();
         cmd.extend(item.version.iter().skip(1).cloned());
-        let text = capture(&cmd, &self.env(), Duration::from_secs(15)).map(|(_, t)| t);
+        let out = capture_status(&cmd, &self.env(), Duration::from_secs(15));
+        let unusable = out.as_ref().and_then(|(s, t)| crate::locate::cpu_unfit(s, t));
+        let text = out.map(|(_, t)| t).filter(|_| unusable.is_none());
         let real = ptyro_core::os::canonicalize(&found.path).unwrap_or_else(|_| found.path.clone());
         let via = installed_via(&real).or_else(|| installed_via(&found.path));
         Installed {
@@ -429,6 +434,7 @@ impl RealHost {
             store: (via == Some(Via::Npm)).then(|| npm_store(&real)).flatten().map(str::to_owned),
             file: Some(found.path.to_string_lossy().into_owned()),
             real: Some(real.to_string_lossy().into_owned()),
+            unusable,
         }
     }
 
@@ -691,6 +697,15 @@ pub(crate) fn capture(
     env: &[(OsString, OsString)],
     limit: Duration,
 ) -> Option<(bool, String)> {
+    capture_status(argv, env, limit).map(|(s, t)| (s.success(), t))
+}
+
+/// [`capture`] with the exit status itself (how it ended: a signal, [`crate::locate::cpu_unfit`]).
+fn capture_status(
+    argv: &[String],
+    env: &[(OsString, OsString)],
+    limit: Duration,
+) -> Option<(std::process::ExitStatus, String)> {
     let child = spawn(argv, env).ok()?;
     let mut text = String::new();
     let status = pump(
@@ -701,5 +716,5 @@ pub(crate) fn capture(
         },
         Some(limit),
     )?;
-    Some((status.success(), text))
+    Some((status, text))
 }

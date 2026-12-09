@@ -71,6 +71,34 @@ pub fn install_fix(program: &str) -> Option<String> {
     Some(format!("`ptyro install {}` installs it", item.program))
 }
 
+/// What fixes a program built for a processor feature this computer's processor doesn't have
+/// ([`cpu_unfit`]): almost always a virtual machine shown a basic CPU model (QEMU's default
+/// `qemu64` has no PCLMULQDQ or AVX), which the host can pass its own through.
+pub const CPU_FIX: &str = "this processor lacks an instruction it needs. On a virtual machine, \
+    set its CPU type to `host` (Proxmox: Hardware → Processors → Type; libvirt: host-passthrough; \
+    QEMU: -cpu host), then power the VM off and on again";
+
+/// A program that died of an illegal instruction (SIGILL; 132 from a shell that ran it; Windows'
+/// `STATUS_ILLEGAL_INSTRUCTION`) was built for a processor feature this one lacks: what it said
+/// when it says (Go's `FATAL ERROR: … not available on this processor`), else that it crashed.
+/// `None` for any other exit. Reinstalling doesn't help: [`CPU_FIX`] does.
+pub fn cpu_unfit(status: &std::process::ExitStatus, output: &str) -> Option<String> {
+    #[cfg(unix)]
+    let sigill = std::os::unix::process::ExitStatusExt::signal(status) == Some(4);
+    #[cfg(not(unix))]
+    let sigill = false;
+    // 0xC000001D as Windows' exit code.
+    if !(sigill || matches!(status.code(), Some(132) | Some(-1_073_741_795))) {
+        return None;
+    }
+    let said = output
+        .lines()
+        .map(str::trim)
+        .find(|l| l.to_ascii_lowercase().contains("not available on this processor"))
+        .map(|l| l.trim_start_matches("FATAL ERROR:").trim().to_owned());
+    Some(said.unwrap_or_else(|| "it crashed with an illegal instruction".to_owned()))
+}
+
 /// An agent whose program isn't anywhere ptyro looks (BOOT9), with the fix: `ptyro install` for
 /// one setup installs, else its `[agents.NAME] command`. Sessions say it.
 pub fn not_installed(agent: &str, program: &str) -> String {
@@ -362,6 +390,33 @@ mod tests {
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, body).unwrap();
         std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// A program that dies of SIGILL (agy's Go build on a VM without PCLMULQDQ) is told apart
+    /// from one that merely fails, with what it said; a shell's 132 counts too.
+    #[test]
+    fn an_illegal_instruction_is_a_processor_that_lacks_a_feature() {
+        let t = tempfile::tempdir().unwrap();
+        let run = |body: &str| {
+            let p = t.path().join("prog");
+            exe(&p, body);
+            let out = std::process::Command::new(&p).output().unwrap();
+            let text = String::from_utf8_lossy(&out.stderr).into_owned();
+            cpu_unfit(&out.status, &text)
+        };
+        let go = "FATAL ERROR: This binary was compiled with pclmul enabled, but this feature is \
+                  not available on this processor (go/sigill-fail-fast).";
+        assert_eq!(
+            run(&format!("#!/bin/sh\necho '{go}' >&2\nkill -ILL $$\n")).as_deref(),
+            Some(&go["FATAL ERROR: ".len()..])
+        );
+        assert_eq!(
+            run("#!/bin/sh\nexit 132\n").as_deref(),
+            Some("it crashed with an illegal instruction")
+        );
+        assert_eq!(run("#!/bin/sh\necho nope >&2\nexit 1\n"), None);
+        assert_eq!(run("#!/bin/sh\nkill -SEGV $$\n"), None);
+        assert_eq!(run("#!/bin/sh\necho 1.2.3\n"), None);
     }
 
     #[test]

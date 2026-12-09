@@ -87,6 +87,15 @@ pub enum State {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         store: Option<String>,
     },
+    /// There, but it can't run on this computer: asked its version, it died of an illegal
+    /// instruction (built for a processor feature this one lacks, [`crate::locate::cpu_unfit`]).
+    /// Reinstalling doesn't help, so it can't be ticked; [`crate::locate::CPU_FIX`] says what does.
+    Unusable {
+        /// What it said (`This binary was compiled with pclmul enabled, …`).
+        reason: String,
+        #[serde(default)]
+        path: Option<String>,
+    },
     /// Older than something ticked needs (git 2.20 for Codex's 2.23).
     TooOld {
         version: String,
@@ -105,7 +114,7 @@ impl State {
     /// The installed version, when known.
     pub fn version(&self) -> Option<&str> {
         match self {
-            Self::Missing => None,
+            Self::Missing | Self::Unusable { .. } => None,
             Self::Installed { version, .. } | Self::Other { version, .. } => version.as_deref(),
             Self::Outdated { version, .. } | Self::TooOld { version, .. } => Some(version),
         }
@@ -117,7 +126,8 @@ impl State {
             Self::Installed { path, .. }
             | Self::Other { path, .. }
             | Self::Outdated { path, .. }
-            | Self::TooOld { path, .. } => path.as_deref(),
+            | Self::TooOld { path, .. }
+            | Self::Unusable { path, .. } => path.as_deref(),
         }
     }
 
@@ -135,6 +145,7 @@ impl State {
                 format!("{} through {}; {l} is out", version.as_deref().unwrap_or("?"), via.words())
             }
             Self::TooOld { version, min, .. } => format!("{version}, older than the {min} needed"),
+            Self::Unusable { reason, .. } => format!("installed, but can't run here: {reason}"),
         }
     }
 }
@@ -209,6 +220,9 @@ pub fn other_update(item: &Item, platform: Platform, via: Via) -> Option<&Method
 }
 
 fn classify(item: &Item, platform: Platform, found: Installed, latest: Option<&String>) -> State {
+    if let Some(reason) = found.unusable {
+        return State::Unusable { reason, path: found.path };
+    }
     let recommended = item.methods(platform).next().map(|m| m.via);
     let newer = match (&found.version, latest) {
         (Some(v), Some(l)) => Version::parse(v)
@@ -598,7 +612,7 @@ pub fn plan(survey: &Survey, picks: &[String]) -> Plan {
             State::Other { via, latest: Some(_), .. } => {
                 other_update(item, platform, *via).map(|m| (m, true))
             }
-            State::Installed { .. } | State::Other { .. } => None,
+            State::Installed { .. } | State::Other { .. } | State::Unusable { .. } => None,
         };
         let after: Vec<String> = item
             .prereqs(platform)
