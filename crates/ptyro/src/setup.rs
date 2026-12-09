@@ -608,6 +608,9 @@ fn standing(id: &str, v: &updates::Versions, survey: &setup::Survey) -> String {
         (None | Some(State::Missing), _) => {
             format!("{name} isn't installed: `ptyro install {program}` installs it")
         }
+        (Some(State::Unusable { reason, .. }), _) => {
+            format!("✗ {name} can't run here: {reason}; {}", ptyro_agents::locate::CPU_FIX)
+        }
         (Some(s), None) => format!(
             "? {name} {}: its newest version couldn't be looked up ({})",
             s.version().unwrap_or("(version unknown)"),
@@ -728,10 +731,21 @@ fn go(
     lock: Option<setup::lock::Lock>,
     who: &str,
 ) -> Result<i32, Error> {
+    let mut unusable = false;
     for e in plan.entries.iter().filter(|e| e.picked && e.action.is_none() && e.blocked.is_none()) {
+        if let State::Unusable { reason, .. } = &e.state {
+            // Installing it again gets the same program: the processor is what needs changing.
+            eprintln!("✗ {} is installed but can't run here: {reason}", e.name);
+            eprintln!("  fix: {}", ptyro_agents::locate::CPU_FIX);
+            unusable = true;
+            continue;
+        }
         eprintln!("✓ {} is here already ({})", e.name, e.state.words());
     }
     if !plan.entries.iter().any(|e| e.will_run() || (e.ticked && e.blocked.is_some())) {
+        if unusable {
+            return Ok(1);
+        }
         eprintln!("Nothing to install.");
         if !json {
             logins(host, plan, &Report::default(), admin);

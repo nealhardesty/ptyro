@@ -5,6 +5,9 @@
 /// Installed already, as wanted (the engine's `here_already`): one installed another way and
 /// offered the move to the recommended installer (BOOT7, `moves`) is a row to tick instead.
 export const isHere = (e) => e.state === "installed" || (e.state === "other" && !e.moves);
+/// Installed but this processor can't run it (the engine's `Unusable`): reinstalling gets the same
+/// program, so it can't be ticked; its line says what fixes it.
+export const canTick = (e) => e.state !== "unusable";
 /// No coding agent (an outdated one is still there): the first-run banner shows.
 export const noAgent = (plan) => !!plan?.entries?.length && !plan.entries.some((e) => e.kind === "agent" && e.state !== "missing");
 /// Whether the first-run banner may ask (a survey) and show: only on a device that can install

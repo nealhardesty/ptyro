@@ -211,11 +211,23 @@ pub fn run(plan: &Plan, host: &dyn Host, admin: Admin, on: &mut dyn FnMut(Event)
             on(Event::Line { id: id.clone(), text: text.to_owned() });
         });
         match result {
-            Ok(()) => {
-                let version = host.installed(item).and_then(|f| f.version);
-                on(Event::Done { id: e.id.clone(), version });
-                report.done.push(e.id.clone());
-            }
+            Ok(()) => match host.installed(item) {
+                // Installed, but it can't run on this processor: reinstalling won't help.
+                Some(f) if f.unusable.is_some() => {
+                    let why = f.unusable.unwrap_or_default();
+                    on(Event::Failed {
+                        id: e.id.clone(),
+                        error: format!("installed, but it can't run here: {why}"),
+                        fix: crate::locate::CPU_FIX.to_owned(),
+                        in_use: false,
+                    });
+                    report.failed.push(e.id.clone());
+                }
+                f => {
+                    on(Event::Done { id: e.id.clone(), version: f.and_then(|f| f.version) });
+                    report.done.push(e.id.clone());
+                }
+            },
             Err(error) => {
                 let busy = action.update && in_use(&error);
                 let fix = failure_fix(e, method.via, &error);

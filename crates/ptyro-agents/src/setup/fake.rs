@@ -83,6 +83,9 @@ pub struct World {
     pub no_prefix: Vec<String>,
     /// Items with a copy from an installer nothing classifies (Nix's store), last on `PATH`.
     pub unknown: Vec<String>,
+    /// Items whose program dies of an illegal instruction when run (built for a processor
+    /// feature this one lacks): found, installed or not, but unusable.
+    pub unusable: Vec<String>,
 }
 
 impl World {
@@ -170,6 +173,11 @@ impl Host for FakeHost {
                 store: self.world.no_prefix.contains(id).then(|| "bun".to_owned()),
                 file: Some(self.file("old-bin", item)),
                 real: Some(self.file("old-bin", item)),
+                unusable: self.world.unusable.contains(id).then(|| {
+                    "This binary was compiled with pclmul enabled, but this feature is not \
+                     available on this processor (go/sigill-fail-fast)."
+                        .to_owned()
+                }),
             });
         }
         if self.world.second.contains(id)
@@ -184,6 +192,7 @@ impl Host for FakeHost {
                 store: None,
                 file: Some(self.file("second-bin", item)),
                 real: Some(self.file("second-bin", item)),
+                unusable: None,
             });
         }
         if via.is_some()
@@ -210,6 +219,7 @@ impl Host for FakeHost {
                 store: None,
                 file: Some(file.clone()),
                 real: Some(file),
+                unusable: None,
             });
         }
         if let Some(t) = self.world.third.get(id) {
@@ -222,6 +232,7 @@ impl Host for FakeHost {
                 store: None,
                 file: Some(self.file("third-bin", item)),
                 real: Some(self.file("third-bin", item)),
+                unusable: None,
             });
         }
         // An installer nothing classifies (Nix): no package manager's folder, nor the vendor's.
@@ -236,6 +247,7 @@ impl Host for FakeHost {
                 store: None,
                 file: Some(file.clone()),
                 real: Some(file),
+                unusable: None,
             });
         }
         out

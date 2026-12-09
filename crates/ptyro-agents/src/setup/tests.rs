@@ -42,6 +42,9 @@ struct TestHost {
     uninstall_takes_new: bool,
     /// Every install after the first fails.
     fail_after_first: bool,
+    /// Programs that die of an illegal instruction (built for a processor feature this one
+    /// lacks): found, but unusable.
+    unusable: BTreeSet<String>,
 }
 
 impl TestHost {
@@ -90,6 +93,7 @@ impl Host for TestHost {
                 store: None,
                 file,
                 real,
+                unusable: self.unusable.contains(&item.id).then(|| GO_SIGILL.to_owned()),
             });
         }
         if self.vendor_mute.contains(&item.id) {
@@ -118,6 +122,7 @@ impl Host for TestHost {
                 store: None,
                 real: file.clone(),
                 file,
+                unusable: None,
             });
         }
         if let Some(t) = self.third.get(&item.id) {
@@ -133,6 +138,7 @@ impl Host for TestHost {
                 store: None,
                 file,
                 real,
+                unusable: None,
             });
         }
         if self.unknown.contains(&item.id) {
@@ -148,6 +154,7 @@ impl Host for TestHost {
                 store: None,
                 file,
                 real,
+                unusable: None,
             });
         }
         out
@@ -241,6 +248,9 @@ impl Host for TestHost {
         self.replies.get(&item.id).cloned().ok_or_else(|| "offline".to_owned())
     }
 }
+
+const GO_SIGILL: &str = "This binary was compiled with pclmul enabled, but this feature is not \
+                         available on this processor (go/sigill-fail-fast).";
 
 fn picks(ids: &[&str]) -> Vec<String> {
     ids.iter().map(|s| (*s).to_owned()).collect()
@@ -600,6 +610,61 @@ fn the_checklists_lines_say_what_the_tui_does() {
     let back: Vec<super::checklist::Line> =
         serde_json::from_value(serde_json::to_value(&ls).unwrap()).unwrap();
     assert_eq!(back, ls);
+}
+
+/// A program that dies of an illegal instruction (agy's build on a VM without PCLMULQDQ) is
+/// there but unusable: not "installed", not tickable (reinstalling gets the same build), and every
+/// checklist says why with the fix.
+#[test]
+fn a_program_this_processor_cant_run_is_unusable_with_the_fix() {
+    use super::checklist::{here_already, lines, rows, toggle};
+    let mut h = TestHost::on(Platform::Linux).with(&["curl"]).have("agy", "1.5.27");
+    h.unusable.insert("agy".into());
+    let s = survey(&h, &BTreeMap::new());
+    let st = &s.states["agy"];
+    assert!(matches!(st, State::Unusable { reason, .. } if reason == GO_SIGILL), "{st:?}");
+    assert!(st.present() && st.version().is_none());
+    assert!(st.words().starts_with("installed, but can't run here: This binary"));
+    // Present: setup's defaults don't offer to install it again.
+    assert!(!defaults(&s).contains(&"agy".to_owned()));
+    let p = plan(&s, &[]);
+    let agy = p.entry("agy").unwrap();
+    assert!(!here_already(agy) && rows(&p).iter().any(|e| e.id == "agy"));
+    let mut picked = Vec::new();
+    let said = toggle(&p, &mut picked, "agy");
+    assert!(picked.is_empty());
+    assert!(said[0].contains("can't run here") && said[0].contains("CPU type"), "{said:?}");
+    // Picked anyway (`ptyro install agy`): nothing to run.
+    assert!(plan(&s, &picks(&["agy"])).entry("agy").unwrap().action.is_none());
+    let l = lines(&p, &s).into_iter().find(|l| l.id == "agy").unwrap();
+    assert_eq!(l.how, "can't run");
+    assert!(l.about.contains("pclmul") && l.about.contains("-cpu host"), "{l:?}");
+}
+
+/// An install that succeeds but leaves a program this processor can't run fails with the fix,
+/// rather than a ✓ for something that crashes the moment it starts.
+#[test]
+fn an_install_that_cant_run_here_fails_with_the_fix() {
+    let mut h = TestHost::on(Platform::Linux).with(&["curl"]);
+    h.unusable.insert("agy".into());
+    let p = plan(&survey(&h, &BTreeMap::new()), &picks(&["agy"]));
+    let (r, events) = run_all(&p, &h, Admin::Ask);
+    assert_eq!((r.done.len(), r.failed.as_slice()), (0, ["agy".to_owned()].as_slice()));
+    let (error, fix) = events
+        .iter()
+        .find_map(|e| match e {
+            Event::Failed { id, error, fix, .. } if id == "agy" => Some((error, fix)),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(error, &format!("installed, but it can't run here: {GO_SIGILL}"));
+    assert_eq!(fix, crate::locate::CPU_FIX);
+    // Nothing to log in to: it didn't install usefully.
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, Event::Logins { ids } if ids.contains(&"agy".to_owned())))
+    );
 }
 
 // ── BOOT5: out of date, offered (`crate::updates`) ──────────────────────────────────────────

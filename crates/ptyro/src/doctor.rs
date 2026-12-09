@@ -67,6 +67,15 @@ const TESTED: &[(&str, &str)] = &[("claude", "2.1.304"), ("codex", "0.143.0"), (
 
 /// Run a short command; `None` if it can't start or takes longer than `t`.
 async fn run(argv: &[String], env: &[(String, PathBuf)], t: Duration) -> Option<(bool, String)> {
+    run_status(argv, env, t).await.map(|(s, text)| (s.success(), text))
+}
+
+/// [`run`] with the exit status itself (how it ended: a signal, [`ptyro_agents::locate::cpu_unfit`]).
+async fn run_status(
+    argv: &[String],
+    env: &[(String, PathBuf)],
+    t: Duration,
+) -> Option<(std::process::ExitStatus, String)> {
     let mut cmd = tokio::process::Command::new(argv.first()?);
     cmd.args(&argv[1..])
         .stdin(std::process::Stdio::null())
@@ -79,7 +88,7 @@ async fn run(argv: &[String], env: &[(String, PathBuf)], t: Duration) -> Option<
     let out = tokio::time::timeout(t, cmd.output()).await.ok()?.ok()?;
     let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
     text.push_str(&String::from_utf8_lossy(&out.stderr));
-    Some((out.status.success(), text.trim().to_owned()))
+    Some((out.status, text.trim().to_owned()))
 }
 
 pub fn which(prog: &str) -> Option<PathBuf> {
@@ -1529,7 +1538,23 @@ pub(crate) async fn agents(config: &Config, r: &mut Report) {
         let version = if argv.len() == 1 {
             let mut v = found.argv.clone();
             v.push("--version".into());
-            run(&v, &[], Duration::from_secs(5)).await.and_then(|(_, out)| first_version(&out))
+            let out = run_status(&v, &[], Duration::from_secs(5)).await;
+            // Built for a processor feature this one lacks: every session of it would crash.
+            if let Some(why) = out.as_ref().and_then(|(s, t)| ptyro_agents::locate::cpu_unfit(s, t))
+            {
+                r.add(
+                    S,
+                    &agent,
+                    Level::Problem,
+                    format!(
+                        "{} can't run here: {why}; {}",
+                        path.display(),
+                        ptyro_agents::locate::CPU_FIX
+                    ),
+                );
+                continue;
+            }
+            out.and_then(|(_, out)| first_version(&out))
         } else {
             None
         };

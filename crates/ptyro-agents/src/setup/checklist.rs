@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{Entry, Plan, State, Survey};
 use crate::catalog;
+use crate::locate::CPU_FIX;
 
 /// Every agent kept the way it's installed, but `except` (BOOT7): nothing moves unless asked
 /// for.
@@ -53,6 +54,9 @@ pub fn toggle(plan: &Plan, picks: &mut Vec<String>, id: &str) -> Vec<String> {
         vec![format!("{} is needed by something ticked: untick that first", x.name)]
     } else if here_already(x) {
         vec![format!("{} is here already", x.name)]
+    } else if let State::Unusable { reason, .. } = &x.state {
+        // Installing it again gets the same program: the processor is what needs changing.
+        vec![format!("{} is installed but can't run here ({reason}): {}", x.name, CPU_FIX)]
     } else {
         picks.push(id.to_owned());
         Vec::new()
@@ -89,6 +93,9 @@ pub fn how(e: &Entry) -> String {
     if here_already(e) {
         return format!("✓ {}", e.state.version().unwrap_or("installed"));
     }
+    if matches!(e.state, State::Unusable { .. }) {
+        return "can't run".to_owned();
+    }
     match e.action.as_ref().filter(|_| e.ticked) {
         Some(a) if a.moving => {
             format!("move to {}{}", a.via.words(), if a.admin { " (admin)" } else { "" })
@@ -108,6 +115,11 @@ pub fn about(plan: &Plan, e: &Entry, programs: &dyn Fn(&str) -> bool) -> String 
     // it is, so it takes that place.
     let mut parts: Vec<String> = vec![e.label.clone().unwrap_or_else(|| item.about.clone())];
     let platform = plan.platform;
+    if let State::Unusable { reason, .. } = &e.state {
+        parts.push(format!("installed, but can't run here: {reason}"));
+        parts.push(CPU_FIX.to_owned());
+        return parts.join(" · ");
+    }
     // Installed another way (BOOT7): the move is the offer.
     if let Some(m) = &e.moves {
         parts.push(format!("installed with {}", m.from.words()));
