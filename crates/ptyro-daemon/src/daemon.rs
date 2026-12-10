@@ -94,6 +94,8 @@ pub struct Daemon {
     pub(crate) kept: Mutex<HashMap<String, crate::kept::Kept>>,
     /// What home keeps (`home.rs`): the last sign of you, and what was put away.
     pub(crate) home: Mutex<crate::home::HomeState>,
+    /// Bounded clean-room Living Mission Brief worker (`briefs.rs`, HOME2.2).
+    pub(crate) briefs: crate::briefs::Briefs,
     /// Usage per (profile, agent).
     pub(crate) usage: Mutex<HashMap<(String, String), ptyro_core::status::Usage>>,
     pub(crate) codex_usage: Mutex<std::collections::HashSet<String>>,
@@ -234,6 +236,7 @@ impl Daemon {
             last_launch: Mutex::new(HashMap::new()),
             kept: Mutex::new(HashMap::new()),
             home: Mutex::new(crate::home::HomeState::default()),
+            briefs: crate::briefs::Briefs::new(),
             usage: Mutex::new(HashMap::new()),
             codex_usage: Mutex::new(std::collections::HashSet::new()),
             agy_usage: Mutex::new(std::collections::HashSet::new()),
@@ -325,6 +328,11 @@ impl Daemon {
                 tracing::debug!(session = %name, "recording pruned");
             }
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn insert_session_for_test(&self, s: Arc<Session>) {
+        self.sessions.writing().push(s);
     }
 
     pub(crate) fn focused_id(&self) -> Option<SessionId> {
@@ -1483,6 +1491,10 @@ impl Daemon {
                 }
                 self.home(trail, dismiss, restore, caller).await
             }
+            Request::HomeActivity { session, filter } => {
+                self.home_activity(&session, filter, caller).await
+            }
+            Request::HomeRefreshBrief { session } => self.home_refresh_brief(session, caller),
             Request::NotifyTest => self.notify_test().await,
             other => self.handle_registry(other, caller).await,
         }

@@ -614,8 +614,16 @@ impl Git {
                 }
                 continue;
             }
+            let mut push_path = |p: Option<&str>| {
+                if s.modified_files.len() < 30
+                    && let Some(p) = p.map(str::trim).filter(|p| !p.is_empty())
+                    && !s.modified_files.iter().any(|existing| existing == p)
+                {
+                    s.modified_files.push(p.to_owned());
+                }
+            };
             match l.as_bytes().first() {
-                Some(b'1' | b'2') => {
+                Some(b'1') => {
                     let xy = l.split_whitespace().nth(1).unwrap_or("..");
                     let (x, y) = (xy.as_bytes()[0], xy.as_bytes().get(1).copied().unwrap_or(b'.'));
                     if x != b'.' {
@@ -624,9 +632,27 @@ impl Git {
                     if y != b'.' {
                         s.modified += 1;
                     }
+                    push_path(l.splitn(9, ' ').nth(8));
                 }
-                Some(b'u') => s.conflicts += 1,
-                Some(b'?') => s.untracked += 1,
+                Some(b'2') => {
+                    let xy = l.split_whitespace().nth(1).unwrap_or("..");
+                    let (x, y) = (xy.as_bytes()[0], xy.as_bytes().get(1).copied().unwrap_or(b'.'));
+                    if x != b'.' {
+                        s.staged += 1;
+                    }
+                    if y != b'.' {
+                        s.modified += 1;
+                    }
+                    push_path(l.splitn(10, ' ').nth(9).and_then(|p| p.split('\t').next()));
+                }
+                Some(b'u') => {
+                    s.conflicts += 1;
+                    push_path(l.splitn(11, ' ').nth(10));
+                }
+                Some(b'?') => {
+                    s.untracked += 1;
+                    push_path(l.strip_prefix("? "));
+                }
                 _ => {}
             }
         }

@@ -33,7 +33,7 @@ pub struct Version {
 }
 
 /// This build's protocol version. A different `major` is rejected (SPEC §6.3).
-pub const PROTO: Version = Version { major: 1, minor: 65 };
+pub const PROTO: Version = Version { major: 1, minor: 66 };
 
 /// Requests an older ptyro answered and this one no longer has (the pare-down, 2026-11-17;
 /// chats, 2026-12-08): the request's `t`, what went, and when. A client that still sends one is
@@ -1000,6 +1000,19 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         here: bool,
     },
+    /// On-demand Activity X-Ray for a single session (1.66, SPEC §26.12). Reads the tail of the
+    /// session's live transcript without writing to any database. Needs `read`. → `HomeActivity`.
+    HomeActivity {
+        session: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        filter: Option<ptyro_core::home::ActivityFilter>,
+    },
+    /// Queue an immediate clean-room Living Mission Brief refresh (1.66, SPEC §26.13). `None`
+    /// queues all active non-private agent sessions. Needs `control`. → `Done`.
+    HomeRefreshBrief {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        session: Option<String>,
+    },
     /// What the knowledge base holds and how it stands (1.54); answered when it is off too.
     /// → `KbStatus`.
     KbStatus,
@@ -1569,6 +1582,10 @@ pub enum Reply {
     /// Home (1.64): the ranked view, with the trail that was asked for.
     Home {
         home: Box<ptyro_core::home::HomeView>,
+    },
+    /// On-demand Activity X-Ray for a single session (1.66, SPEC §26.12).
+    HomeActivity {
+        activity: Box<ptyro_core::home::ActivityXRay>,
     },
     /// The knowledge base's state (1.54).
     KbStatus {
@@ -2465,6 +2482,41 @@ mod tests {
             r#"{"t":"home"}"#
         );
         round_trip(Reply::Home { home: Box::default() });
+        // 1.66: Home Mission Control Activity X-Ray & brief refresh.
+        round_trip(Request::HomeActivity { session: "s1".into(), filter: None });
+        round_trip(Request::HomeActivity {
+            session: "s1".into(),
+            filter: Some(ptyro_core::home::ActivityFilter::Attention),
+        });
+        round_trip(Request::HomeRefreshBrief { session: None });
+        round_trip(Request::HomeRefreshBrief { session: Some("s1".into()) });
+        round_trip(Reply::HomeActivity {
+            activity: Box::new(ptyro_core::home::ActivityXRay {
+                session: "s1".into(),
+                available: true,
+                reason: None,
+                counts: ptyro_core::home::ActivityCounts {
+                    commands: 2,
+                    reads: 1,
+                    edits: 1,
+                    failures: 1,
+                    risky: 1,
+                    subagent_steps: 1,
+                },
+                entries: vec![ptyro_core::home::ActivityEntry {
+                    at_ms: 42,
+                    kind: ptyro_core::home::ActivityKind::Command,
+                    tool: "Bash".into(),
+                    title: "cargo test".into(),
+                    detail: "cargo test".into(),
+                    failed: true,
+                    risky: false,
+                    duration_ms: Some(1200),
+                    output_tail: Some("failed".into()),
+                    subagent: Some("Explore".into()),
+                }],
+            }),
+        });
         let item = KbItem {
             id: "01JB0000000000000000007F3K".into(),
             uri: "session://claude/c1".into(),

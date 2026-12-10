@@ -17,7 +17,8 @@ use ptyro_agents::{Decision, StopStep};
 use ptyro_core::config::parse_duration;
 use ptyro_core::session::{ProcessState, SessionKind};
 use ptyro_core::status::{
-    AgentStatus, Attention, AttentionKind, Child, Confidence, Signal, SignalSource, Sourced,
+    AgentStatus, Attention, AttentionKind, Child, Confidence, SessionStep, Signal, SignalSource,
+    Sourced, ToolCallSample,
 };
 use ptyro_core::{Error, ErrorCode, SessionId, now_ms};
 use ptyro_protocol::{DomainEvent, Reply};
@@ -331,19 +332,72 @@ impl Daemon {
                         changed = true;
                     }
                 }
-                Signal::Child { id, kind, running } => {
+                Signal::Child { id, kind, running, summary } => {
                     let warn = {
                         let mut m =
                             s.meta.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                        // If a Claude `SubagentStart` lacks a summary, borrow from an immediately
+                        // preceding `Agent`/`Task` tool call within 5 s.
+                        let summary = summary.or_else(|| {
+                            running.then(|| {
+                                m.recent_tool_calls
+                                    .iter()
+                                    .rev()
+                                    .find(|c| {
+                                        matches!(c.name.as_str(), "Agent" | "Task")
+                                            && now.saturating_sub(c.at_ms) <= 5_000
+                                            && !c.summary.is_empty()
+                                    })
+                                    .map(|c| c.summary.clone())
+                            })?
+                        });
                         match m.children.iter_mut().find(|c| c.id == id) {
-                            Some(c) => c.running = running,
-                            None => m.children.push(Child { id, kind, running }),
+                            Some(c) => {
+                                c.running = running;
+                                if kind.is_some() {
+                                    c.kind = kind;
+                                }
+                                if summary.is_some() {
+                                    c.summary = summary;
+                                }
+                                if running {
+                                    if c.started_ms.is_none() {
+                                        c.started_ms = Some(now);
+                                    }
+                                    c.ended_ms = None;
+                                } else {
+                                    c.ended_ms = Some(now);
+                                    c.current_activity = None;
+                                }
+                            }
+                            None => m.children.push(Child {
+                                id,
+                                kind,
+                                running,
+                                summary,
+                                current_activity: None,
+                                started_ms: Some(now),
+                                ended_ms: (!running).then_some(now),
+                            }),
                         }
-                        m.children.retain(|c| c.running);
+                        // Retain all running children + up to 8 most recently finished children.
+                        let mut finished: Vec<Child> = Vec::new();
+                        let mut active: Vec<Child> = Vec::new();
+                        for c in m.children.drain(..) {
+                            if c.running {
+                                active.push(c);
+                            } else {
+                                finished.push(c);
+                            }
+                        }
+                        finished.sort_by_key(|a| std::cmp::Reverse(a.ended_ms));
+                        finished.truncate(8);
+                        m.children = active;
+                        m.children.extend(finished);
                         let teammates = m
                             .children
                             .iter()
-                            .filter(|c| c.kind.as_deref() == Some("teammate"))
+                            .filter(|c| c.running && c.kind.as_deref() == Some("teammate"))
                             .count();
                         (teammates >= 2 && m.place.worktree.is_some()).then_some(teammates)
                     };
@@ -358,6 +412,75 @@ impl Daemon {
                         notes.push(format!("{n} teammates share this worktree: their edits can collide (give each its own worktree)"));
                     }
                     changed = true;
+                }
+                Signal::Steps { steps } => {
+                    s.meta.locked().steps = steps;
+                    changed = true;
+                }
+                Signal::StepUpdate { title, status } => {
+                    let mut m = s.meta.locked();
+                    if let Some(existing) =
+                        m.steps.iter_mut().find(|st| st.title.eq_ignore_ascii_case(&title))
+                    {
+                        existing.status = status;
+                    } else {
+                        m.steps.push(SessionStep { title, status });
+                    }
+                    changed = true;
+                }
+                Signal::ToolUse { id, name, summary, risky, subagent } => {
+                    let mut m = s.meta.locked();
+                    if let Some(sub) = subagent.as_deref() {
+                        let act = if summary.is_empty() {
+                            name.clone()
+                        } else {
+                            format!("{name}: {summary}")
+                        };
+                        if let Some(child) = m.children.iter_mut().find(|c| {
+                            c.running
+                                && (c.id.eq_ignore_ascii_case(sub)
+                                    || c.kind
+                                        .as_deref()
+                                        .is_some_and(|k| k.eq_ignore_ascii_case(sub)))
+                        }) {
+                            child.current_activity = Some(ptyro_core::home::clean(&act, 100));
+                            changed = true;
+                        }
+                    }
+                    if m.recent_tool_calls.len() >= 20 {
+                        m.recent_tool_calls.pop_front();
+                        m.recent_tool_ids.pop_front();
+                    }
+                    m.recent_tool_calls.push_back(ToolCallSample {
+                        at_ms: now,
+                        name,
+                        summary,
+                        failed: false,
+                        risky,
+                        subagent,
+                    });
+                    m.recent_tool_ids.push_back(id);
+                    m.brief_turn_tools = m.brief_turn_tools.saturating_add(1);
+                    if risky {
+                        changed = true;
+                    }
+                }
+                Signal::ToolResult { id, failed } => {
+                    let mut m = s.meta.locked();
+                    let pos = match id.as_deref() {
+                        Some(want) => {
+                            m.recent_tool_ids.iter().rposition(|x| x.as_deref() == Some(want))
+                        }
+                        None => m.recent_tool_calls.len().checked_sub(1),
+                    };
+                    if let Some(idx) = pos
+                        && let Some(sample) = m.recent_tool_calls.get_mut(idx)
+                    {
+                        sample.failed = failed;
+                    }
+                    if failed {
+                        changed = true;
+                    }
                 }
                 Signal::Notify { text } => notes.push(text),
                 Signal::Reply { text } => {
@@ -405,12 +528,13 @@ impl Daemon {
         std::mem::take(&mut m.turn_open)
     }
 
-    /// A turn finished: count it, then checkpoint (M7).
+    /// A turn finished: count it, then checkpoint (M7) and evaluate Living Mission Briefs (HOME2.2).
     async fn turn_ended(self: &Arc<Self>, s: &Arc<Session>) {
         s.meta.lock().unwrap_or_else(std::sync::PoisonError::into_inner).turns += 1;
         if s.kind() == SessionKind::Agent {
             self.checkpoint_turn(s);
             self.kb_session_changed(s);
+            self.maybe_queue_brief(s, crate::briefs::BriefTrigger::TurnEnd);
         }
     }
 
@@ -420,7 +544,14 @@ impl Daemon {
         if t.to.status == AgentStatus::Working {
             let mut m = s.meta.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             m.last_reply = None;
+            if t.from != Some(AgentStatus::Working) {
+                m.brief_turn_tools = 0;
+                m.brief_turn_started_ms = now_ms();
+            }
             m.turn_open = true;
+        }
+        if t.to.status == AgentStatus::Blocked && s.kind() == SessionKind::Agent {
+            self.maybe_queue_brief(s, crate::briefs::BriefTrigger::Blocked);
         }
         if t.from == Some(AgentStatus::Working)
             && matches!(t.to.status, AgentStatus::Idle | AgentStatus::Done)
@@ -532,6 +663,7 @@ impl Daemon {
         self.viewing.locked().insert(client, (session, terminal_focused));
         if terminal_focused && let Some(s) = self.session(session) {
             self.clear_attention(&s);
+            self.mark_human_seen_session(&s);
             // Opening a dormant agent resumes it (SPEC §7.4).
             let resume = self.config.reading().attention.resume_on_focus;
             if resume

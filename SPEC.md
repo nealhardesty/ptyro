@@ -12282,11 +12282,17 @@ statusline feeds, git status, and the live transcript tail—costing zero tokens
   - Status vocabulary: `pending`, `in_progress`, `done`, `skipped`, `failed`.
 - **Enriched Subagents & Swarms (`Child`):** Extended with optional `summary` (brief/task title
   from Claude `Agent` tool / `SubagentStart`, Codex `collaborationspawn_agent`, `agy`
-  `invoke_subagent` / `swarm`), `started_ms`, and `ended_ms`. Finished subagents are retained
-  briefly (last 8 per session) so Home shows both running and recently completed children.
+  `invoke_subagent` / `swarm`), `current_activity` (live tool currently running inside the
+  subagent, updated from subagent `PreToolUse` hooks), `started_ms`, and `ended_ms`. Finished
+  subagents are retained briefly (last 8 per session) so Home shows both running and recently
+  completed children.
 - **Honest Activity X-Ray (`Request::HomeActivity`):** On-demand reader over the last 4 MiB of a
   session's live transcript (nothing stored in `ptyro.db` or `kb.db`), pairing `tool_use` with
-  `tool_result` by call id. Returns `ActivityXRay { counts, entries }` with filters
+  `tool_result` by call id, and merging sibling subagent transcripts (Claude
+  `<conv>/subagents/*.jsonl`, Antigravity sibling `brain/<sub_id>/…/transcript_full.jsonl`
+  strictly validated inside `brain/`, bounded to newest 8 files and 512 KiB each). Every merged
+  subagent entry carries `subagent: Some(role)` and counts toward `counts.subagent_steps`,
+  `failures`, and `risky`. Returns `ActivityXRay { counts, entries }` with filters
   `all | commands | files | attention`. Shell steps show the actual command (stripping `cd`/env
   boilerplate), never the agent's prose description; risky commands (`git push`, `git reset
   --hard`, `gh pr merge`, `rm -rf`) carry a `risky` flag and stay pinned in `attention`.

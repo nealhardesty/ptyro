@@ -138,8 +138,9 @@ pub fn needed(req: &Request) -> Scope {
         | KbStatus
         // Home (SPEC §26) is what the lists already show, ranked; putting a thing away changes
         // what every client sees.
-        | Home { dismiss: None, restore: false, .. } => Scope::Read,
-        Home { .. } => Scope::Control,
+        | Home { dismiss: None, restore: false, .. }
+        | HomeActivity { .. } => Scope::Read,
+        Home { .. } | HomeRefreshBrief { .. } => Scope::Control,
         // Writing a note and reading the notes folder again (SPEC §25.11).
         KbNote { .. }
         | KbSync { .. }

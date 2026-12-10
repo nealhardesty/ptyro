@@ -220,6 +220,12 @@ pub struct SessionInfo {
     /// WEB1.8, "Every key exactly once"). Opaque: compare it, nothing else.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state_token: Option<String>,
+    /// Live checklist of steps reported by the agent (HOME2.1).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<crate::status::SessionStep>,
+    /// Context window usage percentage reported for this session (HOME2.1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_percent: Option<u8>,
 }
 
 /// A SHELLS shell's label (SPEC §23.4), the same in the TUI, the CLI and the web: its title,

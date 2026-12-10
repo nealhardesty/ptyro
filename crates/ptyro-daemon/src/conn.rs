@@ -322,11 +322,25 @@ impl Conn {
             // the terminal, unless it has `control` scope and asks: then it may take control (its
             // clipboard writes reach it, its size counts), like the TUI (WEB1.8, SPEC §5.8).
             ClientMsg::Subscribe { session, size, control } if self.caller.grant.is_some() => {
+                if matches!(
+                    self.caller.kind,
+                    Some(ClientKind::Tui | ClientKind::Web | ClientKind::Mobile)
+                ) && let Some(s) = self.daemon.session(session)
+                {
+                    self.daemon.mark_human_seen_session(&s);
+                }
                 let may =
                     self.caller.grant.is_some_and(|g| g.scope >= ptyro_protocol::Scope::Control);
                 self.subscribe(session, size.filter(|_| may), control && may).await
             }
             ClientMsg::Subscribe { session, size, control } => {
+                if matches!(
+                    self.caller.kind,
+                    Some(ClientKind::Tui | ClientKind::Web | ClientKind::Mobile)
+                ) && let Some(s) = self.daemon.session(session)
+                {
+                    self.daemon.mark_human_seen_session(&s);
+                }
                 self.subscribe(session, size, control).await
             }
             ClientMsg::Unsubscribe { session } => self.unsubscribe(session),

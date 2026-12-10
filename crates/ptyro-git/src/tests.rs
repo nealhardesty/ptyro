@@ -738,3 +738,24 @@ fn worktrees_work_again_after_their_repository_moved() {
     );
     assert!(f.git.belongs(&outside, &moved), "never taken by another repository");
 }
+
+#[test]
+fn status_extracts_modified_files_from_porcelain_v2_capped_at_30() {
+    let f = fixture();
+    std::fs::write(f.root.join("README"), "edited\n").unwrap();
+    std::fs::create_dir_all(f.root.join("src")).unwrap();
+    std::fs::write(f.root.join("src/staged.rs"), "fn a() {}\n").unwrap();
+    f.git.run(&f.root, &["add", "src/staged.rs"]).unwrap();
+    std::fs::write(f.root.join("untracked.txt"), "hi\n").unwrap();
+    let s = f.git.status(&f.root, Some("origin/main")).unwrap();
+    assert!(s.modified_files.contains(&"README".to_owned()), "{:?}", s.modified_files);
+    assert!(s.modified_files.contains(&"src/staged.rs".to_owned()), "{:?}", s.modified_files);
+    assert!(s.modified_files.contains(&"untracked.txt".to_owned()), "{:?}", s.modified_files);
+
+    // Cap at 30 paths even when more files are untracked.
+    for i in 0..35 {
+        std::fs::write(f.root.join(format!("extra_{i:02}.txt")), "x\n").unwrap();
+    }
+    let s = f.git.status(&f.root, Some("origin/main")).unwrap();
+    assert_eq!(s.modified_files.len(), 30);
+}

@@ -606,8 +606,78 @@ pub struct Config {
     pub clipboard: Clipboard,
     pub shell: Shell,
     pub kb: Kb,
+    pub home: HomeConfig,
     pub client: Client,
     pub updates: Updates,
+}
+
+/// `[home] layout`: how Home arranges active work (SPEC §26.11).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum HomeLayout {
+    /// Active sessions get Mission Cards; quiet projects stay one compact row each.
+    #[default]
+    Missions,
+    /// Classic project-grouped table.
+    Projects,
+}
+
+/// `[home] briefs` / `[home] standup`: when Home runs clean-room summaries (SPEC §26.13–§26.14).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum BriefMode {
+    /// Smart automatic triggers (substantive turns, blocked, return from away).
+    #[default]
+    Auto,
+    /// Only when explicitly asked (refresh key / button / `--refresh`).
+    #[serde(alias = "on_demand")]
+    OnDemand,
+    /// Never run clean-room briefs.
+    Off,
+}
+
+/// Home Mission Control settings (`[home]`, SPEC §26.14).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct HomeConfig {
+    pub layout: HomeLayout,
+    pub briefs: BriefMode,
+    /// Pause automatic briefs when the profile's 5h usage meter reaches this percent (0–100).
+    pub brief_quota_limit: u8,
+    /// Fast model override for Claude clean-room briefs (empty = CLI default).
+    pub brief_model_claude: String,
+    /// Fast model override for Codex clean-room briefs (empty = CLI default).
+    pub brief_model_codex: String,
+    /// Fast model override for Antigravity clean-room briefs (empty = CLI default).
+    pub brief_model_agy: String,
+    /// Return-from-away Executive Standup mode (Wave 2).
+    pub standup: BriefMode,
+    /// Agent family for cross-vendor second opinions (`"auto"` picks a different family; Wave 2).
+    pub second_opinion_agent: String,
+}
+
+impl Default for HomeConfig {
+    fn default() -> Self {
+        Self {
+            layout: HomeLayout::Missions,
+            briefs: BriefMode::Auto,
+            brief_quota_limit: 85,
+            brief_model_claude: "haiku".into(),
+            brief_model_codex: String::new(),
+            brief_model_agy: String::new(),
+            standup: BriefMode::Auto,
+            second_opinion_agent: "auto".into(),
+        }
+    }
+}
+
+impl HomeConfig {
+    fn validate(&self) -> Result<(), String> {
+        if self.brief_quota_limit > 100 {
+            return Err("home.brief_quota_limit: must be between 0 and 100".into());
+        }
+        Ok(())
+    }
 }
 
 /// The knowledge base (SPEC §25.13): everything that happens in ptyro, searchable in one
@@ -1568,6 +1638,7 @@ impl Config {
     fn validate(&self) -> Result<(), String> {
         self.client.validate()?;
         self.kb.validate()?;
+        self.home.validate()?;
         self.updates.validate()?;
         parse_duration(&self.shell.notify_after).map_err(|e| format!("shell.notify_after: {e}"))?;
         if self.ui.prefix.keys().is_empty() {
