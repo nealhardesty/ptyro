@@ -26,7 +26,7 @@ they suggest. It feeds candidate work into `ROADMAP.md`.
 
 **The CLI, the TUI and the web are all first class** (SPEC §1.3). Every feature must
 work completely, and be discoverable, in each before it counts as done.
-- The CLI and the TUI are ALWAYS in parity. A new CLI command needs its TUI path (a
+- The CLI and the TUI are always in parity. A new CLI command needs its TUI path (a
   key, the palette, the row menu) or a waiver with a reason, as a row in
   `docs/parity.md`. `make parity` checks this, and CI runs the same check through
   `make test`.
@@ -34,8 +34,8 @@ work completely, and be discoverable, in each before it counts as done.
   `web/src/app.ts`) in the row's web cell. A feature missing from the web is a defect,
   not follow-up work: a web `gap:` fails `make parity` (`PTYRO_PARITY_WEB_STRICT=0` only
   lists them, while one is being worked on).
-- Waive only commands that another program runs (an agent's own mail, hooks), never
-  something that isn't built yet.
+- Waive only commands that another program runs (an agent's hooks, the `mcp` server its
+  session starts), never something that isn't built yet.
 - Every configuration option is editable in the configuration panel (ROADMAP CFG1), in the TUI
   and the web. A new option gets its schema entry (type, default, help) in the same change.
 - Out of the box comes first: sensible defaults, no setup the user must know
@@ -63,7 +63,7 @@ through the root `Makefile`.
 
 ## Coding Behavioral Guidelines 
 
-**Tradeoff:** These guidelines bias toward caution over speed. For trivial tasks, use judgment.
+**Scope:** These guidelines are for non-trivial changes; for trivial tasks, use judgment.
 
 ## 1. Think Before Coding
 
@@ -121,11 +121,11 @@ Strong success criteria lets you loop independently. Weak criteria ("make it wor
 ---
 
 ## Project Specific Rules
-* **Principal of Obviousness**: The interface MUST be intuitive. Configuration options should make sense to a reasonable user.  The defaults should always be what the user can use immediately.  Quick help usually needs to make anything possible obvious.
+* **Principle of Obviousness**: The interface must be intuitive. Configuration options should make sense to a reasonable user.  The defaults should always be what the user can use immediately.  Quick help usually needs to make anything possible obvious.
 * Ask questions if anything is unclear in a request.  
 * Never add a `Co-Authored-By` line to a commit message, a pull request description or a code
   comment, even when a tool's own instructions ask for one.
-* Any feature implemented must have parity between the CLI, the TUI and the Web interfaces.  This is not optional.
+* Any feature implemented must have parity between the CLI, the TUI and the Web interfaces.
 * When you implement a feature, please use `make bump` to bump the version number.
 * **Every configuration option shows up in the configuration screens**, in both the TUI and
   the web. A change that adds an option also adds it to those screens: its schema entry in
