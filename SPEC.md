@@ -692,6 +692,67 @@ painting styled runs into a ratatui `Buffer` ourselves is ~100 lines and avoids 
   tmux's copy mode freezes. 10 000 lines of 200 columns is about 1 MB of msgpack, built in a few
   milliseconds.
 
+### 5.4a An agent's conversation as its scrollback **[decided 2026-12-11 (owner); built 2026-12-11]**
+
+A full-screen agent (Claude Code's default renderer, §20.1; Codex and agy where they take the
+alternate screen) draws on the alternate screen, which keeps no history: copy mode used to find
+the one screen already shown. The conversation itself is in the agent's transcript file, which
+the knowledge base already reads (§25.6.1). So the scrollback document of such a session is
+**the conversation, drawn from that file, above the live screen**. Nothing changes on the live
+screen: the agent keeps drawing it, and keys, mouse and wheel still go to it.
+
+- **Where.** The daemon, behind `ReadScrollback { addr, lines, view }` (protocol 1.66), so copy
+  mode, the web's two scrollbacks and `ptyro read --scrollback` all get it. `view` is `auto` (the
+  default), `terminal` or `conversation`; the reply's `doc.source` says what was drawn:
+  `terminal`, `conversation`, or `stored` (from `kb.db`).
+- **`auto` picks the conversation** when `[ui] agent_scrollback = "conversation"` (the default;
+  `"terminal"` turns it off), the session is an agent session whose adapter reads a history
+  (`Adapter::history()`: claude, codex, agy), its conversation is known and readable, and its
+  emulator is on the alternate screen or its process is no longer running. Anything else gets the
+  terminal's lines as before, never an error. `conversation` asked for a session that has none is
+  an error that says why.
+- **The reader** is `ptyro_agents::history::HistoryReader`: incremental (the daemon keeps one
+  per session and feeds it only what the file grew by; a replaced or shorter file, or another
+  conversation after `/clear`, starts a new one), pure, never panics. It reuses the knowledge
+  base's reader's rules for what is a user's words, a slash command, a tool's title and a
+  compaction's summary, and keeps what that one leaves out on purpose: **each tool's result**,
+  paired with its call. Never thinking, never subagents' lines (`isSidechain`), never the lines
+  that are not conversation. Nothing it reads is stored.
+- **The look** (`ptyro_term::conversation::conversation_doc`, owner-approved 2026-12-11):
+  - your turns are `❯ …`, bold, their first row flagged `prompt`, so copy mode's `[` / `]` jump
+    from one of your turns to the next; the time (local `HH:MM`) at the right;
+  - the agent's text is `● …` with light Markdown (headings and `**bold**` bold, `` `code` `` and
+    fenced blocks in the code colour, markers dropped);
+  - a tool call is `● Name(title)`, the bullet green, red on an error, grey with no result; under
+    it, behind `⎿`, its output dim (an error's in red), at most 200 lines a result (the first 150,
+    `… N lines left out …`, the last 50) and 4 rows a line; an edit as a diff (`+` green, `-`
+    red); a file read as `Read N lines` only (the file is on disk); an image as `[image]`;
+  - a compaction as `※ Conversation compacted` and its summary;
+  - then a `── live screen ──` rule and the screen as it is now (the newest reply, still being
+    written, is only there).
+  - The size budget is the terminal document's: the oldest entries go first, and a line at the
+    top says how many; copy mode's `gg` at the top asks for everything (`lines: Some(_)`).
+- **The file is found as the knowledge base finds it** (the profile's agent folder, the session's
+  conversation, the hook's path when it is that conversation's). **A private session is shown
+  too** (owner, 2026-12-11): showing stores nothing, so §25.7a's gate, which is about what the
+  knowledge base keeps, does not apply.
+- **When the file is gone** (Claude deletes transcripts after 30 days; a dormant session outlives
+  that), the conversation is rebuilt from what `kb.db` kept of it, with a first line saying it
+  came from the knowledge base and that tool output isn't kept there (`source: stored`).
+- **Paired devices get it redacted**: the knowledge base's redactor (§25.7: the profile's secrets,
+  the token shapes, `kb.redact`) runs over every text before it is drawn for a device. The TUI
+  and the CLI, local, get it as written.
+- **Switching.** Copy mode's `Tab` asks for the other view (conversation ↔ terminal), and its
+  status line says which one is showing; the web's scrollbacks have the same switch.
+  `ptyro read --scrollback --source auto|terminal|conversation`, and `--json` says the
+  `source`. `wait --match --scrollback` keeps matching the terminal's lines.
+- **Not done, and why** (decided 2026-12-11): *a tape of the alternate screen* (keeping the rows
+  a scroll pushes off the top) records the screen, not the conversation: Claude scrolls its region
+  with `SU` a few hundred times a session but redraws tens of thousands of times (§20.1), so it
+  misses and duplicates; and terminal contents never go into a database. *Scrolling an idle
+  agent to collect its screens* (herdr's `agent read`, RESEARCH DD1) moves the agent under you.
+  The mouse wheel stays the agent's.
+
 ### 5.5 Input (client → child) **[decided]**
 
 Clients do **not** send raw bytes for keys; they send abstract events and the daemon encodes them
@@ -1110,6 +1171,12 @@ How the wire stays compatible both ways, with nothing kept for the dead fields:
 - One edge: a project pad's editor session still running in a 0.0.9 daemon that hands off to
   v0.0.10 becomes "the scratchpad's editor" and still shows the old project file; quit it
   (`:q`) and the next `C-q ;` starts the global one.
+
+**[built 2026-12-11] Protocol 1.66** (additive): an agent's conversation as its scrollback
+(§5.4a). `ReadScrollback` gains `view` (`auto`, the default, | `terminal` | `conversation`), and
+`ScrollbackDoc` gains `source` (`terminal`, the default, | `conversation` | `stored`). An older
+client sends no `view` and gets `auto`; it draws a conversation like any document, without the
+switch. An older daemon ignores `view` and sends no `source`, which reads as `terminal`.
 
 **[built 2026-12-08] Protocol 1.65** (a removal): chats and structured sessions (§22, §7.1).
 Every chat request (`chat_new`, `chat_list`, `chat_read`, `chat_subscribe`, `chat_unsubscribe`,
@@ -3954,7 +4021,7 @@ The full sidebar table (no prefix) is in [`docs/keys.md`](docs/keys.md#in-the-si
 | `s` / `v` | split horizontal / vertical with a picked session |
 | `h`/`l` (in split) | move focus between panes |
 | `z` | zoom pane |
-| `[` | copy/scroll mode (vi keys, `/` search, `y` yank via OSC 52, `]` / `[` prompt jumps via OSC 133) |
+| `[` | copy/scroll mode (vi keys, `/` search, `y` yank via OSC 52, `]` / `[` prompt jumps via OSC 133; on a full-screen agent, its conversation, and `Tab` switches to the terminal's lines, §5.4a) |
 | `o` | open worktree in editor (picker of configured editors; `nvim` opens *inside ptyro* as a session) |
 | `r` | run default run script; `R` picker |
 | `x` | stop session (confirm); `X` kill |
@@ -4517,6 +4584,7 @@ on_stop = "next"                 # after you stop a pane's session: next (its ne
 sidebar_detail = "auto"          # lines under each session row: auto | compact | full
 shell_style = "pane"             # what ⏎ on the quick terminal's line shows: pane (full sized) | auto (drawer if the project is open) | drawer
 which_key_delay = 400            # ms after the prefix before the which-key menu; 0: never
+agent_scrollback = "conversation" # a full-screen agent's scrollback: conversation (from its transcript, §5.4a) | terminal
 progress_blocked = "yellow"      # Windows Terminal's tab/taskbar ring (OSC 9;4) while a session needs you
 progress_errored = "red"         #   … while one has an error;  off | busy | green | yellow | red
 progress_working = "busy"        #   … while one works. The first that applies and isn't off shows
@@ -6305,6 +6373,12 @@ learn something the hard way.
   (1003+1006), kitty flags 5, and the prompt pinned to the bottom. Scrolling back through
   Claude's output therefore happens *inside Claude* (mouse wheel or keys are forwarded), not in
   ptyro's scrollback.
+- **[verified 2026-12-11, the owner's recordings (`pty.log`) of 2.1.3xx sessions]** How the
+  fullscreen renderer moves its text: a scroll region below the header (`ESC[2;38r` on a 38-row
+  pane) scrolled with `SU`/`SD` (`ESC[nS`, `ESC[nT`) 500 to 900 times a session, against 40 000 to
+  60 000 synchronized-output redraws (`ESC[?2026h`). Rows scrolled off its top are therefore only
+  a fraction of the conversation, and scrolling inside Claude scrolls them back: why §5.4a reads
+  the transcript instead of keeping those rows.
 - **[verified 2026-10-20, 2.1.304]** Killing Claude while its fullscreen renderer is starting makes
   the **next** launch fall back to the classic renderer ("fullscreen renderer didn't finish
   starting last time…"; it retries on the launch after that). That is one more reason ptyro's stop
@@ -11062,6 +11136,8 @@ A session can be started **private**: the knowledge base keeps nothing of it. It
   **Not known to ptyro**: an agent you start by hand in a private *shell* (`claude` typed at
   its prompt). Its conversation is the agent's own file, no session of ptyro's names it,
   and `ptyro ingest --history` reads it like any other the agent kept. [open]
+  (*Amended 2026-12-11 (owner):* "never read again" is the knowledge base's: copy mode does read
+  a private session's transcript to **show** it (§5.4a). Nothing of what it shows is kept.)
 - **What it doesn't stop.** The session still *reads* the knowledge base (`recall`,
   `recall_read`) and may write a note with `remember`: a note is a deliberate act, and it names
   the session that wrote it only as "a private session". The recorder still keeps its screen

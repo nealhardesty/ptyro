@@ -842,6 +842,16 @@ All after the prefix, `Ctrl-Q` or `Ctrl-Space`. The full list is in [`docs/keys.
 | `[` | copy mode: scroll back, search (`/`), select (`v`), copy (`y`) |
 | `w` / `o` / `r` | switch workspace / open in an editor, the file manager, a terminal app or a shell / run the default run script |
 
+**Scrolling back through an agent.** Claude Code (and Codex or agy, when they draw full-screen)
+keeps its history to itself, so a terminal has nothing to scroll back through. In ptyro, `C-q [`
+on such a session shows its **conversation** instead, read from the agent's own transcript: your
+prompts (`[` and `]` jump from one to the next), its replies, and each tool it ran with the
+output, above the live screen. Search, select and copy work as anywhere. `Tab` switches to the
+terminal's own lines and back; the web's scrollback has the same switch, and `ptyro read S
+--scrollback --source conversation` prints it. Nothing changes on the live screen, and nothing is
+stored. Prefer the terminal's lines? Set **Agent scrollback** to `terminal` in the settings
+(`[ui] agent_scrollback`).
+
 **Copy and paste.** What you copy in ptyro (`y` in copy mode, or a mouse drag) goes to two places:
 your terminal's clipboard and ptyro's own paste buffer. Paste with your terminal's paste
 (`Ctrl-Shift-V`, `Cmd-V` on a Mac) as usual; `C-q ]` pastes ptyro's buffer, for terminals that
