@@ -190,6 +190,11 @@ pub const ACTIONS: &[ActionSpec] = &[
         "Add a repository, or start somewhere new: recent projects and repositories found, in one list",
     ),
     a("home.restore", "Home: bring back everything that was put away"),
+    a("home.layout", "Home: toggle between Mission Control and classic project-grouped layout"),
+    a(
+        "home.refresh_brief",
+        "Home: refresh the selected mission's Living Brief (or all active missions)",
+    ),
     a(
         "app.about",
         "About ptyro: version, repository, where its files live, the daemon and web app, a bug report to copy",

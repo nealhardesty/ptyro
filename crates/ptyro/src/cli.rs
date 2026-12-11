@@ -518,8 +518,30 @@ async fn dispatch(
             crate::agents::mute(&ctx, target, duration, off).await
         }
         Some(Cmd::Usage { json }) => crate::agents::usage(&ctx, json).await,
-        Some(Cmd::Home { project, json, put_away, restore }) => {
-            crate::home::run(&ctx, crate::home::Args { project, json, put_away, restore }).await
+        Some(Cmd::Home {
+            target,
+            json,
+            projects,
+            missions,
+            refresh,
+            activity,
+            put_away,
+            restore,
+        }) => {
+            crate::home::run(
+                &ctx,
+                crate::home::Args {
+                    target,
+                    json,
+                    projects,
+                    missions,
+                    refresh,
+                    activity,
+                    put_away,
+                    restore,
+                },
+            )
+            .await
         }
         Some(Cmd::Notify { cmd }) => crate::agents::notify(&ctx, cmd).await,
         Some(Cmd::Hook { .. } | Cmd::StatuslineRelay) => {

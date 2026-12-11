@@ -90,9 +90,34 @@ async fn home_ranks_a_project_by_what_is_live_and_then_by_what_is_remembered() {
     assert_eq!(r["things"][0]["session_name"], "post");
     let text = w.out(&["home"]);
     assert!(
-        text.starts_with("1 needs you\n") && text.contains("\nNEEDS YOU\n  blog  review"),
+        text.starts_with("1 needs you\n")
+            && text.contains("\nNEEDS YOU\n")
+            && text.contains("blog")
+            && text.contains("[post]"),
         "{text}"
     );
+    let classic = w.out(&["home", "--projects"]);
+    assert!(
+        classic.starts_with("1 needs you\n") && classic.contains("\nNEEDS YOU\n  blog  review"),
+        "{classic}"
+    );
+
+    // `ptyro home <session>` opens the Mission Dossier + Activity X-Ray.
+    let dossier = w.out(&["home", "post"]);
+    assert!(
+        dossier.contains("MISSION: post")
+            && dossier.contains("project: blog")
+            && dossier.contains("GOAL")
+            && dossier.contains("ACTIVITY X-RAY"),
+        "{dossier}"
+    );
+    let dossier_json = w.json(&["home", "post", "--activity", "commands", "--json"]);
+    assert_eq!(dossier_json["mission"]["session_name"], "post");
+    assert_eq!(dossier_json["mission"]["project_name"], "blog");
+    assert!(dossier_json["activity"].is_object(), "{dossier_json:#}");
+    let bad_filter = w.cli(&["home", "post", "--activity", "bogus"]);
+    assert!(!bad_filter.status.success());
+    assert!(String::from_utf8_lossy(&bad_filter.stderr).contains("unknown --activity filter"));
 
     // The session goes; what it ended on stays known.
     let gone = w.out(&["rm", "--stop", "-y", "post"]);
@@ -137,4 +162,63 @@ async fn home_ranks_a_project_by_what_is_live_and_then_by_what_is_remembered() {
     assert!(!no.status.success());
     let err = String::from_utf8_lossy(&no.stderr).into_owned();
     assert!(err.contains("no project \"nosuch\"") && err.contains("blog"), "{err}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn home_mission_control_refresh_brief_populates_goal_steps_and_dossier() {
+    let brief_json = r#"{"goal":"Ship OAuth PKCE","summary":"PKCE helper added; waiting on redirect callback tests","steps":[{"title":"Add PKCE verifier","status":"done"},{"title":"Wire redirect test","status":"in_progress"}],"next_steps":["Run integration suite"],"needs_from_you":null,"flags":[]}"#;
+    let fake_brief_cmd = format!("printf '%s\\n' '{brief_json}'");
+    let cfg =
+        format!("[attention]\nmin_work = \"0s\"\n[home]\nbriefs = \"on_demand\"\n{}", agents(""));
+    let w = World::with_env(&cfg, "/bin/sh", &[("PTYRO_TEST_BRIEF_CMD", &fake_brief_cmd)]);
+
+    let repo = w.home().join("authapp");
+    std::fs::create_dir_all(&repo).unwrap();
+    for args in [
+        &["init", "-q", "-b", "main"][..],
+        &[
+            "-c",
+            "user.name=T",
+            "-c",
+            "user.email=t@example.com",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "init",
+        ],
+    ] {
+        let ok =
+            std::process::Command::new("git").arg("-C").arg(&repo).args(args).status().unwrap();
+        assert!(ok.success(), "git {args:?}");
+    }
+    w.out(&["project", "add", &repo.to_string_lossy()]);
+
+    let c = w.d.client().await.unwrap();
+    let spec = SpawnSpec {
+        agent: Some("claude".into()),
+        cwd: repo.clone(),
+        name: Some("oauth".into()),
+        size: Some(TermSize::new(100, 20)),
+        ..SpawnSpec::default()
+    };
+    match c.request(Request::Spawn { spec }).await.expect("spawn") {
+        Reply::Session { .. } => {}
+        other => panic!("{other:?}"),
+    }
+    w.d.wait_for_text(&c, "oauth", "resumed=", WAIT).await.unwrap();
+    w.turn(&c, "oauth", "work 1 Added PKCE helper, ready to test redirect.").await;
+    row(&w, "authapp", "to review", |r| r["section"] == "needs").await;
+
+    // Trigger clean-room Living Mission Brief refresh via CLI `--refresh`.
+    let dossier = w.out(&["home", "oauth", "--refresh"]);
+    assert!(
+        dossier.contains("Ship OAuth PKCE")
+            && dossier.contains("PKCE helper added")
+            && dossier.contains("Wire redirect test")
+            && dossier.contains("Run integration suite"),
+        "{dossier}"
+    );
+    let overview = w.out(&["home", "--missions"]);
+    assert!(overview.contains("Ship OAuth PKCE") && overview.contains("authapp"), "{overview}");
 }
