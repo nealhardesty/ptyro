@@ -116,3 +116,11 @@ export function activitySummary(counts) {
         parts.push(`sub:${counts.subagent_steps}`);
     return parts.join(" ");
 }
+/// Human-readable label for a Cross-Vendor Second Opinion verdict (Wave 2, SPEC §26.16).
+export function verdictLabel(v) {
+    if (v === "ready")
+        return "✓ ready";
+    if (v === "caution")
+        return "⚠ caution";
+    return "✗ issues";
+}

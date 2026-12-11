@@ -100,7 +100,14 @@ pub(crate) struct Briefs {
     queued: Arc<Mutex<HashSet<SessionId>>>,
     sem: Arc<Semaphore>,
     #[cfg(test)]
-    test_cmd: Mutex<Option<String>>,
+    pub(crate) test_cmd: Mutex<Option<String>>,
+}
+
+impl Daemon {
+    #[cfg(test)]
+    pub(crate) fn set_test_brief_cmd(&self, cmd: Option<String>) {
+        *self.briefs.test_cmd.locked() = cmd;
+    }
 }
 
 impl Default for Briefs {
@@ -227,7 +234,7 @@ pub fn parse_brief_json(
     })
 }
 
-fn unwrap_cli_envelope(s: &str) -> String {
+pub(crate) fn unwrap_cli_envelope(s: &str) -> String {
     if let Ok(v) = serde_json::from_str::<Value>(s)
         && let Some(obj) = v.as_object()
     {
@@ -250,7 +257,7 @@ fn unwrap_cli_envelope(s: &str) -> String {
     s.to_owned()
 }
 
-fn strip_markdown_fences(s: &str) -> &str {
+pub(crate) fn strip_markdown_fences(s: &str) -> &str {
     let t = s.trim();
     if let Some(rest) = t.strip_prefix("```") {
         let after_lang = rest.find('\n').map_or(rest, |i| &rest[i + 1..]);
@@ -260,7 +267,7 @@ fn strip_markdown_fences(s: &str) -> &str {
     t
 }
 
-fn extract_json_object(s: &str) -> Option<&str> {
+pub(crate) fn extract_json_object(s: &str) -> Option<&str> {
     let start = s.find('{')?;
     let mut depth = 0usize;
     let mut in_str = false;
@@ -493,6 +500,84 @@ impl Daemon {
         }
     }
 
+    /// Execute a single clean-room, profile-isolated, zero-tool prompt via an installed agent CLI
+    /// (reused by Living Mission Briefs and Wave 2 Fleet Overwatch, SPEC §26.13, §26.16–§26.17).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn run_clean_room_prompt(
+        self: &Arc<Self>,
+        profile: &str,
+        adapter: &str,
+        agent_name: &str,
+        system_prompt: &str,
+        json_schema: &str,
+        payload: &str,
+        acquire_slot: bool,
+    ) -> Result<(String, Option<String>, Redactor), String> {
+        let _permit = if acquire_slot {
+            Some(
+                Arc::clone(&self.briefs.sem)
+                    .acquire_owned()
+                    .await
+                    .map_err(|_| "brief worker shutting down".to_owned())?,
+            )
+        } else {
+            None
+        };
+        let cfg = self.config();
+        let plan = self.profile_plan(profile).await.map_err(|e| e.message)?;
+        let redactor = Redactor::new(crate::redact::secrets(&plan), &cfg.kb.redact).0;
+
+        // Fresh empty temp dir under <state>/brief-tmp/<ulid>, cleaned on drop.
+        let tmp_path = self.paths.state.join("brief-tmp").join(ptyro_core::model::new_id());
+        std::fs::create_dir_all(&tmp_path).map_err(|e| format!("create brief tmp: {e}"))?;
+        let _tmp_guard = TempCleanDir(tmp_path.clone());
+
+        let mut env = plan.apply(self.base_env().iter().cloned());
+        env.retain(|(k, _)| {
+            !matches!(
+                k.to_string_lossy().as_ref(),
+                "PTYRO_SESSION_ID" | "PTYRO_SOCKET" | "PTYRO_KB_REMEMBER" | "PTYRO_KB_SCOPE"
+            )
+        });
+        env.push(("PTYRO_HOOKS_OFF".into(), "1".into()));
+        env.push(("PTYRO_KB_OFF".into(), "1".into()));
+
+        #[cfg(test)]
+        let test_override = self.briefs.test_cmd.locked().clone();
+        #[cfg(not(test))]
+        let test_override: Option<String> = None;
+
+        let model_name = match adapter {
+            "claude" => cfg.home.brief_model_claude.clone(),
+            "codex" => cfg.home.brief_model_codex.clone(),
+            "agy" | "antigravity" => cfg.home.brief_model_agy.clone(),
+            _ => String::new(),
+        };
+        let model_opt = (!model_name.is_empty()).then(|| model_name.clone());
+
+        let argv = if let Some(test_cmd) =
+            test_override.or_else(|| ptyro_core::test_knob("PTYRO_TEST_BRIEF_CMD"))
+        {
+            vec!["sh".into(), "-c".into(), test_cmd]
+        } else {
+            let bin = self
+                .agent_argv(agent_name)
+                .and_then(|v| v.into_iter().next())
+                .unwrap_or_else(|| adapter.to_owned());
+            ptyro_agents::clean_room_brief_argv(
+                adapter,
+                &bin,
+                &model_name,
+                system_prompt,
+                json_schema,
+            )
+            .ok_or_else(|| format!("adapter {adapter} does not support clean-room prompts"))?
+        };
+
+        let stdout = run_clean_room_child(&argv, &tmp_path, &env, payload.as_bytes()).await?;
+        Ok((stdout, model_opt, redactor))
+    }
+
     async fn execute_brief(self: &Arc<Self>, job: &BriefJob) -> Result<MissionBrief, String> {
         let s = self.session(job.session).ok_or_else(|| "session gone".to_owned())?;
         let cfg = self.config();
@@ -533,53 +618,19 @@ impl Daemon {
             "{SYSTEM_PROMPT}\n\n<<<UNTRUSTED_SESSION_DATA>>>\n{redacted_header}\n\nTRANSCRIPT:\n{budgeted}\n<<<END_UNTRUSTED_SESSION_DATA>>>\n"
         );
 
-        // Fresh empty temp dir under <state>/brief-tmp/<ulid>, cleaned on drop.
-        let tmp_path = self.paths.state.join("brief-tmp").join(ptyro_core::model::new_id());
-        std::fs::create_dir_all(&tmp_path).map_err(|e| format!("create brief tmp: {e}"))?;
-        let _tmp_guard = TempCleanDir(tmp_path.clone());
-
-        let mut env = plan.apply(self.base_env().iter().cloned());
-        env.retain(|(k, _)| {
-            !matches!(
-                k.to_string_lossy().as_ref(),
-                "PTYRO_SESSION_ID" | "PTYRO_SOCKET" | "PTYRO_KB_REMEMBER" | "PTYRO_KB_SCOPE"
-            )
-        });
-        env.push(("PTYRO_HOOKS_OFF".into(), "1".into()));
-        env.push(("PTYRO_KB_OFF".into(), "1".into()));
-
-        // Determine clean-room argv (test hook takes precedence for zero-network tests).
-        #[cfg(test)]
-        let test_override = self.briefs.test_cmd.locked().clone();
-        #[cfg(not(test))]
-        let test_override: Option<String> = None;
-        let argv = if let Some(test_cmd) =
-            test_override.or_else(|| ptyro_core::test_knob("PTYRO_TEST_BRIEF_CMD"))
-        {
-            vec!["sh".into(), "-c".into(), test_cmd]
-        } else {
-            let model = match adapter.as_str() {
-                "claude" => cfg.home.brief_model_claude.as_str(),
-                "codex" => cfg.home.brief_model_codex.as_str(),
-                "agy" | "antigravity" => cfg.home.brief_model_agy.as_str(),
-                _ => "",
-            };
-            let bin = self
-                .agent_argv(&agent_name)
-                .and_then(|v| v.into_iter().next())
-                .unwrap_or_else(|| adapter.clone());
-            ptyro_agents::clean_room_brief_argv(
+        // `run_brief_job` already holds a semaphore permit.
+        let (stdout, _, out_redactor) = self
+            .run_clean_room_prompt(
+                &profile,
                 &adapter,
-                &bin,
-                model,
+                &agent_name,
                 SYSTEM_PROMPT,
                 BRIEF_JSON_SCHEMA,
+                &payload,
+                false,
             )
-            .ok_or_else(|| format!("adapter {adapter} does not support clean-room briefs"))?
-        };
-
-        let stdout = run_clean_room_child(&argv, &tmp_path, &env, payload.as_bytes()).await?;
-        parse_brief_json(&stdout, &redactor, now_ms())
+            .await?;
+        parse_brief_json(&stdout, &out_redactor, now_ms())
     }
 
     fn brief_metadata_header(&self, s: &Session, m: &crate::session::Meta) -> String {

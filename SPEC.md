@@ -12243,7 +12243,7 @@ palette), a panel over the panes, as the Library is (so `` ` `` goes back and fo
 
 ---
 
-### 26.11 Home Mission Control **[proposed 2026-12-10 (owner, ROADMAP HOME2)]**
+### 26.11 Home Mission Control **[built 2026-12-10 (owner, ROADMAP HOME2)]**
 
 When several agents run across projects and worktrees, collapsing Home to one line per project
 hides parallel sessions and raw last-reply snippets force the user to attach and scroll to
@@ -12268,7 +12268,7 @@ reconstruct the real goal, steps, and next action. **HOME2** extends Home into a
   Web), send a quick steering reply (`r`) directly to the selected session, peek live terminal
   (`p`), refresh its brief (`S`), or attach full-screen (`⏎`).
 
-### 26.12 Zero-Token X-Ray (`HOME2.1`) **[proposed 2026-12-10]**
+### 26.12 Zero-Token X-Ray (`HOME2.1`) **[built 2026-12-10]**
 
 Every active session exposes live structured telemetry extracted deterministically from hooks,
 statusline feeds, git status, and the live transcript tail—costing zero tokens:
@@ -12306,7 +12306,7 @@ statusline feeds, git status, and the live transcript tail—costing zero tokens
     watermark) per session whenever a human client views/focuses it, reporting `+turns`,
     `files_changed`, and `subagents_done` since last viewed.
 
-### 26.13 Clean-Room Living Mission Briefs (`HOME2.2`) **[proposed 2026-12-10]**
+### 26.13 Clean-Room Living Mission Briefs (`HOME2.2`) **[built 2026-12-10]**
 
 To show the **real current goal, plain-English status, synthesized steps, and next steps** even
 when a task pivoted or an agent wrote no checklist, the daemon runs a locked-down, profile-isolated
@@ -12332,7 +12332,7 @@ fast-model summarizer over the user's own installed agent CLI:
   `home.brief_quota_limit` (default `85%`); any persisted brief snapshot enters `kb.db` solely
   through the KB single ingest function (§25.5), never `ptyro.db`.
 
-### 26.14 Settings (`[home]`) & Protocol 1.66 / 1.67 (`HOME2.3`, `HOME2.7`) **[proposed 2026-12-10]**
+### 26.14 Settings (`[home]`) & Protocol 1.66 / 1.67 (`HOME2.3`, `HOME2.7`) **[built 2026-12-10]**
 
 New `[home]` user-config section (every field in `crates/ptyro-core/src/settings.rs` under section
 **Home** so TUI, Web, and `ptyro config` edit them all):
@@ -12357,13 +12357,13 @@ New `[home]` user-config section (every field in `crates/ptyro-core/src/settings
   - `Request::FleetAsk { profile: Option<String>, question: String }` → `Reply::FleetAnswer { answer: FleetAnswer }` (scope `read`; refused to agent callers across profiles).
   - `Request::SecondOpinion { session: String, agent: Option<String> }` → `Reply::SecondOpinion { opinion: SecondOpinion }` (scope `control`).
 
-### 26.15 Surfaces (Wave 1: CLI, TUI, Web) **[proposed 2026-12-10]**
+### 26.15 Surfaces (Wave 1: CLI, TUI, Web) **[built 2026-12-10]**
 
 - **CLI (`ptyro home`):** Default prints ranked Active Missions (showing `project · workspace · worktree/branch · agent/model · ctx% · diffstat`, Goal, `[███░░]`, subagents, summary) + Quiet Projects + Usage. `ptyro home <session|project>` prints the full Mission Dossier (with `--activity [all|commands|files|attention]`). Flags: `--projects`, `--refresh`, `--json`, `--put-away`, `--restore`.
 - **TUI (`crates/ptyro-tui/src/home.rs`):** Wide split (left Mission Cards + Quiet Projects, right live Mission Dossier); narrow stacked view. Keys: `j`/`k` move (right Dossier follows live), `⏎` attach/open, `y`/`a`/`n` inline permission answer, `r` inline quick-steer reply box (sends prompt without leaving Home), `p` peek terminal, `S` refresh brief, `[`/`]` cycle Activity X-Ray filter (`All / Commands / Files / Attention`), `g` toggle Missions/Projects layout, `→`/`←` focus/unfold, `n`/`c`/`x`/`u`/`/`/`a`/`m`/`Esc` preserved.
 - **Web (`web/src/home.ts`, `web/src/homekit.ts`):** Responsive Master-Detail layout (2-column CSS grid ≥960 px; 1-column + Dossier view on phones). Inline Allow / Always / Deny buttons on blocked cards, inline quick-steer reply input, Refresh Brief button, Activity X-Ray filter chips, Missions/Projects layout toggle. All actions registered in `ACTIONS` (`web/src/app.ts`) and `docs/parity.md`.
 
-### 26.16 Read-Only Fleet Chief-of-Staff / Overwatch (Wave 2: `HOME2.7`, `HOME2.8`) **[proposed 2026-12-10]**
+### 26.16 Read-Only Fleet Chief-of-Staff / Overwatch (Wave 2: `HOME2.7`, `HOME2.8`) **[built 2026-12-10]**
 
 Strictly **read-only** and strictly **per-profile** (never sends input to sessions, never crosses
 work/personal boundaries, excludes `private` sessions):

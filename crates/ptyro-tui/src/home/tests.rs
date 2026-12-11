@@ -552,3 +552,83 @@ fn narrow_missions_toggle_dossier_layout_steer_approve_and_brief_refresh() {
     ch(&mut t.app, 'V');
     assert_eq!(t.app.home_screen().unwrap().effective_layout(), HomeLayout::Missions);
 }
+
+#[test]
+fn wave2_overwatch_standup_ask_and_second_opinion_in_tui_home() {
+    let mut t = t();
+    t.app.area = Rect::new(0, 0, 140, 42);
+    t.app.toggle_home();
+    let v = mission_view();
+    let sid = v.missions[0].session_id.clone().unwrap();
+    show(&mut t.app, v);
+
+    // `W` requests & renders Executive Standup banner; `Esc` hides it without closing Home.
+    ch(&mut t.app, 'W');
+    assert!(t.app.home_screen().unwrap().standup_loading);
+    t.app.home_standup_got(Ok(Reply::HomeStandup {
+        standup: Box::new(StandupBrief {
+            profile: "work".into(),
+            at_ms: now_ms(),
+            away_ms: 1_800_000,
+            headline: "1 blocked on cargo test, 1 working".into(),
+            bullets: vec!["auth-oauth needs test approval".into()],
+            triage_order: vec!["auth-oauth".into(), "ui-polish".into()],
+        }),
+    }));
+    let s = screen(&t.app);
+    assert!(s.contains("STANDUP (work)"), "{s}");
+    assert!(s.contains("1 blocked on cargo test"), "{s}");
+    assert!(s.contains("auth-oauth → ui-polish"), "{s}");
+    key(&mut t.app, KeyCode::Esc);
+    assert!(t.app.home_screen().is_some(), "Esc hides standup first, stays on Home");
+    assert!(!t.app.home_screen().unwrap().standup_open);
+
+    // `f` opens inline "Ask Your Fleet" prompt bar; Enter submits and answer renders.
+    ch(&mut t.app, 'f');
+    assert_eq!(t.app.home_screen().unwrap().ask_input.as_deref(), Some(""));
+    assert!(screen(&t.app).contains("ask fleet:"));
+    for c in "what is blocked?".chars() {
+        ch(&mut t.app, c);
+    }
+    key(&mut t.app, KeyCode::Enter);
+    assert!(t.app.home_screen().unwrap().ask_loading);
+    t.app.home_ask_got(Ok(Reply::FleetAnswer {
+        answer: Box::new(FleetAnswer {
+            profile: "work".into(),
+            question: "what is blocked?".into(),
+            answer: "auth-oauth is waiting on cargo test permission.".into(),
+            cited_sessions: vec!["auth-oauth".into()],
+            at_ms: now_ms(),
+        }),
+    }));
+    let s = screen(&t.app);
+    assert!(s.contains("FLEET ANSWER (work)"), "{s}");
+    assert!(s.contains("waiting on cargo test permission"), "{s}");
+    assert!(s.contains("cited: auth-oauth"), "{s}");
+    key(&mut t.app, KeyCode::Esc);
+    assert!(t.app.home_screen().unwrap().ask_answer.is_none());
+
+    // `v` requests a Cross-Vendor Second Opinion and renders verdict + bullets in the Dossier.
+    ch(&mut t.app, 'v');
+    assert_eq!(t.app.home_screen().unwrap().opinion_loading.as_deref(), Some(sid.as_str()));
+    t.app.home_opinion_got(
+        sid,
+        Ok(Reply::SecondOpinion {
+            opinion: Box::new(SecondOpinion {
+                verdict: OpinionVerdict::Caution,
+                reviewer_agent: "codex".into(),
+                reviewer_model: Some("gpt-5.4-mini".into()),
+                bullets: vec!["Check nonce entropy on OAuth state".into()],
+                head_sha: Some("abc123".into()),
+                at_ms: now_ms(),
+            }),
+        }),
+    );
+    for _ in 0..8 {
+        ch(&mut t.app, 'J');
+    }
+    let s = screen(&t.app);
+    assert!(s.contains("SECOND OPINION"), "{s}");
+    assert!(s.contains("caution"), "{s}");
+    assert!(s.contains("Check nonce entropy"), "{s}");
+}

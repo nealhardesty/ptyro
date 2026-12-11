@@ -1495,6 +1495,15 @@ impl Daemon {
                 self.home_activity(&session, filter, caller).await
             }
             Request::HomeRefreshBrief { session } => self.home_refresh_brief(session, caller),
+            Request::HomeStandup { profile, force } => {
+                self.home_standup(profile, force, caller).await
+            }
+            Request::FleetAsk { profile, question } => {
+                self.fleet_ask(profile, question, caller).await
+            }
+            Request::SecondOpinion { session, agent } => {
+                self.second_opinion(&session, agent, caller).await
+            }
             Request::NotifyTest => self.notify_test().await,
             other => self.handle_registry(other, caller).await,
         }

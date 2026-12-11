@@ -26,6 +26,7 @@ mod machines;
 mod meaning;
 mod moves;
 mod notifier;
+mod overwatch;
 mod push;
 mod quick;
 mod redact;

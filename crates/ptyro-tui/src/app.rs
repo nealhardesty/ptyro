@@ -532,6 +532,12 @@ pub enum Pending {
     HomeStart,
     /// On-demand Activity X-Ray for the selected Mission Card (`home.rs`).
     HomeActivity(String, ptyro_core::home::ActivityFilter),
+    /// Return-from-away Executive Standup (`home.rs`, Wave 2).
+    HomeStandup,
+    /// Read-only "Ask Your Fleet" Q&A (`home.rs`, Wave 2).
+    FleetAsk,
+    /// Cross-Vendor Second Opinion for a mission session (`home.rs`, Wave 2).
+    SecondOpinion(String),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -2288,6 +2294,9 @@ impl App {
             (Pending::HomeActivity(session, filter), res) => {
                 self.home_activity_got(session, filter, res)
             }
+            (Pending::HomeStandup, res) => self.home_standup_got(res),
+            (Pending::FleetAsk, res) => self.home_ask_got(res),
+            (Pending::SecondOpinion(session), res) => self.home_opinion_got(session, res),
             (Pending::Discovered(then), Ok(Reply::Paths { paths })) => {
                 self.open_add_project(paths, then)
             }
@@ -3013,6 +3022,9 @@ impl App {
             }
             "home.layout" => self.home_toggle_layout(),
             "home.refresh_brief" => self.home_refresh_brief(),
+            "home.standup" => self.home_toggle_standup(),
+            "home.ask" => self.home_open_ask(),
+            "home.opinion" => self.home_second_opinion(),
             "app.about" => self.open_about(),
             a if a.starts_with("kb.") => self.library_action(a),
             "health" => self.open_health(),

@@ -9,7 +9,7 @@ import { historyOf } from "./library.js";
 import { machineChip } from "./machines.js";
 import { modelLabel } from "./screen.js";
 import { newTask } from "./sessions.js";
-import { ACTIVITY_FILTERS, CAPS, HANGING, SECTIONS, TITLES, VERBS, activitySummary, awayLine, flagLabel, headline, sinceSeenText, span, spark, stepBar, stepSymbol, } from "./homekit.js";
+import { ACTIVITY_FILTERS, CAPS, HANGING, SECTIONS, TITLES, VERBS, activitySummary, awayLine, flagLabel, headline, sinceSeenText, span, spark, stepBar, stepSymbol, verdictLabel, } from "./homekit.js";
 const ACTIONS = {
     "home": "Home: everything, ranked. What needs you, what was left hanging, what is being worked on and what is quiet, with Mission Control and every profile's usage",
     "home.go": "Go to it: the session (a sleeping one is woken), the worktree with work nobody is running, or what was kept of a session that is gone",
@@ -23,6 +23,9 @@ const ACTIONS = {
     "home.steer": "Send a quick steering message directly to a live session without leaving Home",
     "home.answer": "Answer a blocked mission's permission prompt (Allow, Always, or Deny) directly from Home",
     "home.activity": "Inspect and filter a mission's Activity X-Ray (All, Commands, Files, Attention)",
+    "home.standup": "View or refresh the read-only Return-from-Away Executive Standup for this profile",
+    "home.ask": "Ask your fleet a read-only question across one profile's active missions and knowledge base",
+    "home.opinion": "Request a cross-vendor Second Opinion on a mission's bounded git diff",
 };
 const tip = actions(ACTIONS);
 const XRAY_INITIAL_CAP = 40;
@@ -49,11 +52,18 @@ const state = {
     activityError: "",
     activityReqId: 0,
     activityShowAll: false,
+    standup: null,
+    standupLoading: false,
+    askDraft: "",
+    askLoading: false,
+    askAnswer: null,
+    opinionLoading: new Set(),
+    opinions: new Map(),
     pendingRender: false,
 };
 function isEditingSteer() {
     const active = document.activeElement;
-    return !!active && active.classList.contains("steer-input");
+    return !!active && (active.classList.contains("steer-input") || active.classList.contains("fleet-ask-input"));
 }
 function safeRender(force = false) {
     if (!force && isEditingSteer()) {
@@ -646,7 +656,12 @@ function dossierOf(m, v) {
         title: tip("home.brief"),
         disabled: isBriefBusy,
         onclick: () => void refreshBrief(m.session_id),
-    }, isBriefBusy ? "Refreshing brief…" : "↻ Refresh brief") : null, HANGING.includes(m.next) && can("control") ? h("button", {
+    }, isBriefBusy ? "Refreshing brief…" : "↻ Refresh brief") : null, m.session_id && !m.private && can("control") ? h("button", {
+        class: "small",
+        title: tip("home.opinion"),
+        disabled: state.opinionLoading.has(m.session_id),
+        onclick: () => void requestOpinion(m.session_id),
+    }, state.opinionLoading.has(m.session_id) ? "Reviewing…" : "⚖ 2nd opinion") : null, HANGING.includes(m.next) && can("control") ? h("button", {
         class: "small",
         title: tip("home.put_away"),
         onclick: () => void putAway(m.dismiss_key, m.dismiss_stamp),
@@ -693,10 +708,10 @@ function dossierOf(m, v) {
     if (m.modified_files?.length) {
         kids.push(h("section", { class: "dossier-sec" }, h("h4", {}, `Modified files (${m.modified_files.length})`), h("ul", { class: "dossier-files mono" }, ...m.modified_files.map((f) => h("li", {}, f)))));
     }
-    // Wave 2 Second Opinion display if present
-    if (m.second_opinion) {
-        const op = m.second_opinion;
-        const vText = op.verdict === "ready" ? "✓ ready" : op.verdict === "caution" ? "⚠ caution" : "✗ issues";
+    // Wave 2 Second Opinion display if present (from daemon view or just requested)
+    const op = m.second_opinion ?? (m.session_id ? state.opinions.get(m.session_id) : undefined);
+    if (op) {
+        const vText = verdictLabel(op.verdict);
         const vKind = op.verdict === "ready" ? "ok" : op.verdict === "caution" ? "warn" : "bad";
         kids.push(h("section", { class: "dossier-sec" }, h("div", { class: "dossier-sec-head" }, h("h4", {}, `Second opinion (${op.reviewer_agent}${op.reviewer_model ? ` ${modelLabel(op.reviewer_model)}` : ""})`), badge(vText, vKind)), op.bullets.length ? h("ul", { class: "dossier-bullets" }, ...op.bullets.map((b) => h("li", {}, b))) : null));
     }
@@ -768,6 +783,79 @@ function projectsBody(v) {
         kids.push(h("div", { class: "empty" }, h("p", {}, "No projects yet."), h("a", { class: "button", href: "#/p" }, "Add a project")));
     return kids;
 }
+async function loadStandup(force) {
+    if (state.standupLoading)
+        return;
+    state.standupLoading = true;
+    safeRender(true);
+    try {
+        const r = await conn.request({ t: "home_standup", force });
+        state.standup = r.standup;
+        ui.toast(`Standup updated (${state.standup.profile})`);
+    }
+    catch (e) {
+        ui.toast(errText(e));
+    }
+    state.standupLoading = false;
+    safeRender(true);
+}
+async function submitFleetAsk(question) {
+    const q = question.trim();
+    if (!q || state.askLoading)
+        return;
+    state.askLoading = true;
+    safeRender(true);
+    try {
+        const r = await conn.request({ t: "fleet_ask", question: q });
+        state.askAnswer = r.answer;
+        state.askDraft = "";
+    }
+    catch (e) {
+        ui.toast(errText(e));
+    }
+    state.askLoading = false;
+    safeRender(true);
+}
+async function requestOpinion(sessionId) {
+    if (state.opinionLoading.has(sessionId))
+        return;
+    state.opinionLoading.add(sessionId);
+    safeRender(true);
+    try {
+        const r = await conn.request({ t: "second_opinion", session: sessionId });
+        const op = r.opinion;
+        state.opinions.set(sessionId, op);
+        ui.toast(`2nd opinion (${op.reviewer_agent}): ${verdictLabel(op.verdict)}`);
+        void load(false);
+    }
+    catch (e) {
+        ui.toast(errText(e));
+    }
+    state.opinionLoading.delete(sessionId);
+    safeRender(true);
+}
+function fleetAskBar() {
+    const input = h("input", {
+        type: "text",
+        class: "fleet-ask-input",
+        placeholder: "Ask your fleet… (read-only, single profile)",
+        value: state.askDraft,
+        disabled: state.askLoading,
+        oninput: (e) => { state.askDraft = e.target.value; },
+        onblur: () => { if (state.pendingRender)
+            safeRender(true); },
+    });
+    const form = h("form", {
+        class: "fleet-ask-form",
+        title: tip("home.ask"),
+        onsubmit: (e) => { e.preventDefault(); void submitFleetAsk(input.value); },
+    }, input, h("button", { type: "submit", class: "small primary", disabled: state.askLoading }, state.askLoading ? "Asking…" : "Ask"));
+    const ans = state.askAnswer;
+    const answerEl = ans
+        ? h("div", { class: "fleet-ask-answer" }, h("div", { class: "dossier-sec-head" }, h("h4", {}, `Fleet answer (${ans.profile})`), h("button", { class: "small", onclick: () => { state.askAnswer = null; safeRender(true); } }, "Dismiss")), h("p", { class: "sub" }, `Q: ${ans.question}`), h("p", { class: "dossier-text" }, ans.answer), ans.cited_sessions.length ? h("p", { class: "sub" }, "Cited: ", ans.cited_sessions.join(", ")) : null)
+        : null;
+    return h("div", { class: "fleet-ask-wrap" }, form, answerEl);
+}
 function homeView() {
     if (!state.view && !state.asking && !state.error)
         void load(true);
@@ -782,14 +870,23 @@ function homeView() {
     const switcher = supportsMissions
         ? h("div", { class: "seg home-layout-seg", role: "group", "aria-label": "Home layout", title: tip("home.layout") }, h("button", { class: layout === "missions" ? "on" : "", "aria-pressed": String(layout === "missions"), onclick: () => setLayout("missions") }, "Missions"), h("button", { class: layout === "projects" ? "on" : "", "aria-pressed": String(layout === "projects"), onclick: () => setLayout("projects") }, "Projects"))
         : null;
+    const standupBtn = h("button", {
+        class: "small",
+        title: tip("home.standup"),
+        disabled: state.standupLoading,
+        onclick: () => void loadStandup(!!(state.standup ?? v.standup)),
+    }, state.standupLoading ? "Standup…" : (state.standup ?? v.standup) ? "↻ Standup" : "Standup");
     const kids = [
-        h("div", { class: "home-top" }, h("p", { class: "home-headline" }, h("b", {}, headline(v)), v.away ? h("span", { class: "away" }, ` · ${awayLine(v.away)}`) : null), switcher),
+        h("div", { class: "home-top" }, h("p", { class: "home-headline" }, h("b", {}, headline(v)), v.away ? h("span", { class: "away" }, ` · ${awayLine(v.away)}`) : null), h("div", { class: "home-top-actions" }, standupBtn, switcher)),
     ];
     if (state.error)
         kids.push(h("p", { class: "sub" }, state.error));
-    // Wave 2 Executive Standup banner if daemon supplied one
-    if (v.standup) {
-        kids.push(h("section", { class: "home-standup" }, h("div", { class: "dossier-sec-head" }, h("h4", {}, `Standup (${v.standup.profile})`), h("span", { class: "sub" }, v.standup.away_ms ? `away ${span(v.standup.away_ms)}` : "")), h("p", { class: "dossier-text" }, v.standup.headline), v.standup.bullets.length ? h("ul", { class: "dossier-bullets" }, ...v.standup.bullets.map((b) => h("li", {}, b))) : null));
+    // Wave 2: Read-only "Ask Your Fleet" bar (single profile, dictation-friendly on phones)
+    kids.push(fleetAskBar());
+    // Wave 2 Executive Standup banner if present
+    const standup = state.standup ?? v.standup ?? null;
+    if (standup) {
+        kids.push(h("section", { class: "home-standup", title: tip("home.standup") }, h("div", { class: "dossier-sec-head" }, h("h4", {}, `Standup (${standup.profile})`), h("span", { class: "sub" }, standup.away_ms ? `away ${span(standup.away_ms)}` : "")), h("p", { class: "dossier-text" }, standup.headline), standup.bullets.length ? h("ul", { class: "dossier-bullets" }, ...standup.bullets.map((b) => h("li", {}, b))) : null, standup.triage_order.length ? h("p", { class: "sub" }, "Triage order: ", standup.triage_order.join(" → ")) : null));
     }
     if (layout === "missions") {
         kids.push(missionsBody(v));

@@ -81,6 +81,13 @@ export interface StandupBrief {
   bullets: string[];
   triage_order: string[];
 }
+export interface FleetAnswer {
+  profile: string;
+  question: string;
+  answer: string;
+  cited_sessions: string[];
+  at_ms: number;
+}
 export interface MissionCard {
   key: string;
   section: Section;
@@ -258,5 +265,12 @@ export function activitySummary(counts?: ActivityCounts | null): string {
   ];
   if (counts.subagent_steps && counts.subagent_steps > 0) parts.push(`sub:${counts.subagent_steps}`);
   return parts.join(" ");
+}
+
+/// Human-readable label for a Cross-Vendor Second Opinion verdict (Wave 2, SPEC §26.16).
+export function verdictLabel(v: OpinionVerdict): string {
+  if (v === "ready") return "✓ ready";
+  if (v === "caution") return "⚠ caution";
+  return "✗ issues";
 }
 

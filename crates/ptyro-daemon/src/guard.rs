@@ -167,6 +167,10 @@ fn for_a_person(req: &Request) -> Option<&'static str> {
         }
         Request::SelfUpdate | Request::MachineUpdate { .. } => Some("ptyro is updated by a person"),
         Request::HomeRefreshBrief { .. } => Some("living mission briefs are refreshed by a person"),
+        Request::HomeStandup { .. } | Request::FleetAsk { .. } => {
+            Some("fleet overwatch is read by a person")
+        }
+        Request::SecondOpinion { .. } => Some("second opinions are requested by a person"),
         _ => None,
     }
 }

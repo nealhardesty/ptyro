@@ -18,8 +18,9 @@ use std::time::{Duration, Instant};
 
 use ptyro_core::config::HomeLayout;
 use ptyro_core::home::{
-    self, ActivityFilter, ActivityXRay, BriefSource, HomeView, Level, Memory, MissionCard,
-    MissionFlag, Next, Section, SinceSeen, Thing, flag_label, step_bar,
+    self, ActivityFilter, ActivityXRay, BriefSource, FleetAnswer, HomeView, Level, Memory,
+    MissionCard, MissionFlag, Next, OpinionVerdict, SecondOpinion, Section, SinceSeen,
+    StandupBrief, Thing, flag_label, step_bar,
 };
 use ptyro_core::input::{KeyCode, KeyEvent, Mods};
 use ptyro_core::kb::card::minute;
@@ -107,6 +108,18 @@ pub struct HomeScreen {
     pub activity_filter: ActivityFilter,
     /// Inline Quick-Steer prompt input (`i`), sent directly without leaving Home.
     pub steer: Option<String>,
+    /// Wave 2: Return-from-away Executive Standup (`W`).
+    pub standup: Option<StandupBrief>,
+    pub standup_open: bool,
+    pub standup_loading: bool,
+    /// Wave 2: Inline "Ask Your Fleet" prompt bar (`f`) and last grounded answer.
+    pub ask_input: Option<String>,
+    pub ask_answer: Option<FleetAnswer>,
+    pub ask_loading: bool,
+    /// Wave 2: Session ID whose Cross-Vendor Second Opinion (`v`) is currently running.
+    pub opinion_loading: Option<String>,
+    /// Wave 2: Locally cached second opinions by session_id until the next `HomeView` arrives.
+    pub opinions: std::collections::HashMap<String, SecondOpinion>,
     asked: Instant,
     /// Something changed since the view was asked for.
     stale: bool,
@@ -130,6 +143,14 @@ impl HomeScreen {
             activity_for: None,
             activity_filter: ActivityFilter::All,
             steer: None,
+            standup: None,
+            standup_open: false,
+            standup_loading: false,
+            ask_input: None,
+            ask_answer: None,
+            ask_loading: false,
+            opinion_loading: None,
+            opinions: std::collections::HashMap::new(),
             asked: Instant::now(),
             stale: false,
             scroll: Cell::new(0),
@@ -512,6 +533,133 @@ impl App {
         self.dirty = true;
     }
 
+    /// `home.standup` (`W`): show or refresh the Return-from-Away Executive Standup.
+    pub(crate) fn home_toggle_standup(&mut self) {
+        if self.home_screen().is_none() {
+            self.show_home_screen();
+        }
+        let (has_standup, is_open) = match self.home_screen() {
+            Some(h) => (
+                h.standup.is_some() || h.view.as_ref().and_then(|v| v.standup.as_ref()).is_some(),
+                h.standup_open,
+            ),
+            None => (false, false),
+        };
+        if has_standup && !is_open {
+            if let Some(h) = self.home_mut() {
+                h.standup_open = true;
+            }
+            self.dirty = true;
+            return;
+        }
+        if let Some(h) = self.home_mut() {
+            h.standup_open = true;
+            h.standup_loading = true;
+        }
+        self.request(
+            Pending::HomeStandup,
+            Request::HomeStandup { profile: None, force: has_standup },
+        );
+        self.toast("generating executive standup…");
+        self.dirty = true;
+    }
+
+    /// `home.ask` (`f`): open Home and focus the inline "Ask Your Fleet" prompt bar.
+    pub(crate) fn home_open_ask(&mut self) {
+        if self.home_screen().is_none() {
+            self.show_home_screen();
+        }
+        if let Some(h) = self.home_mut() {
+            h.steer = None;
+            h.ask_input = Some(String::new());
+        }
+        self.dirty = true;
+    }
+
+    /// `home.opinion` (`v`): request a Cross-Vendor Second Opinion on the selected mission.
+    pub(crate) fn home_second_opinion(&mut self) {
+        if self.home_screen().is_none() {
+            self.show_home_screen();
+        }
+        let target = self.home_screen().and_then(HomeScreen::selected_session_target);
+        let Some((sid, label, _)) = target else {
+            self.toast("select a live mission session to request a second opinion");
+            return;
+        };
+        if let Some(h) = self.home_mut() {
+            h.opinion_loading = Some(sid.clone());
+        }
+        self.request(
+            Pending::SecondOpinion(sid.clone()),
+            Request::SecondOpinion { session: sid, agent: None },
+        );
+        self.toast(format!("requesting second opinion for {label}…"));
+        self.dirty = true;
+    }
+
+    pub(crate) fn home_standup_got(&mut self, res: Result<Reply, ptyro_core::Error>) {
+        if let Some(h) = self.home_mut() {
+            h.standup_loading = false;
+            match res {
+                Ok(Reply::HomeStandup { standup }) => {
+                    h.standup = Some(*standup);
+                    h.standup_open = true;
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    self.toast_err(e.message);
+                }
+            }
+        }
+        self.dirty = true;
+    }
+
+    pub(crate) fn home_ask_got(&mut self, res: Result<Reply, ptyro_core::Error>) {
+        if let Some(h) = self.home_mut() {
+            h.ask_loading = false;
+            match res {
+                Ok(Reply::FleetAnswer { answer }) => {
+                    h.ask_answer = Some(*answer);
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    self.toast_err(e.message);
+                }
+            }
+        }
+        self.dirty = true;
+    }
+
+    pub(crate) fn home_opinion_got(
+        &mut self,
+        session: String,
+        res: Result<Reply, ptyro_core::Error>,
+    ) {
+        if let Some(h) = self.home_mut() {
+            if h.opinion_loading.as_deref() == Some(session.as_str()) {
+                h.opinion_loading = None;
+            }
+            match res {
+                Ok(Reply::SecondOpinion { opinion }) => {
+                    let v = match opinion.verdict {
+                        OpinionVerdict::Ready => "ready",
+                        OpinionVerdict::Caution => "caution",
+                        OpinionVerdict::Issues => "issues",
+                    };
+                    let rev = opinion.reviewer_agent.clone();
+                    h.opinions.insert(session, *opinion);
+                    h.stale = true;
+                    self.toast(format!("second opinion ({rev}): {v}"));
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    self.toast_err(e.message);
+                }
+            }
+        }
+        self.dirty = true;
+    }
+
     /// The view a bare `ptyro` asked for as it started: home opens on it, unless there is
     /// nothing to show (no project, nothing that wants you) or something else took the screen
     /// meanwhile. An older daemon, or none: the panes, as before.
@@ -604,6 +752,10 @@ impl App {
                 if h.open.as_ref().is_some_and(|k| home.row(k).is_none()) {
                     h.open = None;
                 }
+                if home.standup.is_some() && h.standup.is_none() {
+                    h.standup = home.standup.clone();
+                    h.standup_open = true;
+                }
                 (h.view, h.error) = (Some(*home), None);
                 if h.selected_mission().is_none() {
                     h.narrow_dossier = false;
@@ -632,6 +784,45 @@ impl App {
 
     pub(crate) fn home_key(&mut self, mut h: Box<HomeScreen>, key: KeyEvent) {
         let ctrl = key.mods.has(Mods::CTRL);
+        // Inline "Ask Your Fleet" input intercepts keys while active.
+        if let Some(ref mut text) = h.ask_input {
+            match key.code {
+                KeyCode::Esc => {
+                    h.ask_input = None;
+                }
+                KeyCode::Enter => {
+                    let q = h.ask_input.take().unwrap_or_default();
+                    let trimmed = q.trim().to_owned();
+                    if !trimmed.is_empty() {
+                        h.ask_loading = true;
+                    }
+                    self.over = Some(Over::Home(h));
+                    self.dirty = true;
+                    if !trimmed.is_empty() {
+                        self.request(
+                            Pending::FleetAsk,
+                            Request::FleetAsk { profile: None, question: trimmed },
+                        );
+                        self.toast("asking fleet…");
+                    }
+                    return;
+                }
+                KeyCode::Backspace => {
+                    text.pop();
+                }
+                KeyCode::Char { c: 'u' } if ctrl => {
+                    text.clear();
+                }
+                KeyCode::Char { c } if !ctrl => {
+                    text.push(c);
+                }
+                _ => {}
+            }
+            self.over = Some(Over::Home(h));
+            self.dirty = true;
+            return;
+        }
+
         // Inline Quick-Steer input intercepts keys while active.
         if let Some(ref mut text) = h.steer {
             match key.code {
@@ -691,6 +882,12 @@ impl App {
         let narrow = self.area.width < WIDE_SPLIT;
         let mut act: Option<char> = None;
         match (key.code, ch) {
+            (KeyCode::Esc, _) if h.ask_answer.is_some() => {
+                h.ask_answer = None;
+            }
+            (KeyCode::Esc, _) if h.standup_open => {
+                h.standup_open = false;
+            }
             (KeyCode::Esc, _) if narrow && h.narrow_dossier => {
                 h.narrow_dossier = false;
                 h.dossier_scroll = 0;
@@ -755,7 +952,7 @@ impl App {
                 _,
                 Some(
                     c @ ('n' | 'c' | 'p' | 'x' | 'u' | 'a' | 'r' | 'm' | '/' | 'i' | 'y' | 'Y'
-                    | 'd' | 'S'),
+                    | 'd' | 'S' | 'f' | 'W' | 'v'),
                 ),
             ) => act = Some(c),
             _ => {}
@@ -817,6 +1014,9 @@ impl App {
                 self.toast(label);
             }
             ('S', _) => self.home_refresh_brief(),
+            ('f', _) => self.home_open_ask(),
+            ('W', _) => self.home_toggle_standup(),
+            ('v', _) => self.home_second_opinion(),
             (c @ ('y' | 'Y' | 'd'), _) => match target {
                 Some((sid, _, Next::Answer)) => {
                     let decision = match c {
@@ -1367,9 +1567,27 @@ pub(crate) fn draw(app: &App, f: &mut Frame<'_>, area: Rect, h: &HomeScreen) {
     }
     f.render_widget(Paragraph::new(Line::from(head)), Rect { height: 1, ..area });
 
-    // The foot: inline steer bar (if active), else usage meters + context-sensitive key hints.
+    // The foot: inline ask/steer bar (if active), else usage meters + context-sensitive key hints.
     let mut foot: Vec<Line<'static>> = Vec::new();
-    if let Some(text) = &h.steer {
+    if let Some(text) = &h.ask_input {
+        let prompt = " ask fleet: ";
+        let room = w.saturating_sub(prompt.width() + 2);
+        foot.push(Line::from(vec![
+            Span::styled(prompt, fg(app, t.accent).add_modifier(Modifier::BOLD)),
+            Span::raw(fit(text, room)),
+            Span::styled("▏", fg(app, t.accent)),
+        ]));
+        foot.push(Line::styled(
+            format!(
+                " {}",
+                fit(
+                    "⏎ ask (read-only, single profile) · Ctrl-U clear · Esc cancel",
+                    w.saturating_sub(2)
+                )
+            ),
+            dim,
+        ));
+    } else if let Some(text) = &h.steer {
         let target = h
             .selected_session_target()
             .map(|(_, label, _)| label)
@@ -1426,7 +1644,7 @@ pub(crate) fn draw(app: &App, f: &mut Frame<'_>, area: Rect, h: &HomeScreen) {
                 keys.push("y/Y/d answer");
             }
             if card.session_id.is_some() {
-                keys.extend(["i steer", "p peek", "S brief", "[ ] xray"]);
+                keys.extend(["i steer", "p peek", "S brief", "v 2nd opinion", "[ ] xray"]);
             }
             if area.width < WIDE_SPLIT {
                 keys.push(if h.narrow_dossier { "← list" } else { "→ dossier" });
@@ -1436,7 +1654,7 @@ pub(crate) fn draw(app: &App, f: &mut Frame<'_>, area: Rect, h: &HomeScreen) {
             if card.next.dismissable() {
                 keys.push("x put away");
             }
-            keys.extend(["V layout", "n new", "r refresh", "Esc close"]);
+            keys.extend(["f ask", "W standup", "V layout", "n new", "r refresh", "Esc close"]);
             keys.join(" · ")
         } else {
             let on_thing = h.at().and_then(|(_, t)| t.cloned());
@@ -1448,6 +1666,7 @@ pub(crate) fn draw(app: &App, f: &mut Frame<'_>, area: Rect, h: &HomeScreen) {
                 keys.push("x put away");
             }
             keys.push("/ its history");
+            keys.extend(["f ask", "W standup"]);
             if has_missions {
                 keys.push("V layout");
             }
@@ -1467,9 +1686,72 @@ pub(crate) fn draw(app: &App, f: &mut Frame<'_>, area: Rect, h: &HomeScreen) {
         Rect { y: foot_at, height: foot_h, ..area },
     );
 
-    let body = Rect { y: area.y + 2, height: foot_at.saturating_sub(area.y + 3), ..area };
+    let mut body = Rect { y: area.y + 2, height: foot_at.saturating_sub(area.y + 3), ..area };
     if body.height == 0 {
         return;
+    }
+
+    // Wave 2: Optional compact Overwatch banner at top of body (Fleet Answer or Executive Standup).
+    let mut banner: Vec<Line<'static>> = Vec::new();
+    if h.ask_loading {
+        banner.push(Line::from(vec![
+            Span::styled(" FLEET ANSWER ", fg(app, t.accent).add_modifier(Modifier::BOLD)),
+            Span::styled("asking read-only overwatch…", dim),
+        ]));
+    } else if let Some(ans) = &h.ask_answer {
+        let mut head_spans = vec![
+            Span::styled(
+                format!(" FLEET ANSWER ({}) ", ans.profile),
+                fg(app, t.accent).add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(format!("Q: {}", fit(&ans.question, w.saturating_sub(36))), dim),
+            Span::styled("  [Esc dismiss]", dim),
+        ];
+        banner.push(Line::from(std::mem::take(&mut head_spans)));
+        for l in wrap_text(&ans.answer, w.saturating_sub(4)).into_iter().take(4) {
+            banner.push(Line::raw(format!("  {l}")));
+        }
+        if !ans.cited_sessions.is_empty() {
+            banner.push(Line::styled(
+                format!("  cited: {}", ans.cited_sessions.join(", ")),
+                fg(app, t.accent),
+            ));
+        }
+    } else if h.standup_open {
+        let st = h.standup.as_ref().or_else(|| h.view.as_ref().and_then(|v| v.standup.as_ref()));
+        if h.standup_loading {
+            banner.push(Line::from(vec![
+                Span::styled(" STANDUP ", fg(app, t.accent).add_modifier(Modifier::BOLD)),
+                Span::styled("generating executive standup…", dim),
+            ]));
+        } else if let Some(st) = st {
+            banner.push(Line::from(vec![
+                Span::styled(
+                    format!(" STANDUP ({}) ", st.profile),
+                    fg(app, t.accent).add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(fit(&st.headline, w.saturating_sub(34)), bold),
+                Span::styled("  [W refresh · Esc hide]", dim),
+            ]));
+            for b in st.bullets.iter().take(4) {
+                banner.push(Line::raw(format!("  • {}", fit(b, w.saturating_sub(5)))));
+            }
+            if !st.triage_order.is_empty() {
+                banner.push(Line::styled(
+                    format!(
+                        "  triage: {}",
+                        fit(&st.triage_order.join(" → "), w.saturating_sub(12))
+                    ),
+                    fg(app, t.accent),
+                ));
+            }
+        }
+    }
+    if !banner.is_empty() && body.height > (banner.len() as u16 + 3) {
+        let bh = banner.len() as u16;
+        f.render_widget(Paragraph::new(banner), Rect { height: bh, ..body });
+        body.y += bh + 1;
+        body.height = body.height.saturating_sub(bh + 1);
     }
     let Some(v) = &h.view else {
         let text = h.error.clone().unwrap_or_else(|| "looking…".into());
@@ -2131,6 +2413,43 @@ fn draw_dossier(
             .push(Line::styled(format!(" MODIFIED FILES ({})", card.modified_files.len()), accent));
         for file in &card.modified_files {
             lines.push(Line::styled(format!("  {}", fit(file, inner_w.saturating_sub(1))), dim));
+        }
+    }
+
+    // ── SECOND OPINION (Wave 2) ──
+    let opinion = card
+        .second_opinion
+        .as_ref()
+        .or_else(|| card.session_id.as_deref().and_then(|sid| h.opinions.get(sid)));
+    let op_loading = card.session_id.as_deref().is_some()
+        && h.opinion_loading.as_deref() == card.session_id.as_deref();
+    if op_loading {
+        lines.push(Line::raw(""));
+        lines.push(Line::styled(" SECOND OPINION  (requesting cross-vendor review…)", accent));
+    } else if let Some(op) = opinion {
+        lines.push(Line::raw(""));
+        let (v_lbl, v_style) = match op.verdict {
+            OpinionVerdict::Ready => ("✓ ready", fg(app, t.done).add_modifier(Modifier::BOLD)),
+            OpinionVerdict::Caution => {
+                ("⚠ caution", fg(app, t.working).add_modifier(Modifier::BOLD))
+            }
+            OpinionVerdict::Issues => ("✗ issues", fg(app, t.error).add_modifier(Modifier::BOLD)),
+        };
+        let model = op
+            .reviewer_model
+            .as_deref()
+            .map(|m| format!(" {}", model_label(m)))
+            .unwrap_or_default();
+        lines.push(Line::from(vec![
+            Span::styled(" SECOND OPINION  ", accent),
+            Span::styled(v_lbl, v_style),
+            Span::styled(format!("  ({}{model})", op.reviewer_agent), dim),
+        ]));
+        for b in &op.bullets {
+            for (i, line) in wrap_text(b, inner_w.saturating_sub(3)).into_iter().enumerate() {
+                let prefix = if i == 0 { "  • " } else { "    " };
+                lines.push(Line::raw(format!("{prefix}{line}")));
+            }
         }
     }
 

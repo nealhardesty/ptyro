@@ -1045,12 +1045,36 @@ enum Cmd {
         /// Filter Activity X-Ray entries on `ptyro home <session>`: all, commands, files, attention
         #[arg(long, value_name = "FILTER")]
         activity: Option<String>,
+        /// Show or refresh the read-only Return-from-Away Executive Standup for a profile
+        #[arg(long)]
+        standup: bool,
+        /// Profile to target for `--standup` (default: active profile)
+        #[arg(long, add = ArgValueCandidates::new(complete::profiles))]
+        profile: Option<String>,
+        /// Ask a cross-vendor agent for a read-only Second Opinion on `<target>`'s git diff
+        #[arg(long, requires = "target")]
+        second_opinion: bool,
+        /// Reviewer agent for `--second-opinion` (default: auto cross-vendor)
+        #[arg(long, requires = "second_opinion", add = ArgValueCandidates::new(complete::agents))]
+        agent: Option<String>,
         /// Put the target's next thing away until it changes (only what was left hanging)
         #[arg(long, requires = "target")]
         put_away: bool,
         /// Bring back everything that was put away
         #[arg(long)]
         restore: bool,
+    },
+    /// Ask your fleet (read-only Chief-of-Staff) a question over one profile's live missions and
+    /// knowledge base
+    Ask {
+        /// The question to ask about your active agents and recent work
+        #[arg(required = true)]
+        question: Vec<String>,
+        /// Profile to query (strictly single-profile; default: active profile)
+        #[arg(long, add = ArgValueCandidates::new(complete::profiles))]
+        profile: Option<String>,
+        #[arg(long)]
+        json: bool,
     },
     /// Rate limits and usage per profile (Claude, Codex, Antigravity)
     Usage {

@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import {
   ACTIVITY_FILTERS, CAPS, HANGING, SECTIONS, TITLES, VERBS,
   activitySummary, awayLine, flagLabel, headline, sinceSeenText, span, spark, stepBar, stepSymbol,
+  verdictLabel,
 } from "../dist/homekit.js";
 
 const MIN = 60_000;
@@ -69,4 +70,5 @@ assert.equal(activitySummary(null), "");
 assert.equal(activitySummary({ commands: 3, edits: 2, reads: 5, failures: 1, risky: 1 }), "cmds:3 edits:2 reads:5 fail:1 risky:1");
 assert.equal(activitySummary({ commands: 3, edits: 2, reads: 5, failures: 0, risky: 0, subagent_steps: 0 }), "cmds:3 edits:2 reads:5 fail:0 risky:0");
 assert.equal(activitySummary({ commands: 3, edits: 2, reads: 5, failures: 1, risky: 0, subagent_steps: 4 }), "cmds:3 edits:2 reads:5 fail:1 risky:0 sub:4");
+assert.deepEqual(["ready", "caution", "issues"].map(verdictLabel), ["✓ ready", "⚠ caution", "✗ issues"]);
 console.log("ok");

@@ -13,7 +13,10 @@ use std::time::{Duration, Instant};
 
 use ptyro_core::Error;
 use ptyro_core::config::HomeLayout;
-use ptyro_core::home::{self, ActivityFilter, ActivityXRay, HomeView, MissionCard, Section};
+use ptyro_core::home::{
+    self, ActivityFilter, ActivityXRay, FleetAnswer, HomeView, MissionCard, OpinionVerdict,
+    SecondOpinion, Section, StandupBrief,
+};
 use ptyro_protocol::{HomeDismiss, Reply, Request};
 use serde::Serialize;
 
@@ -26,8 +29,68 @@ pub struct Args {
     pub missions: bool,
     pub refresh: bool,
     pub activity: Option<String>,
+    pub standup: bool,
+    pub profile: Option<String>,
+    pub second_opinion: bool,
+    pub agent: Option<String>,
     pub put_away: bool,
     pub restore: bool,
+}
+
+/// `ptyro ask "<question>" [--profile P] [--json]` (Wave 2, SPEC §26.16).
+pub async fn ask_fleet(
+    ctx: &Ctx,
+    question: String,
+    profile: Option<String>,
+    json: bool,
+) -> Result<i32, Error> {
+    let c = ctx.connect(true).await?;
+    let answer = match c.request(Request::FleetAsk { profile, question }).await? {
+        Reply::FleetAnswer { answer } => *answer,
+        _ => return Err(Error::internal("unexpected reply")),
+    };
+    if json {
+        println!("{}", serde_json::to_string_pretty(&answer).unwrap_or_default());
+        return Ok(0);
+    }
+    print!("{}", paint(&format_fleet_answer(&answer), std::io::stdout().is_terminal()));
+    Ok(0)
+}
+
+fn format_standup(s: &StandupBrief) -> String {
+    let mut out = String::new();
+    let away =
+        if s.away_ms > 0 { format!(" · away {}", home::span(s.away_ms)) } else { String::new() };
+    out.push_str(&format!("STANDUP ({}{away})\n  {}\n", s.profile, s.headline));
+    for b in &s.bullets {
+        out.push_str(&format!("  • {b}\n"));
+    }
+    if !s.triage_order.is_empty() {
+        out.push_str(&format!("  triage order: {}\n", s.triage_order.join(" → ")));
+    }
+    out
+}
+
+fn format_fleet_answer(a: &FleetAnswer) -> String {
+    let mut out = format!("FLEET ANSWER ({})\n  {}\n", a.profile, a.answer);
+    if !a.cited_sessions.is_empty() {
+        out.push_str(&format!("  cited: {}\n", a.cited_sessions.join(", ")));
+    }
+    out
+}
+
+fn format_opinion(session: &str, op: &SecondOpinion) -> String {
+    let v = match op.verdict {
+        OpinionVerdict::Ready => "✓ ready",
+        OpinionVerdict::Caution => "⚠ caution",
+        OpinionVerdict::Issues => "✗ issues",
+    };
+    let model = op.reviewer_model.as_deref().map(|m| format!(" ({m})")).unwrap_or_default();
+    let mut out = format!("SECOND OPINION ({session} · {}{model} — {v})\n", op.reviewer_agent);
+    for b in &op.bullets {
+        out.push_str(&format!("  • {b}\n"));
+    }
+    out
 }
 
 #[derive(Serialize)]
@@ -99,6 +162,47 @@ pub async fn run(ctx: &Ctx, a: Args) -> Result<i32, Error> {
 
     // Home is worth having with nothing running: the daemon is started for it.
     let c = ctx.connect(true).await?;
+
+    if a.standup {
+        let standup = match c
+            .request(Request::HomeStandup { profile: a.profile.clone(), force: a.refresh })
+            .await?
+        {
+            Reply::HomeStandup { standup } => *standup,
+            _ => return Err(Error::internal("unexpected reply")),
+        };
+        if a.json {
+            println!("{}", serde_json::to_string_pretty(&standup).unwrap_or_default());
+        } else {
+            print!("{}", paint(&format_standup(&standup), std::io::stdout().is_terminal()));
+        }
+        return Ok(0);
+    }
+
+    if a.second_opinion {
+        let Some(target) = a.target.clone() else {
+            return Err(Error::invalid(
+                "--second-opinion needs a session: `ptyro home <session> --second-opinion`",
+            ));
+        };
+        let opinion = match c
+            .request(Request::SecondOpinion { session: target.clone(), agent: a.agent.clone() })
+            .await?
+        {
+            Reply::SecondOpinion { opinion } => *opinion,
+            _ => return Err(Error::internal("unexpected reply")),
+        };
+        if a.json {
+            println!("{}", serde_json::to_string_pretty(&opinion).unwrap_or_default());
+        } else {
+            print!(
+                "{}",
+                paint(&format_opinion(&target, &opinion), std::io::stdout().is_terminal())
+            );
+        }
+        return Ok(0);
+    }
+
     let mut view = ask(&c, a.target.clone(), None, a.restore).await?;
 
     if a.refresh {
@@ -261,6 +365,7 @@ fn paint(text: &str, terminal: bool) -> String {
             } else if Section::ALL.iter().any(|s| l == s.title())
                 || l.starts_with("MISSION:")
                 || l.starts_with("STANDUP")
+                || l.starts_with("FLEET ANSWER")
                 || l.starts_with("GOAL")
                 || l.starts_with("WHERE IT STANDS")
                 || l.starts_with("SINCE YOU LOOKED")

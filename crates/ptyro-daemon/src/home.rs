@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use ptyro_core::home::{
     self, ActivityFilter, ActivityXRay, Away, Hot, Inputs, Last, LeftOff, Memory, Planned, Seen,
-    SessionExtras, SinceSeen, Tail, Trail, TrailEntry,
+    SessionExtras, SinceSeen, StandupBrief, Tail, Trail, TrailEntry,
 };
 use ptyro_core::kb::{ChunkKind, ItemKind, KbItem};
 use ptyro_core::status::AttentionKind;
@@ -42,9 +42,13 @@ pub(crate) struct HomeState {
     /// The last sign of you (0: none yet).
     pub(crate) seen_ms: u64,
     /// The last time you were away: (the last sign before, when you came back).
-    away: Option<(u64, u64)>,
+    pub(crate) away: Option<(u64, u64)>,
     /// What was put away; `None` until it is read from the store.
     dismissed: Option<BTreeMap<String, String>>,
+    /// Latest cached Return-from-Away Executive Standup per profile (Wave 2, memory only).
+    pub(crate) standups: BTreeMap<String, StandupBrief>,
+    /// When set, a return from away occurred and auto-standup hasn't fired yet for it.
+    pub(crate) standup_pending_since: Option<u64>,
 }
 
 impl Daemon {
@@ -63,6 +67,7 @@ impl Daemon {
             let mut h = self.home.locked();
             let ret = if h.seen_ms > 0 && now.saturating_sub(h.seen_ms) >= home::AWAY_AFTER_MS {
                 h.away = Some((h.seen_ms, now));
+                h.standup_pending_since = Some(h.seen_ms);
                 Some(h.seen_ms)
             } else {
                 None
@@ -128,12 +133,23 @@ impl Daemon {
 
     /// Every session, project, worktree, workspace and usage meter: this machine's and every
     /// linked machine's that isn't hidden here.
-    fn home_world(&self) -> Inputs {
+    pub(crate) fn home_world(&self) -> Inputs {
         let cfg = self.config();
+        let now = now_ms();
+        // Include the freshest cached standup brief (if generated within the last 4 hours).
+        let standup = self
+            .home
+            .locked()
+            .standups
+            .values()
+            .filter(|st| now.saturating_sub(st.at_ms) < 4 * 3_600_000)
+            .max_by_key(|st| st.at_ms)
+            .cloned();
         let mut inp = Inputs {
-            now_ms: now_ms(),
+            now_ms: now,
             layout: cfg.home.layout,
             briefs_mode: cfg.home.briefs,
+            standup,
             ..Inputs::default()
         };
         {
@@ -499,6 +515,7 @@ impl Daemon {
         inp.away = self.home_away(&inp, db.as_ref()).await;
         let mut view = home::build(&inp);
         view.at_start = self.config().ui.home_at_start;
+        self.maybe_spawn_auto_standup();
         if let Some(word) = trail
             && let Some(row) = view.find(&word)
         {

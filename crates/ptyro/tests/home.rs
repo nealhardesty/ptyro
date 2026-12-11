@@ -222,3 +222,103 @@ async fn home_mission_control_refresh_brief_populates_goal_steps_and_dossier() {
     let overview = w.out(&["home", "--missions"]);
     assert!(overview.contains("Ship OAuth PKCE") && overview.contains("authapp"), "{overview}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn home_overwatch_standup_ask_and_second_opinion_end_to_end() {
+    // Dispatch clean-room response based on the prompt's framing so all 3 Wave 2 flows work in
+    // one daemon without touching the network.
+    let fake_cmd = concat!(
+        "inp=$(cat); ",
+        "case \"$inp\" in ",
+        "*PTYRO-OPINION-BEGIN*) printf '%s\\n' '{\"verdict\":\"caution\",\"bullets\":[\"Handle empty redirect URI\"]}' ;; ",
+        "*DEVELOPER\\ QUESTION*) printf '%s\\n' '{\"answer\":\"oauth is ready for review in authapp.\",\"cited_sessions\":[\"oauth\"]}' ;; ",
+        "*) printf '%s\\n' '{\"headline\":\"1 session ready for review\",\"bullets\":[\"oauth finished PKCE work\"],\"triage_order\":[\"oauth\"]}' ;; ",
+        "esac"
+    );
+    let cfg = format!("[attention]\nmin_work = \"0s\"\n[home]\nstandup = \"auto\"\n{}", agents(""));
+    let w = World::with_env(&cfg, "/bin/sh", &[("PTYRO_TEST_BRIEF_CMD", fake_cmd)]);
+
+    let repo = w.home().join("authapp");
+    std::fs::create_dir_all(&repo).unwrap();
+    for args in [
+        &["init", "-q", "-b", "main"][..],
+        &[
+            "-c",
+            "user.name=T",
+            "-c",
+            "user.email=t@example.com",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "init",
+        ],
+    ] {
+        let ok =
+            std::process::Command::new("git").arg("-C").arg(&repo).args(args).status().unwrap();
+        assert!(ok.success(), "git {args:?}");
+    }
+    std::fs::write(repo.join("oauth.rs"), "pub fn pkce() -> &'static str { \"ok\" }\n").unwrap();
+    let ok = std::process::Command::new("git")
+        .arg("-C")
+        .arg(&repo)
+        .args(["add", "oauth.rs"])
+        .status()
+        .unwrap();
+    assert!(ok.success());
+    w.out(&["project", "add", &repo.to_string_lossy()]);
+
+    let c = w.d.client().await.unwrap();
+    let spec = SpawnSpec {
+        agent: Some("claude".into()),
+        cwd: repo.clone(),
+        name: Some("oauth".into()),
+        size: Some(TermSize::new(100, 20)),
+        ..SpawnSpec::default()
+    };
+    match c.request(Request::Spawn { spec }).await.expect("spawn") {
+        Reply::Session { .. } => {}
+        other => panic!("{other:?}"),
+    }
+    w.d.wait_for_text(&c, "oauth", "resumed=", WAIT).await.unwrap();
+    w.turn(&c, "oauth", "work 1 Done with PKCE.").await;
+    row(&w, "authapp", "to review", |r| r["section"] == "needs").await;
+
+    // 1. `ptyro home --standup`
+    let standup = w.out(&["home", "--standup"]);
+    assert!(
+        standup.contains("STANDUP")
+            && standup.contains("1 session ready for review")
+            && standup.contains("triage order: oauth"),
+        "{standup}"
+    );
+    let standup_json = w.json(&["home", "--standup", "--json"]);
+    assert_eq!(standup_json["headline"], "1 session ready for review");
+
+    // 2. `ptyro ask "..."`
+    let ask = w.out(&["ask", "what is oauth doing?"]);
+    assert!(
+        ask.contains("FLEET ANSWER")
+            && ask.contains("oauth is ready for review")
+            && ask.contains("cited: oauth"),
+        "{ask}"
+    );
+    let ask_json = w.json(&["ask", "what is oauth doing?", "--json"]);
+    assert_eq!(ask_json["cited_sessions"][0], "oauth");
+
+    // 3. `ptyro home oauth --second-opinion --agent codex`
+    let opinion = w.out(&["home", "oauth", "--second-opinion", "--agent", "codex"]);
+    assert!(
+        opinion.contains("SECOND OPINION")
+            && opinion.contains("codex")
+            && opinion.contains("caution")
+            && opinion.contains("Handle empty redirect URI"),
+        "{opinion}"
+    );
+    // Cached verdict now appears inside `ptyro home oauth` Dossier too!
+    let dossier = w.out(&["home", "oauth"]);
+    assert!(
+        dossier.contains("SECOND OPINION") && dossier.contains("Handle empty redirect URI"),
+        "{dossier}"
+    );
+}
