@@ -1308,16 +1308,11 @@ impl Daemon {
             Request::ReadScreen { addr, format } => {
                 Ok(Reply::Screen { text: self.resolve(&addr)?.read_screen(format) })
             }
-            Request::ReadScrollback { addr, lines, view: _ } => {
+            Request::ReadScrollback { addr, lines, view } => {
                 let s = self.resolve(&addr)?;
-                // An explicit count may reach past memory into the recording (M8.2).
-                let doc = match lines {
-                    Some(n) => tokio::task::spawn_blocking(move || s.scrollback_deep(n))
-                        .await
-                        .map_err(|e| Error::internal(e.to_string()))?,
-                    None => s.scrollback(u32::MAX),
-                };
-                Ok(Reply::Scrollback { doc })
+                // (A paired device gets an agent's conversation redacted, SPEC §5.4a.)
+                let device = caller.grant.is_some();
+                Ok(Reply::Scrollback { doc: self.read_scrollback(s, lines, view, device).await? })
             }
             Request::SaveView { name, view } => {
                 if name == "_tui"

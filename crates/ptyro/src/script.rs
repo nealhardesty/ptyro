@@ -15,6 +15,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use ptyro_client::Client;
+use ptyro_core::screen::{ScrollbackSource, ScrollbackView};
 use ptyro_core::session::{ProcessState, SessionInfo};
 use ptyro_core::status::AgentStatus;
 use ptyro_core::{Error, ErrorCode, SessionId, now_ms};
@@ -113,7 +114,9 @@ async fn screen_text(
     scrollback: Option<Option<u32>>,
 ) -> Result<String, Error> {
     if let Some(lines) = scrollback {
-        match c.request(Request::ReadScrollback { addr: id.full(), lines, view: Default::default() }).await? {
+        // (`wait --match` matches the terminal's own lines, never an agent's conversation.)
+        let view = ScrollbackView::Terminal;
+        match c.request(Request::ReadScrollback { addr: id.full(), lines, view }).await? {
             Reply::Scrollback { doc } => {
                 Ok(ptyro_core::cache::plain_text(&ptyro_core::cache::doc_rows(&doc)))
             }
@@ -511,23 +514,39 @@ struct ReadOut<'a> {
     turns: u32,
     /// `screen` or `scrollback`.
     view: &'static str,
+    /// What the scrollback was made from (SPEC §5.4a): `terminal`, `conversation` (the
+    /// agent's transcript) or `stored` (what the knowledge base kept of it).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source: Option<ScrollbackSource>,
     text: String,
+}
+
+/// `read --source`'s word as the view it asks for.
+pub fn scrollback_view(word: &str) -> ScrollbackView {
+    match word {
+        "terminal" => ScrollbackView::Terminal,
+        "conversation" => ScrollbackView::Conversation,
+        _ => ScrollbackView::Auto,
+    }
 }
 
 pub async fn read(
     ctx: &Ctx,
     session: String,
     scrollback: Option<Option<u32>>,
+    view: ScrollbackView,
     ansi: bool,
     json: bool,
 ) -> Result<i32, Error> {
     let c = ctx.connect(false).await.map_err(no_daemon)?;
+    let mut source = None;
     let text = if let Some(lines) = scrollback {
         let Reply::Scrollback { doc } =
-            c.request(Request::ReadScrollback { addr: session.clone(), lines, view: Default::default() }).await?
+            c.request(Request::ReadScrollback { addr: session.clone(), lines, view }).await?
         else {
             return Err(Error::internal("unexpected reply"));
         };
+        source = Some(doc.source);
         let rows = ptyro_core::cache::doc_rows(&doc);
         if ansi {
             ptyro_core::cache::ansi_text(&rows, &ptyro_core::cache::doc_styles(&doc))
@@ -553,6 +572,7 @@ pub async fn read(
             status: info.status.as_ref(),
             turns: info.turns,
             view: if scrollback.is_some() { "scrollback" } else { "screen" },
+            source,
             text,
         };
         println!("{}", serde_json::to_string_pretty(&out).unwrap_or_default());

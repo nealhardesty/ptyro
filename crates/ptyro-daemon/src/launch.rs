@@ -173,6 +173,26 @@ impl Daemon {
         Ok(Resolution { profile: name, reason, question, warning })
     }
 
+    /// The config folder of `adapter`'s agent under `profile`, as its launch finds it: the
+    /// folder the profile sets (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`…), else the agent's default.
+    /// (The knowledge base's reads and copy mode's conversation find transcripts under it.)
+    pub(crate) async fn agent_home(
+        self: &Arc<Self>,
+        adapter: &str,
+        profile: Option<&str>,
+    ) -> Result<Option<PathBuf>, Error> {
+        let set = match profile {
+            Some(profile) => {
+                let plan = self.profile_plan(profile).await?;
+                ptyro_agents::dir_var(adapter)
+                    .and_then(|var| plan.set.iter().find(|(k, _)| k == var))
+                    .map(|(_, dir)| PathBuf::from(dir))
+            }
+            None => None,
+        };
+        Ok(set.or_else(|| ptyro_agents::default_dir(adapter)))
+    }
+
     /// The profile's environment plan with secrets resolved (blocking work off the runtime).
     pub(crate) async fn profile_plan(self: &Arc<Self>, name: &str) -> Result<Plan, Error> {
         let me = Arc::clone(self);

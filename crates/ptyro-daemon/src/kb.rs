@@ -27,7 +27,7 @@ mod offer;
 pub(crate) mod requests;
 mod roots;
 pub(crate) mod search;
-mod sessions;
+pub(crate) mod sessions;
 mod shells;
 
 use std::collections::{HashMap, VecDeque};
@@ -445,6 +445,17 @@ impl Daemon {
             self.kb_changed([kind]);
         }
         Ok(w)
+    }
+
+    /// The knowledge base's redactor for `profile`'s sources (its secrets and `kb.redact`), for
+    /// text shown where it isn't stored: an agent's conversation sent to a paired device
+    /// (SPEC §5.4a). An error when the profile's secrets can't be read.
+    pub(crate) async fn kb_redactor(
+        self: &Arc<Self>,
+        profile: Option<&str>,
+    ) -> Result<Redactor, Error> {
+        let secrets = self.kb_secrets(profile).await?;
+        Ok(self.kb_rules().redactor.with_secrets(secrets))
     }
 
     /// A profile's secret values, for the redactor: without them a source of that profile is
