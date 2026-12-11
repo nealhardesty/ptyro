@@ -211,12 +211,12 @@ fn row_hash(emu: &dyn Emulator, y: u16, cells: &mut Vec<CellData>) -> u64 {
 
 /// Rough upper bound on what a frame may carry, well under `MAX_FRAME` (16 MiB) so estimates
 /// and encoding overhead (JSON is bigger than MessagePack) still fit.
-const FRAME_BUDGET: usize = 8 * 1024 * 1024;
+pub(crate) const FRAME_BUDGET: usize = 8 * 1024 * 1024;
 /// Estimated encoded bytes per run (besides its text) and per style definition.
 const RUN_COST: usize = 40;
-const DEF_COST: usize = 128;
+pub(crate) const DEF_COST: usize = 128;
 
-fn runs_cost(runs: &[Run]) -> usize {
+pub(crate) fn runs_cost(runs: &[Run]) -> usize {
     runs.iter().map(|r| RUN_COST + r.text.len() + r.clusters.as_ref().map_or(0, Vec::len)).sum()
 }
 
@@ -272,7 +272,7 @@ impl StyleTable {
         self.ids.len() > MAX_STYLES.max(2 * self.settled)
     }
 
-    fn id(&mut self, style: Style, defs: &mut Vec<StyleDef>) -> u32 {
+    pub(crate) fn id(&mut self, style: Style, defs: &mut Vec<StyleDef>) -> u32 {
         if style == Style::default() {
             return DEFAULT_STYLE;
         }

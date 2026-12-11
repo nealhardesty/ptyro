@@ -236,7 +236,7 @@ bench: release ## Emulator parse speed + daemon throughput/idle-CPU baseline (Li
 	scripts/bench.sh target/release/ptyro
 	target/release/ptyro-latency --samples 300
 
-criterion: ## Criterion micro-benchmarks: parse, frames, scrollback, handoff image, TUI paint (reports in target/criterion)
+criterion: ## Criterion micro-benchmarks: parse, frames, scrollback, conversation, handoff image, TUI paint (reports in target/criterion)
 	$(CARGO) bench -p ptyro-term --bench term
 	$(CARGO) bench -p ptyro-tui --bench paint
 

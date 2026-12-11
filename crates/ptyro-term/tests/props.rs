@@ -3,6 +3,9 @@
 use proptest::prelude::*;
 use ptyro_core::TermSize;
 use ptyro_core::cache::ScreenCache;
+use ptyro_core::conversation::{Entry, Said, Shown, Tool};
+use ptyro_core::screen::ScrollbackSource;
+use ptyro_term::conversation::{Look, conversation_doc};
 use ptyro_term::sniff::Sniffer;
 use ptyro_term::{AlacrittyEmulator, Emulator, FeedOutput, FrameTracker, StyleTable};
 
@@ -70,6 +73,51 @@ fn view(c: &ScreenCache) -> Vec<String> {
     out
 }
 
+/// Text that exercises the conversation's drawing: wide, combining, controls, Markdown, tabs.
+fn talk() -> impl Strategy<Value = String> {
+    prop::collection::vec(
+        prop_oneof![
+            "[a-z ]{1,30}",
+            Just("\n".to_owned()),
+            Just("\t".to_owned()),
+            Just("漢字".to_owned()),
+            Just("e\u{301}\u{302}".to_owned()),
+            Just("\u{301}".to_owned()),
+            Just("🦀".to_owned()),
+            Just("\x1b[31m\u{9b}\x07\r\0".to_owned()),
+            Just("**".to_owned()),
+            Just("`".to_owned()),
+            Just("\n```\n".to_owned()),
+            Just("\n# ".to_owned()),
+            Just("\n+".to_owned()),
+            Just("\n@@".to_owned()),
+            any::<String>(),
+        ],
+        0..20,
+    )
+    .prop_map(|v| v.concat())
+}
+
+fn entry() -> impl Strategy<Value = Entry> {
+    let shown = prop_oneof![
+        Just(Shown::Nothing),
+        talk().prop_map(Shown::Output),
+        talk().prop_map(Shown::Diff),
+        any::<usize>().prop_map(|lines| Shown::Read { lines }),
+        Just(Shown::Image),
+    ];
+    let said = prop_oneof![
+        talk().prop_map(Said::User),
+        talk().prop_map(Said::Assistant),
+        talk().prop_map(Said::Summary),
+        talk().prop_map(Said::Notice),
+        (talk(), talk(), shown, any::<bool>()).prop_map(|(name, title, shown, error)| {
+            Said::Tool(Tool { name, title, shown, error })
+        }),
+    ];
+    (any::<u64>(), said).prop_map(|(at_ms, said)| Entry { at_ms, said })
+}
+
 proptest! {
     // 256 cases by default; `PROPTEST_CASES=5000 cargo test` for a deeper run.
 
@@ -111,6 +159,38 @@ proptest! {
         for part in data.chunks(97) {
             emu.feed(part, &mut out);
         }
+    }
+
+    #[test]
+    fn conversation_rows_fit_and_never_panic(
+        entries in prop::collection::vec(entry(), 0..12),
+        cols in prop_oneof![0u16..20, 20u16..300, Just(u16::MAX)],
+        offset in any::<i32>(),
+        deep in any::<bool>(),
+    ) {
+        let mut emu = AlacrittyEmulator::new(TermSize::new(30, 4), 10);
+        emu.feed("live 漢字\r\n$ ".as_bytes(), &mut FeedOutput::default());
+        let screen = ptyro_term::frame::scrollback_doc(&emu, 0);
+        let look = Look { cols, utc_offset_s: offset, deep, source: ScrollbackSource::Conversation };
+        let doc = conversation_doc(&entries, &screen, &look);
+        let wrap = usize::from(if cols == 0 { 30 } else { cols.clamp(2, 1000) });
+        prop_assert_eq!(doc.cursor, screen.cursor);
+        prop_assert_eq!(&doc.rows[doc.history as usize..], &screen.rows[..]);
+        let ids: Vec<u32> = doc.styles.iter().map(|d| d.id).collect();
+        for (i, row) in doc.rows[..doc.history as usize].iter().enumerate() {
+            let w: usize = row.runs.iter().map(|r| r.width()).sum();
+            prop_assert!(w <= wrap, "row {} is {} wide, over {}", i, w, wrap);
+            for run in &row.runs {
+                prop_assert!(run.style == 0 || ids.contains(&run.style));
+                prop_assert!(!run.text.chars().any(|c| c.is_control()));
+                if let Some(c) = &run.clusters {
+                    let n: usize = c.iter().map(|&n| usize::from(n)).sum();
+                    prop_assert_eq!(n, run.text.chars().count());
+                }
+            }
+        }
+        let rule: usize = doc.rows[doc.history as usize - 1].runs.iter().map(|r| r.width()).sum();
+        prop_assert_eq!(rule, wrap);
     }
 }
 
