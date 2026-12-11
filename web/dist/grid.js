@@ -9,7 +9,27 @@ export function docOf(d) {
         history: d.history,
         size: d.size,
         cursor: d.cursor,
+        source: d.source ?? "terminal",
     };
+}
+/// The view that shows the other history: the terminal from a conversation, and back.
+export const otherView = (source) => (source ?? "terminal") === "terminal" ? "conversation" : "terminal";
+/// Which history this is, and what switching shows instead (the TUI's copy-mode badge, in the
+/// web's words: a button, not Tab). Nothing for a shell's own lines, which have no other.
+export function viewBadge(source, agent) {
+    switch (source ?? "terminal") {
+        case "conversation": return "conversation";
+        case "stored": return "conversation (from the knowledge base, no tool output)";
+        default: return agent ? "terminal" : null;
+    }
+}
+/// The label of the button that switches to the other history.
+export const switchLabel = (source) => otherView(source) === "terminal" ? "Show the terminal" : "Show the conversation";
+/// A scrollback page's cache key: the session and the view asked for.
+export const scrollKey = (id, view) => `${view}:${id}`;
+export function scrollKeyParts(key) {
+    const i = key.indexOf(":");
+    return { view: key.slice(0, i), id: key.slice(i + 1) };
 }
 export const before = (p, q) => p.row < q.row || (p.row === q.row && p.col < q.col);
 export function ordered(s) {

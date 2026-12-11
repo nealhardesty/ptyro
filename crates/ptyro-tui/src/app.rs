@@ -15,7 +15,7 @@ use ptyro_core::model::{
 };
 use ptyro_core::paths::Paths;
 use ptyro_core::scope::{Scope, Tab};
-use ptyro_core::screen::ScrollbackDoc;
+use ptyro_core::screen::{ScrollbackDoc, ScrollbackView};
 use ptyro_core::session::{ProcessState, SessionInfo, SessionKind, Show, SpawnSpec};
 use ptyro_core::status::{AgentStatus, AttentionKind, Usage};
 use ptyro_core::{Error, ErrorCode, SessionId, TermSize};
@@ -5699,24 +5699,53 @@ impl App {
     }
 
     fn copy_key(&mut self, key: KeyEvent) {
-        let Some(c) = self.panes.get_mut(&self.focused).and_then(|p| p.copy.as_mut()) else {
-            return;
-        };
+        if let Some((pending, req)) = self.copy_key_ask(key) {
+            self.request(pending, req);
+        }
+    }
+
+    /// A key in copy mode, and what it asks the daemon for: the deep `gg`'s older lines, or
+    /// `Tab`'s other history (SPEC §5.4a).
+    fn copy_key_ask(&mut self, key: KeyEvent) -> Option<(Pending, Request)> {
+        let pane = self.focused;
+        let p = self.panes.get_mut(&pane)?;
+        let id = p.session;
+        let c = p.copy.as_mut()?;
+        let source = c.source;
         match c.key(key) {
-            CopyOutcome::Stay => {}
-            CopyOutcome::MoreHistory => {
-                let pane = self.focused;
-                if let Some(id) = self.panes.get(&pane).and_then(|p| p.session) {
-                    self.request(
-                        Pending::DeepScrollback(pane, id),
-                        Request::ReadScrollback { addr: id.full(), lines: Some(1_000_000), view: Default::default() },
-                    );
+            CopyOutcome::Stay => None,
+            // The same history as shown, longer: never `Auto`, which could pick the other.
+            CopyOutcome::MoreHistory => id.map(|id| {
+                let view = crate::copy::view_of(source);
+                let req = Request::ReadScrollback { addr: id.full(), lines: Some(1_000_000), view };
+                (Pending::DeepScrollback(pane, id), req)
+            }),
+            // The current copy mode stays until the other arrives, and stays if the daemon says
+            // there is none (its words, as a toast).
+            CopyOutcome::SwitchView => {
+                let id = id?;
+                if p.loading {
+                    return None;
                 }
+                p.loading = true;
+                let view = crate::copy::other_view(source);
+                c.note = Some(match view {
+                    ScrollbackView::Terminal => "loading the terminal's lines…".into(),
+                    _ => "loading the conversation…".into(),
+                });
+                self.dirty = true;
+                let then = CopyStart::Keys { page_up: false };
+                let req = Request::ReadScrollback { addr: id.full(), lines: None, view };
+                Some((Pending::Scrollback { pane, session: id, then }, req))
             }
-            CopyOutcome::Exit => self.exit_copy(),
+            CopyOutcome::Exit => {
+                self.exit_copy();
+                None
+            }
             CopyOutcome::Yank(text) => {
                 self.yank(text);
                 self.exit_copy();
+                None
             }
         }
     }
@@ -6527,6 +6556,7 @@ pub fn wizard_title(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ptyro_core::screen::ScrollbackSource;
 
     #[test]
     fn the_selection_stays_on_its_row() {
@@ -10742,6 +10772,115 @@ mod tests {
         }
         app.sync_window();
         assert!(app.zoom, "another client's change is shown");
+    }
+
+    /// A scrollback document of these lines (the last `screen` of them the screen), from `source`.
+    fn scroll_doc(lines: &[&str], screen: u32, source: ScrollbackSource) -> ScrollbackDoc {
+        use ptyro_core::screen::{CursorState, RowUpdate, Run};
+        ScrollbackDoc {
+            source,
+            size: ptyro_core::TermSize::new(40, screen as u16),
+            history: lines.len() as u32 - screen,
+            rows: lines
+                .iter()
+                .map(|l| RowUpdate {
+                    y: 0,
+                    runs: vec![Run { style: 0, text: (*l).into(), wide: false, clusters: None }],
+                    wrapped: false,
+                    prompt: l.starts_with('❯'),
+                })
+                .collect(),
+            styles: vec![],
+            cursor: CursorState { x: 0, y: screen as u16 - 1, ..CursorState::default() },
+        }
+    }
+
+    /// Copy mode on a session of this kind, entered over its terminal's lines.
+    fn copying(kind: SessionKind) -> (App, SessionId) {
+        let mut app = app();
+        let mut s = session("claude");
+        s.kind = kind;
+        app.sessions.push(s.clone());
+        app.show(s.id, None);
+        app.focus = Focus::Pane;
+        let doc = scroll_doc(&["$ old", "s1", "s2"], 2, ScrollbackSource::Terminal);
+        app.start_copy(app.focused, &doc, CopyStart::Keys { page_up: false });
+        assert!(app.in_copy());
+        (app, s.id)
+    }
+
+    fn tab() -> KeyEvent {
+        KeyEvent::new(KeyCode::Tab, Mods::NONE)
+    }
+
+    #[test]
+    fn tab_in_copy_mode_switches_between_the_terminal_and_the_conversation() {
+        let (mut app, id) = copying(SessionKind::Agent);
+        let pane = app.focused;
+        // Where you are, in the pane's header.
+        assert!(screen(&app).contains("terminal · Tab: conversation"), "{}", screen(&app));
+        // Tab asks for the other view.
+        let Some((pending, Request::ReadScrollback { addr, lines: None, view })) =
+            app.copy_key_ask(tab())
+        else {
+            panic!("a ReadScrollback")
+        };
+        assert_eq!((addr, view), (id.full(), ScrollbackView::Conversation));
+        assert!(
+            matches!(pending, Pending::Scrollback { pane: p, session, .. } if p == pane && session == id)
+        );
+        // A second Tab while it's on its way asks nothing more.
+        assert!(app.copy_key_ask(tab()).is_none());
+        // It arrives: copy mode over the conversation, at its bottom.
+        let conv = scroll_doc(
+            &["❯ fix the bug", "● Read(src/a.rs)", "  ⎿ 12 lines", "── live screen ──", "s1", "s2"],
+            2,
+            ScrollbackSource::Conversation,
+        );
+        app.handle_reply(pending, Ok(Reply::Scrollback { doc: conv }));
+        let c = app.panes[&pane].copy.as_ref().expect("still copying");
+        assert_eq!(c.source, ScrollbackSource::Conversation);
+        assert_eq!(c.cursor.row, 5, "at the bottom, as entering is");
+        assert!(!app.panes[&pane].loading);
+        assert!(screen(&app).contains("conversation · Tab: terminal"), "{}", screen(&app));
+        // `gg` at the top asks for more of the same view, not `Auto`.
+        for c in "gggg".chars() {
+            if let Some((p, req)) = app.copy_key_ask(KeyEvent::char(c)) {
+                assert!(matches!(p, Pending::DeepScrollback(..)));
+                let Request::ReadScrollback { view, lines, .. } = req else { panic!() };
+                assert_eq!((view, lines), (ScrollbackView::Conversation, Some(1_000_000)));
+                break;
+            }
+            assert!(c == 'g', "no request yet");
+        }
+        // And Tab from the conversation goes back to the terminal.
+        let Some((_, Request::ReadScrollback { view, .. })) = app.copy_key_ask(tab()) else {
+            panic!()
+        };
+        assert_eq!(view, ScrollbackView::Terminal);
+    }
+
+    #[test]
+    fn a_refused_switch_keeps_copy_mode_and_says_why() {
+        let (mut app, _) = copying(SessionKind::Agent);
+        let pane = app.focused;
+        let (pending, _) = app.copy_key_ask(tab()).expect("asked");
+        let why = "this session has no conversation to show: it isn't an agent's";
+        app.handle_reply(pending, Err(ptyro_core::Error::new(ErrorCode::NotFound, why)));
+        let p = &app.panes[&pane];
+        let c = p.copy.as_ref().expect("copy mode stays");
+        assert_eq!(c.source, ScrollbackSource::Terminal);
+        assert!(!p.loading, "Tab works again");
+        let t = app.toast.as_ref().expect("a toast");
+        assert!(t.error && t.text == why, "{}", t.text);
+        assert!(app.copy_key_ask(tab()).is_some());
+    }
+
+    #[test]
+    fn a_shell_s_copy_mode_has_no_view_badge() {
+        let (app, _) = copying(SessionKind::Shell);
+        let shown = screen(&app);
+        assert!(shown.contains("COPY") && !shown.contains("Tab: conversation"), "{shown}");
     }
 
     #[test]

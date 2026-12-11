@@ -1461,6 +1461,11 @@ fn draw_header(
             .as_ref()
             .map(|(fwd, q)| format!(" {}{q}", if *fwd { "/" } else { "?" }))
             .unwrap_or_default();
+        // Which history this is, and what Tab shows instead (SPEC §5.4a).
+        let agent = info.is_some_and(|s| s.kind == ptyro_core::session::SessionKind::Agent);
+        if let Some(b) = crate::copy::view_badge(c.source, agent) {
+            right.push(Span::styled(format!(" {b} "), base.fg(app.depth.fit(t.accent))));
+        }
         right.push(Span::styled(
             format!(" COPY {}{note}{input} ", c.position()),
             Style::new().black().bg(app.depth.fit(t.search)),
@@ -2160,6 +2165,7 @@ pub(crate) fn help_lines<'a>(app: &'a App, filter: &str) -> Vec<Line<'a>> {
             "/ ?  n N           search forward / backward, next / previous match",
             "v V C-v            select chars / lines / block    o  other end",
             "y or Enter         copy (OSC 52 to your terminal)   Y  copy line   q Esc  leave",
+            "Tab                an agent: its conversation (prompts jump with [ ]) / the terminal",
             "mouse              drag to select (copies on release), wheel scrolls",
         ] {
             lines.push(Line::raw(format!("  {l}")));

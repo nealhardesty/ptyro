@@ -4,6 +4,12 @@
 import { cellsOf } from "./screen.js";
 import type { Cell, Cursor, RowUpdate, Size, Style } from "./screen.js";
 
+/// What a document's history was made from (SPEC §5.4a): the terminal's own lines, an agent's
+/// conversation from its transcript, or the conversation the knowledge base kept (no tool output).
+export type Source = "terminal" | "conversation" | "stored";
+/// Which history `read_scrollback` is asked for: `auto` lets the daemon pick.
+export type HistoryView = "auto" | "terminal" | "conversation";
+
 /// A frozen copy of history plus the screen (`read_scrollback`), top to bottom.
 export interface Doc {
   rows: Cell[][];
@@ -13,9 +19,10 @@ export interface Doc {
   history: number;
   size: Size;
   cursor: Cursor;
+  source: Source;
 }
 
-export function docOf(d: { size: Size; history: number; rows: RowUpdate[]; styles: { id: number; style: Style }[]; cursor: Cursor }): Doc {
+export function docOf(d: { size: Size; history: number; rows: RowUpdate[]; styles: { id: number; style: Style }[]; cursor: Cursor; source?: Source }): Doc {
   return {
     rows: d.rows.map((r) => cellsOf(r.runs, Math.max(d.size.cols, 1))),
     wraps: d.rows.map((r) => !!r.wrapped),
@@ -23,7 +30,31 @@ export function docOf(d: { size: Size; history: number; rows: RowUpdate[]; style
     history: d.history,
     size: d.size,
     cursor: d.cursor,
+    source: d.source ?? "terminal",
   };
+}
+
+/// The view that shows the other history: the terminal from a conversation, and back.
+export const otherView = (source: Source | undefined): HistoryView => (source ?? "terminal") === "terminal" ? "conversation" : "terminal";
+
+/// Which history this is, and what switching shows instead (the TUI's copy-mode badge, in the
+/// web's words: a button, not Tab). Nothing for a shell's own lines, which have no other.
+export function viewBadge(source: Source | undefined, agent: boolean): string | null {
+  switch (source ?? "terminal") {
+    case "conversation": return "conversation";
+    case "stored": return "conversation (from the knowledge base, no tool output)";
+    default: return agent ? "terminal" : null;
+  }
+}
+
+/// The label of the button that switches to the other history.
+export const switchLabel = (source: Source | undefined): string => otherView(source) === "terminal" ? "Show the terminal" : "Show the conversation";
+
+/// A scrollback page's cache key: the session and the view asked for.
+export const scrollKey = (id: string, view: HistoryView): string => `${view}:${id}`;
+export function scrollKeyParts(key: string): { id: string; view: HistoryView } {
+  const i = key.indexOf(":");
+  return { view: key.slice(0, i) as HistoryView, id: key.slice(i + 1) };
 }
 
 /// A position in a document: its row, and the cell in it.
