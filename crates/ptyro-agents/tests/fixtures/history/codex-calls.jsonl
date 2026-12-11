@@ -1,0 +1,11 @@
+{"timestamp": "2026-12-01T10:00:34.000Z", "type": "session_meta", "payload": {"id": "t1", "cwd": "/home/u/proj", "cli_version": "0.140.0"}}
+{"timestamp": "2026-12-01T10:00:35.000Z", "type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "<environment_context>cwd</environment_context>"}]}}
+{"timestamp": "2026-12-01T10:00:36.000Z", "type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "List the files"}]}}
+{"timestamp": "2026-12-01T10:00:37.000Z", "type": "response_item", "payload": {"type": "reasoning", "summary": [{"type": "summary_text", "text": "SECRET-REASONING"}]}}
+{"timestamp": "2026-12-01T10:00:38.000Z", "type": "response_item", "payload": {"type": "function_call", "name": "shell", "arguments": "{\"command\": [\"bash\", \"-lc\", \"ls\"]}", "call_id": "c1"}}
+{"timestamp": "2026-12-01T10:00:39.000Z", "type": "response_item", "payload": {"type": "function_call_output", "call_id": "c1", "output": "{\"output\": \"a.rs\\nb.txt\\n\", \"metadata\": {\"exit_code\": 0}}"}}
+{"timestamp": "2026-12-01T10:00:40.000Z", "type": "response_item", "payload": {"type": "function_call", "name": "shell", "arguments": "{\"command\": [\"bash\", \"-lc\", \"false\"]}", "call_id": "c2"}}
+{"timestamp": "2026-12-01T10:00:41.000Z", "type": "response_item", "payload": {"type": "function_call_output", "call_id": "c2", "output": "{\"output\": \"boom\", \"metadata\": {\"exit_code\": 1}}"}}
+{"timestamp": "2026-12-01T10:00:42.000Z", "type": "response_item", "payload": {"type": "custom_tool_call", "name": "apply_patch", "input": "*** Begin Patch\n*** Update File: src/a.rs\n@@ fn a\n-old\n+new\n context\n*** Add File: b.txt\n+hello\n*** End Patch\n", "call_id": "c3"}}
+{"timestamp": "2026-12-01T10:00:43.000Z", "type": "response_item", "payload": {"type": "custom_tool_call_output", "call_id": "c3", "output": "Success. Updated the following files:\nM src/a.rs\nA b.txt\n"}}
+{"timestamp": "2026-12-01T10:00:44.000Z", "type": "response_item", "payload": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Done."}]}}
