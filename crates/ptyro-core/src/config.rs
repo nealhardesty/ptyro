@@ -29,6 +29,9 @@ pub struct Ui {
     pub load: bool,
     /// Capture the mouse for click-to-focus, wheel scrollback and border drags.
     pub mouse: bool,
+    /// What scrollback shows for an agent drawing its own full-screen UI (SPEC §5.4a): its
+    /// conversation, read from its transcript, or the terminal's own lines.
+    pub agent_scrollback: AgentScrollback,
     /// Ask before stopping, killing, or stopping and removing a session (the TUI and the web).
     pub confirm_kill: bool,
     /// A bare `ptyro` opens on home (SPEC §26.9), and the web app on its Home tab; off, home
@@ -98,6 +101,18 @@ pub enum SidebarDetail {
     Full,
 }
 
+/// `[ui] agent_scrollback`: what copy mode, the web's scrollback and `read --scrollback` show
+/// above an agent's full-screen UI (SPEC §5.4a).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AgentScrollback {
+    /// The agent's conversation, read from its transcript, with each tool's output.
+    #[default]
+    Conversation,
+    /// The terminal's own lines (on the alternate screen, only the screen).
+    Terminal,
+}
+
 /// `[ui] shell_style`: how the shell key (`shell.here`) shows a worktree's quick terminal.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -157,6 +172,7 @@ impl Default for Ui {
             clock: true,
             load: true,
             mouse: true,
+            agent_scrollback: AgentScrollback::Conversation,
             confirm_kill: true,
             home_at_start: true,
             tint_borders: false,

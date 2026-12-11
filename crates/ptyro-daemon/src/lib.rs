@@ -29,6 +29,7 @@ mod push;
 mod quick;
 mod redact;
 mod registry;
+mod scrollback;
 mod serve_child;
 mod session;
 mod setup;

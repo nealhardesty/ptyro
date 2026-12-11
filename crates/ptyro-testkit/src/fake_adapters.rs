@@ -34,6 +34,8 @@
 //! the command, and any other line is a short turn (prompts and follow-ups).
 //! With `PTYRO_FAKE_TASK=1` any prose is a task: it asks before running a command, then fixes the
 //! typo in `greeting.txt` (or, told no, leaves it).
+//! With `PTYRO_FAKE_ALT=1` it draws on the alternate screen, as the real agents' full-screen
+//! UIs do.
 //! With `PTYRO_FAKE_PASTE=1` it asks for bracketed paste, as Claude and Codex do: a pasted
 //! prompt over several lines is one short turn that says it back (`prompt over N lines: …`).
 //! | `as <kind> <file> <json>` | sends the request `<json>` to the daemon from inside the session, as a client that calls itself `<kind>` (`cli`, `machine`), and writes `ok: <reply>` or `error: <message>` to `<file>` |
@@ -926,6 +928,11 @@ fn read_key() -> u8 {
 pub fn main(args: &[String]) -> i32 {
     let f = Fake::new(args);
     let mut out = std::io::stdout();
+    // `PTYRO_FAKE_ALT=1`: it draws on the alternate screen, as Claude Code's full-screen
+    // renderer, Codex and agy do: the terminal keeps no history of it (SPEC §5.4a).
+    if std::env::var_os("PTYRO_FAKE_ALT").is_some() {
+        let _ = write!(out, "\x1b[?1049h\x1b[H");
+    }
     let _ = writeln!(out, "fake {} session={} resumed={}", f.adapter, f.session, f.resumed);
     // Claude's SessionStart and every Codex hook name the model the agent runs.
     let model = if f.adapter == "claude" { "claude-opus-5-5" } else { "gpt-5.6-sol" };

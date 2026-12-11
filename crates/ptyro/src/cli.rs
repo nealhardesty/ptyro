@@ -434,8 +434,9 @@ async fn dispatch(
             }
             Ok(0)
         }
-        Some(Cmd::Read { session, screen: _, scrollback, ansi, plain: _, json }) => {
-            crate::script::read(&ctx, session, scrollback, ansi, json).await
+        Some(Cmd::Read { session, screen: _, scrollback, source, ansi, plain: _, json }) => {
+            let view = crate::script::scrollback_view(&source);
+            crate::script::read(&ctx, session, scrollback, view, ansi, json).await
         }
         Some(Cmd::Config { cmd }) => crate::config::run(&ctx, cmd).await,
         Some(Cmd::Uninstall {
@@ -995,7 +996,15 @@ async fn quick_shell(
     let info = session_of(client.request(req).await?)?;
     if read {
         drop(client);
-        return crate::script::read(ctx, info.id.full(), scrollback, false, false).await;
+        return crate::script::read(
+            ctx,
+            info.id.full(),
+            scrollback,
+            Default::default(),
+            false,
+            false,
+        )
+        .await;
     }
     if json {
         println!("{}", serde_json::to_string_pretty(&info).unwrap_or_default());

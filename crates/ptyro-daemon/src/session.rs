@@ -264,6 +264,9 @@ pub struct Session {
     record_dir: Mutex<Option<PathBuf>>,
     /// Numbered input settled so far, per device and stream (WEB2.3, `typed.rs`).
     pub typed: Mutex<crate::typed::Streams>,
+    /// The agent's conversation as copy mode last read it (SPEC §5.4a): read on from there
+    /// next time, and gone with the session.
+    pub(crate) history: tokio::sync::Mutex<Option<crate::scrollback::Read>>,
 }
 
 pub struct Spawned {
@@ -458,6 +461,7 @@ impl Session {
             recorder: Mutex::new(recorder),
             record_dir: Mutex::new(s.record.map(|(d, _)| d)),
             typed: Mutex::new(crate::typed::Streams::fresh()),
+            history: tokio::sync::Mutex::new(None),
         });
         session.save(Some(s.launch));
         tokio::spawn(writer_task(child.writer, writer_rx));
@@ -508,6 +512,7 @@ impl Session {
             recorder: Mutex::new(None),
             record_dir: Mutex::new(None),
             typed: Mutex::new(crate::typed::Streams::fresh()),
+            history: tokio::sync::Mutex::new(None),
         })
     }
 
@@ -1518,6 +1523,7 @@ impl Session {
             ),
             record_dir: Mutex::new(record.map(|(d, _)| d)),
             typed: Mutex::new(crate::typed::Streams::from_image(img.typed, now_ms())),
+            history: tokio::sync::Mutex::new(None),
         });
         // Its program is still our child: the reaper learns its end.
         if let Some((r, w)) = halves {

@@ -526,7 +526,9 @@ enum Cmd {
         #[arg(long)]
         title: Option<String>,
     },
-    /// Print a session's screen (or scrollback)
+    /// Print a session's screen (or scrollback). An agent drawing its own full-screen UI
+    /// (Claude Code, Codex, agy) has its conversation as its scrollback, read from its
+    /// transcript with each tool's output (`[ui] agent_scrollback`); `--source` picks
     Read {
         #[arg(add = ArgValueCandidates::new(complete::sessions))]
         session: String,
@@ -534,9 +536,15 @@ enum Cmd {
         #[arg(long, conflicts_with = "scrollback")]
         screen: bool,
         /// The scrollback above the screen: what's kept in memory, or N lines (which can reach
-        /// back into the recording)
+        /// back into the recording; for a conversation, all of it)
         #[arg(long, num_args = 0..=1)]
         scrollback: Option<Option<u32>>,
+        /// What the scrollback is: `auto` (an agent's conversation when it draws its own
+        /// full-screen UI or has ended, else the terminal's lines), `terminal` (the terminal's
+        /// own lines), or `conversation` (the agent's conversation, or an error saying why
+        /// there is none)
+        #[arg(long, value_name = "FROM", default_value = "auto", requires = "scrollback", value_parser = ["auto", "terminal", "conversation"])]
+        source: String,
         /// Keep colours and attributes (SGR)
         #[arg(long, conflicts_with = "plain")]
         ansi: bool,
