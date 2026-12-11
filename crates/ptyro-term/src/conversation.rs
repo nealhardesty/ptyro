@@ -346,7 +346,10 @@ impl Row {
             clustered |= !g.marks.is_empty();
         }
         flush(&mut runs, &mut lens, &mut clustered);
-        RowUpdate { y: 0, runs, wrapped: self.wrapped, prompt: self.prompt }
+        // Never `wrapped` on the wire: a yank joins wrapped rows as one line, and these rows
+        // are word-wrapped (short of the width, the next one indented), so joining them would
+        // copy the padding and the indent. Each row is a line, as on the agent's own screen.
+        RowUpdate { y: 0, runs, wrapped: false, prompt: self.prompt }
     }
 }
 
@@ -448,7 +451,7 @@ impl Rows {
     }
 
     /// `lines` under `prefix` on the first row and `indent` blanks on every other, each line
-    /// word-wrapped at `cols` (rows that continue a line are `wrapped`). With `cut`, a line
+    /// word-wrapped at `cols` (rows that continue a line are `Row::wrapped`, which only places the time). With `cut`, a line
     /// longer than [`LINE_ROWS`] rows ends in `…` there.
     fn block(&mut self, prefix: Line, indent: usize, lines: &[Line], cut: bool) {
         let (prefix, indent) =
@@ -662,7 +665,7 @@ mod tests {
         let doc = conversation_doc(&entries, &screen(12), &look(12));
         let h = history(&doc);
         assert_eq!(h[1..4], ["❯ aaa bbb", "  ccc ddd", "  eee fff"]);
-        assert!(doc.rows[1].wrapped && doc.rows[2].wrapped && !doc.rows[3].wrapped);
+        assert!(doc.rows.iter().all(|r| !r.wrapped), "each row is a line for a yank");
         assert!(doc.rows[1].prompt && !doc.rows[2].prompt);
         // A word longer than the row is cut where the row ends.
         let entries = vec![e(Said::Assistant("abcdefghijklmnop".into()))];
@@ -711,7 +714,6 @@ mod tests {
         assert_eq!(h[2], format!("  ⎿  {}", "y".repeat(15)));
         assert_eq!(h[5], format!("     {}…", "y".repeat(14)));
         assert_eq!(h[6], "", "nothing after the cut but the blank and the rule");
-        assert!(doc.rows[4].wrapped && !doc.rows[5].wrapped);
     }
 
     #[test]
