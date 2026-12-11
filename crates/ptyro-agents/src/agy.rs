@@ -21,8 +21,11 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use ptyro_core::status::{AgentStatus, Signal};
+use ptyro_core::home::clean;
+use ptyro_core::status::{AgentStatus, SessionStep, Signal, StepStatus};
 use serde_json::{Value, json};
+
+use crate::activity::{is_risky_command, primary_command};
 
 use crate::adapter::{Adapter, Caps, Decision, LaunchCtx, LaunchPlan, StopStep, str_of};
 use crate::claude::hook_word;
@@ -274,11 +277,94 @@ impl Adapter for Agy {
                 out.push(Signal::status(AgentStatus::Working));
                 let call = p.get("toolCall").unwrap_or(&Value::Null);
                 let args = call.get("args").unwrap_or(&Value::Null);
-                out.push(Signal::Activity {
-                    text: tool_title(str_of(call, "name").unwrap_or("tool"), args),
+                let name = str_of(call, "name").unwrap_or("tool");
+                out.push(Signal::Activity { text: tool_title(name, args) });
+                match name {
+                    "update_steps" => {
+                        if let Some(arr) = args.get("steps").and_then(Value::as_array) {
+                            let steps: Vec<SessionStep> = arr
+                                .iter()
+                                .filter_map(|item| {
+                                    let title = str_of(item, "title")?;
+                                    let status = str_of(item, "status")
+                                        .and_then(StepStatus::parse)
+                                        .unwrap_or(StepStatus::Pending);
+                                    Some(SessionStep { title: clean(title, 120), status })
+                                })
+                                .collect();
+                            if !steps.is_empty() {
+                                out.push(Signal::Steps { steps });
+                            }
+                        }
+                    }
+                    "invoke_subagent" => {
+                        let id = str_of(args, "Role")
+                            .or_else(|| str_of(args, "TypeName"))
+                            .unwrap_or("subagent")
+                            .to_owned();
+                        let kind = str_of(args, "TypeName").map(str::to_owned);
+                        let summary = str_of(args, "Prompt").map(|s| clean(s, 120));
+                        out.push(Signal::Child { id, kind, running: true, summary });
+                    }
+                    "swarm" => match str_of(args, "action") {
+                        Some("add") => {
+                            let id = str_of(args, "name").unwrap_or("worker").to_owned();
+                            let summary = str_of(args, "brief").map(|s| clean(s, 120));
+                            out.push(Signal::Child {
+                                id,
+                                kind: Some("swarm".into()),
+                                running: true,
+                                summary,
+                            });
+                        }
+                        Some("kill") => {
+                            if let Some(id) = str_of(args, "name") {
+                                out.push(Signal::Child {
+                                    id: id.to_owned(),
+                                    kind: Some("swarm".into()),
+                                    running: false,
+                                    summary: None,
+                                });
+                            }
+                        }
+                        _ => {}
+                    },
+                    _ => {}
+                }
+                let (summary, risky) = if name == "run_command" {
+                    let raw = str_of(args, "CommandLine").unwrap_or("");
+                    (primary_command(raw), is_risky_command(raw))
+                } else {
+                    let s = str_of(args, "Path")
+                        .or_else(|| str_of(args, "TargetFile"))
+                        .or_else(|| str_of(args, "AbsolutePath"))
+                        .or_else(|| str_of(args, "FilePath"))
+                        .unwrap_or("");
+                    (clean(s, 120), false)
+                };
+                let subagent = str_of(p, "subagentRole")
+                    .or_else(|| str_of(p, "agentRole"))
+                    .or_else(|| str_of(p, "agentId"))
+                    .map(|s| clean(s, 60));
+                out.push(Signal::ToolUse {
+                    id: str_of(call, "id").map(str::to_owned),
+                    name: name.to_owned(),
+                    summary,
+                    risky,
+                    subagent,
                 });
             }
-            "PostToolUse" => out.push(Signal::status(AgentStatus::Working)),
+            "PostToolUse" => {
+                out.push(Signal::status(AgentStatus::Working));
+                let call = p.get("toolCall").unwrap_or(&Value::Null);
+                let failed = p.get("isError").and_then(Value::as_bool).unwrap_or(false)
+                    || p.get("error").and_then(Value::as_str).is_some_and(|s| !s.is_empty())
+                    || p.pointer("/toolResponse/isError").and_then(Value::as_bool).unwrap_or(false)
+                    || p.pointer("/toolResponse/exitCode")
+                        .and_then(Value::as_i64)
+                        .is_some_and(|c| c != 0);
+                out.push(Signal::ToolResult { id: str_of(call, "id").map(str::to_owned), failed });
+            }
             "Stop" => {
                 if let Some(e) = str_of(p, "error") {
                     out.push(Signal::Status {

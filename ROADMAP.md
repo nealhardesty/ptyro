@@ -51,6 +51,7 @@ Conventions:
 | **WEB2** | Real typing on the web | Letters as you type them (also mid-composition), dictation as one paste, the terminal takes the keys, every key exactly once across reconnects, predicted echo on a slow link (done 2026-11-19) |
 | **KB** | Knowledge base | One memory for you and your agents: agent sessions, projects' documents, comments, file names and commits, notes and shell commands (what they print only where you ask for it), searched by words and meaning from the CLI, the TUI's Library and the web, and by agents through three tools; `ptyro ingest folder/`; no model call at ingest; pointers offered at a prompt where you switch that on (decided 2026-11-19; the code of every task KB0 to KB5 is built, 2026-11-20, and reviewed, PR #121; open: three things were not run, and the boxes of KB0, KB0.3 and KB1 stay unticked for them: a real agent inside the TUI (KB0.3's flags in an interactive Claude session; step 1 of the "Done when" with the real Claude and Codex), the golden set with the real embedding model (KB1.6's `make kb-eval-real`: the model was not on the machine), and anything on Linux by hand (CI runs the tests there); SPEC §25) |
 | **HOME** | Home | One look at everything, ranked: what needs you, what was left hanging, what is being worked on and what is quiet, a row a project, with where each was left off (from the knowledge base) and every profile's usage; where a bare `ptyro` and the web app open (done 2026-11-23; the owner's hand check open) |
+| **HOME2** | Home Mission Control | Solve multi-agent context switching: Hybrid Home (active agent Mission Cards with project, workspace, worktree/branch, agent/model, summary on top; quiet projects below), Adaptive Master-Detail Mission Dossier, zero-token X-Ray (native checklists, subagent trees, honest Activity X-Ray, file-collision radar, spin warnings, "since you last looked"), Smart Automatic Clean-Room Living Mission Briefs (Wave 1), and Read-Only Fleet Chief-of-Staff Overwatch (Return-from-Away Standup, "Ask Your Fleet", 1-key Cross-Vendor Second Opinion; Wave 2) (decided 2026-12-10; SPEC §26.11–§26.17) |
 | **TABS** | Machine and profile tabs | A strip of tabs over the sidebar, one per machine and profile in use (and `all`), each with what needs you; the sidebar lists the chosen tab's workspaces and the sessions running as its profile; in the TUI, the web and `ptyro ls` (done 2026-11-25) |
 | **Backlog** | Later / maybe | Editor, tasks, jj, libghostty, relay, … |
 
@@ -3948,7 +3949,44 @@ strip is small and complete. No model writes any of it.
   strip with several profiles. Not run here: every test uses the fake agent.
 
 **Later (SPEC §26.10):** tokens a project; an end-of-day sweep and ranking by risk of loss
-(R-UX-49); linked machines' trails; chats on home; Allow and Deny on the web's rows.
+(R-UX-49); linked machines' trails; chats on home; Allow and Deny on the web's rows (now promoted to HOME2).
+
+---
+
+## HOME2 — Home Mission Control: context switching, live briefs & fleet overwatch (decided 2026-12-10 by the owner; built 2026-12-10)
+
+**Goal:** eliminate multi-agent context-switching pain ("resumption lag") by turning Home into a true central **Mission Control** showing each active agent's real current goal, steps, next steps, running subagents, tool activity, and cross-agent status—in full CLI, TUI, and Web parity. SPEC §26.11–§26.17. Plan: `docs/superpowers/plans/2026-12-10-home2-mission-control-plan.md`. RESEARCH R-UX-50, R-UX-51, R-UX-52, R-UX-53.
+
+**Decided by the owner (2026-12-10, `AGY_BRAINSTORM.md`):**
+- Hybrid Home: every active/blocked/reviewing/hanging agent gets its own top-level Mission Card clearly showing **project, workspace, worktree/branch, agent/model, context %, diffstat, and summary** at a glance; Quiet projects stay 1 compact row each below; 1-key toggle to group by project.
+- Deterministic X-Ray + Clean-Room Living Summarizer (strictly per-profile, no-tools fast model, never `private` sessions; Smart Automatic triggers + quota guard + Settings controls).
+- Adaptive Master-Detail **Mission Dossier** (wide TUI & desktop Web split; narrow TUI & phone Web single-column) with honest Activity X-Ray (`All / Commands / Files / Attention`) and inline triage (approve/deny + quick-steer reply without leaving Home).
+- Read-only Fleet Chief-of-Staff (Overwatch): Return-from-Away Executive Standup, interactive "Ask Your Fleet" bar, and 1-key Cross-Vendor Second Opinion.
+- Shipped in **2 Waves**: Wave 1 (Mission Control UI + X-Ray + Clean-Room Living Briefs) and Wave 2 (Read-Only Fleet Chief-of-Staff).
+
+### Wave 1 — Mission Control, Zero-Token X-Ray & Clean-Room Living Briefs
+
+- [x] **HOME2.1 Zero-token X-Ray (adapters, transcripts, daemon)** (R-UX-51; built 2026-12-10) — L.
+  Extract unified native checklists (`TodoWrite`/`TaskCreate`/`TaskUpdate` in Claude, `update_plan` in Codex, `update_steps` in Antigravity); enrich `Child` / `SessionInfo.children` with role, prompt summary, live `current_activity`, started/ended timestamps across Claude/Codex/Agy; build on-demand `ActivityXRay` reader pairing `tool_use` + `tool_result` (including merged sibling subagent transcripts tagged `[sub:...]`, commands, reads, edits, failures, risky command chips, `All / Commands / Files / Attention`); add sibling-worktree file-collision radar, spin/loop warnings, per-session `context_percent`, and `last_human_seen_ms` deltas.
+- [x] **HOME2.2 Clean-Room Living Mission Briefs** (R-UX-52; built 2026-12-10) — M.
+  Profile-isolated headless fast-model runner (`claude -p --safe-mode --no-session-persistence --tools ""`, plus `codex exec` and `agy -p --disable-slash-commands --output-format json --json-schema` fast equivalents, testable via `PTYRO_TEST_BRIEF_CMD`) in a fresh empty temp dir; head 8 KiB + tail 48 KiB + git diffstat + native checklist → structured `MissionBrief` (`goal`, `summary`, `steps`, `next_steps`, `needs_from_you`, `flags`). Smart Automatic scheduler (substantive turn end, on block, on return from away, manual refresh), 5h quota throttle, strict profile wall, skip `private` sessions, redacted persistence via KB's single ingest path.
+- [x] **HOME2.3 Settings (`[home]`), Hybrid `HomeView` & Protocol 1.66** (R-UX-50; built 2026-12-10) — M.
+  Add `[home]` config struct & schema entries in `crates/ptyro-core/src/settings.rs` (`home.layout`, `home.briefs`, `home.brief_quota_limit`, `home.brief_model.*`, `home.standup`, `home.second_opinion_agent`); extend `ptyro_core::home` with `MissionCard`, `SessionStep`, `Child`, `MissionFlag`, `SinceSeen`, `ActivityXRay`, `MissionBrief`; bump protocol to **1.66** (`HomeView.missions`, `Request::HomeActivity`, `Request::HomeRefreshBrief`) with full backward compatibility.
+- [x] **HOME2.4 CLI `ptyro home` Mission Control** (R-UX-50, R-UX-51, R-UX-52; built 2026-12-10) — S.
+  Update `ptyro home` to render Active Missions (with project, workspace, branch, agent/model, goal, progress, subagents) + Quiet Projects; `ptyro home <session|project>` prints full Mission Dossier (including Activity X-Ray with `--xray`); add `--projects`, `--missions`, `--refresh`, and complete `--json` output; end-to-end tests in `crates/ptyro/tests/home.rs`.
+- [x] **HOME2.5 TUI Adaptive Master-Detail Mission Control** (R-UX-50, R-UX-51; built 2026-12-10) — L.
+  Upgrade `crates/ptyro-tui/src/home.rs` to Hybrid Mission Cards + Adaptive Master-Detail split (left ranked missions & quiet projects, right live Mission Dossier on wide terminals; clean stacked view on narrow terminals), Activity X-Ray filter tabs (`[`/`]`), inline approve/deny (`y`/`Y`/`d`), quick-steer reply (`i`) without leaving Home, refresh brief (`S`), project-group toggle (`V`), Dossier scroll (`J`/`K`), and keyboard-first TUI tests.
+- [x] **HOME2.6 Web PWA Adaptive Master-Detail Mission Control** (R-UX-50, R-UX-51; built 2026-12-10) — L.
+  Upgrade `web/src/home.ts` & `web/src/homekit.ts` to responsive Master-Detail Mission Control (desktop split, phone single-column → Dossier sheet/view), project/workspace/branch/model badges, progress bars, subagent pills, Activity X-Ray filter tabs, inline Allow/Always/Deny and quick-steer reply, refresh brief, layout toggle, `ACTIONS` registration, unit tests (`web/test/home.mjs`), and `make web-check`.
+
+### Wave 2 — Read-Only Fleet Chief-of-Staff (Overwatch)
+
+- [x] **HOME2.7 Overwatch Backend & Protocol 1.67** (R-UX-53; built 2026-12-10) — M.
+  Strictly read-only, per-profile fleet synthesizer (`crates/ptyro-daemon/src/overwatch.rs`): (1) Return-from-Away Executive Standup (`StandupBrief` attached to `HomeView` when returning after >20m away or on demand via `Request::HomeStandup`); (2) `Request::FleetAsk { profile, question }` answering cross-session questions over live `MissionCard`s and `kb.db`; (3) `Request::SecondOpinion { session, agent? }` dispatching a cross-vendor read-only reviewer with a per-run 128-bit hex nonce (`PTYRO-OPINION-BEGIN <nonce>`) over a bounded 64 KiB redacted diff → `SecondOpinion { verdict, reviewer_agent, reviewer_model, bullets, head_sha }`.
+- [x] **HOME2.8 Overwatch Surfaces (CLI, TUI, Web), Docs & Release** (R-UX-53; built 2026-12-10) — M.
+  CLI: `ptyro ask "<question>" [--profile P] [--json]`, `ptyro home --standup`, `ptyro home <session> --second-opinion [--agent A]`; TUI: Standup banner on Home (`W`), `f` "Ask Your Fleet" prompt bar + answer panel, `v` Second Opinion on cards/dossier; Web: Standup card (`home.standup`), "Ask Your Fleet" bar (`home.ask`, dictation-friendly), Second Opinion button (`home.opinion`); updated `docs/parity.md`, `docs/commands.md`, `README.md`, `SPEC.md` (`[built]`), ran full verification suite, and `make bump`.
+
+**Done when (milestone):** with 3+ active agents running across multiple projects/workspaces/worktrees (Claude, Codex, Antigravity), opening Home (CLI, TUI, and Web desktop + phone) immediately shows every active agent's project, workspace, branch, agent/model, real living Goal, live step checklist, running subagents, collision/spin warnings, and live Master-Detail Mission Dossier with honest Activity X-Ray; you can approve permissions, send quick steering replies, refresh briefs, view a Return-from-Away Executive Standup, ask your fleet a cross-agent question, and run a 1-key cross-vendor Second Opinion—all without losing profile isolation, touching `private` sessions, or breaking `make check` / `make parity` / `make web-check`.
 
 ---
 

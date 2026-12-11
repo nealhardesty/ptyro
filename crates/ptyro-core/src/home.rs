@@ -10,9 +10,13 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::config::{BriefMode, HomeLayout};
 use crate::model::{ProjectInfo, WorkspaceInfo, WorktreeInfo, WorktreeState};
 use crate::session::{ProcessState, SessionInfo, SessionKind, brief};
 use crate::status::{AgentStatus, AttentionKind, Usage};
+
+mod mission;
+pub use mission::*;
 
 /// A seen, idle agent whose last reply was a question is left hanging after this long.
 pub const ASKED_AFTER_MS: u64 = 10 * 60_000;
@@ -356,6 +360,18 @@ pub struct HomeView {
     pub at_ms: u64,
     /// By section, then by what is next, then as each section orders its own.
     pub rows: Vec<HomeRow>,
+    /// Active sessions and uncommitted/unpushed worktrees as top-level Mission Cards (HOME2.3).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missions: Vec<MissionCard>,
+    /// Preferred Home layout from `[home] layout`.
+    #[serde(default)]
+    pub layout: HomeLayout,
+    /// Living Mission Briefs mode from `[home] briefs`.
+    #[serde(default)]
+    pub briefs_mode: BriefMode,
+    /// Return-from-away Executive Standup brief (Wave 2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub standup: Option<StandupBrief>,
     pub meters: Vec<Meter>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub away: Option<Away>,
@@ -432,6 +448,28 @@ impl HomeView {
             starts.next().is_none().then_some(first)
         })
     }
+
+    /// The mission card `word` names: its key, its session id, its session name (or
+    /// `project/session`), or a unique prefix of a session/worktree name.
+    pub fn find_mission(&self, word: &str) -> Option<&MissionCard> {
+        let exact = |m: &&MissionCard| {
+            m.key == word
+                || m.session_id.as_deref() == Some(word)
+                || m.session_name.as_deref() == Some(word)
+                || m.session_name
+                    .as_deref()
+                    .is_some_and(|n| format!("{}/{n}", m.project_name) == word)
+                || m.worktree_name.as_deref() == Some(word)
+        };
+        self.missions.iter().find(exact).or_else(|| {
+            let mut starts = self.missions.iter().filter(|m| {
+                m.session_name.as_deref().is_some_and(|n| n.starts_with(word))
+                    || m.session_id.as_deref().is_some_and(|id| id.ends_with(word))
+            });
+            let first = starts.next()?;
+            starts.next().is_none().then_some(first)
+        })
+    }
 }
 
 /// A session, and the question its last reply ends with (the daemon has the whole reply; a
@@ -491,6 +529,14 @@ pub struct Inputs {
     pub dismissed: BTreeMap<String, String>,
     pub away: Option<Away>,
     pub memory: Memory,
+    /// Per-session live telemetry keyed by full `SessionId` (HOME2.3).
+    pub extras: BTreeMap<String, SessionExtras>,
+    /// Preferred Home layout (`[home] layout`).
+    pub layout: HomeLayout,
+    /// Living Mission Briefs mode (`[home] briefs`).
+    pub briefs_mode: BriefMode,
+    /// Return-from-away Executive Standup brief (Wave 2).
+    pub standup: Option<StandupBrief>,
 }
 
 /// At most `max` characters of `text` on one line, without control characters: what was said
@@ -881,10 +927,13 @@ fn of_tail(t: &Tail, listed: bool, now: u64) -> Vec<Thing> {
 pub fn build(inp: &Inputs) -> HomeView {
     let now = inp.now_ms;
     let wt_of = |id: &str| inp.worktrees.iter().find(|w| w.id == id);
+    let proj_of = |id: &str| inp.projects.iter().find(|p| p.id == id);
+    let ws_of_proj = |pid: &str| {
+        inp.workspaces.iter().find(|w| w.projects.iter().any(|p| p == pid)).map(|w| w.name.clone())
+    };
     let mut rows: BTreeMap<String, HomeRow> = BTreeMap::new();
     for p in &inp.projects {
-        let workspace =
-            inp.workspaces.iter().find(|w| w.projects.contains(&p.id)).map(|w| w.name.clone());
+        let workspace = ws_of_proj(&p.id);
         rows.insert(
             p.id.clone(),
             HomeRow {
@@ -905,9 +954,12 @@ pub fn build(inp: &Inputs) -> HomeView {
     // Sessions: each is a thing, or nothing.
     let mut busy: Vec<&str> = Vec::new(); // worktrees with a live session
     let mut listed: Vec<String> = Vec::new(); // sessions ptyro still lists
+    let mut missions: Vec<MissionCard> = Vec::new();
+    let mut mission_files: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for seen in &inp.sessions {
         let s = &seen.info;
-        listed.push(s.id.full());
+        let sid = s.id.full();
+        listed.push(sid.clone());
         if s.state.is_live()
             && let Some(w) = s.worktree.as_deref()
             && !s.quick
@@ -941,6 +993,18 @@ pub fn build(inp: &Inputs) -> HomeView {
             row.working += u32::from(thing.next == Next::Working);
         }
         row.last_ms = row.last_ms.max(thing.at_ms).max(s.last_output_ms.unwrap_or(0));
+        if thing.next.section() != Section::Quiet
+            && inp.dismissed.get(&thing.key) != Some(&thing.stamp)
+        {
+            let proj = s.project.as_deref().and_then(proj_of);
+            let ws = s.project.as_deref().and_then(ws_of_proj);
+            let extras = inp.extras.get(&sid);
+            let (card, files) = mission::session_card(s, &thing, wt, proj, ws, extras);
+            if !files.is_empty() {
+                mission_files.insert(card.key.clone(), files);
+            }
+            missions.push(card);
+        }
         row.things.push(thing);
     }
     // Worktrees with work in them and nothing running.
@@ -951,6 +1015,15 @@ pub fn build(inp: &Inputs) -> HomeView {
         if let Some(row) = rows.get_mut(&w.project)
             && let Some(thing) = of_worktree(w)
         {
+            if inp.dismissed.get(&thing.key) != Some(&thing.stamp) {
+                let proj = proj_of(&w.project);
+                let ws = ws_of_proj(&w.project);
+                let (card, files) = mission::worktree_card(w, &thing, proj, ws);
+                if !files.is_empty() {
+                    mission_files.insert(card.key.clone(), files);
+                }
+                missions.push(card);
+            }
             row.things.push(thing);
         }
     }
@@ -1010,9 +1083,25 @@ pub fn build(inp: &Inputs) -> HomeView {
             })
             .then_with(|| a.name.cmp(&b.name))
     });
+    mission::apply_collisions(&mut missions, &mission_files);
+    missions.sort_by(|a, b| {
+        a.section
+            .cmp(&b.section)
+            .then_with(|| a.next.cmp(&b.next))
+            .then_with(|| match a.section {
+                Section::Needs => a.at_ms.cmp(&b.at_ms),
+                Section::Hanging | Section::Working | Section::Quiet => b.at_ms.cmp(&a.at_ms),
+            })
+            .then_with(|| a.project_name.cmp(&b.project_name))
+            .then_with(|| a.key.cmp(&b.key))
+    });
     HomeView {
         at_ms: now,
         rows,
+        missions,
+        layout: inp.layout,
+        briefs_mode: inp.briefs_mode,
+        standup: inp.standup.clone(),
         meters: meters(&inp.usage, &inp.sessions, now),
         away: inp.away.clone().filter(|a| now.saturating_sub(a.back_ms) < AWAY_SHOWN_MS),
         memory: inp.memory,

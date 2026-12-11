@@ -33,7 +33,7 @@ pub struct Version {
 }
 
 /// This build's protocol version. A different `major` is rejected (SPEC §6.3).
-pub const PROTO: Version = Version { major: 1, minor: 65 };
+pub const PROTO: Version = Version { major: 1, minor: 67 };
 
 /// Requests an older ptyro answered and this one no longer has (the pare-down, 2026-11-17;
 /// chats, 2026-12-08): the request's `t`, what went, and when. A client that still sends one is
@@ -1000,6 +1000,41 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         here: bool,
     },
+    /// On-demand Activity X-Ray for a single session (1.66, SPEC §26.12). Reads the tail of the
+    /// session's live transcript without writing to any database. Needs `read`. → `HomeActivity`.
+    HomeActivity {
+        session: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        filter: Option<ptyro_core::home::ActivityFilter>,
+    },
+    /// Queue an immediate clean-room Living Mission Brief refresh (1.66, SPEC §26.13). `None`
+    /// queues all active non-private agent sessions. Needs `control`. → `Done`.
+    HomeRefreshBrief {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        session: Option<String>,
+    },
+    /// Return-from-away Executive Standup for one profile (1.67, SPEC §26.16). Read-only,
+    /// strictly single-profile, never crosses work/personal. Needs `read`. → `HomeStandup`.
+    HomeStandup {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        profile: Option<String>,
+        #[serde(default)]
+        force: bool,
+    },
+    /// Read-only "Ask Your Fleet" Q&A over one profile's active Mission Cards and `kb.db`
+    /// (1.67, SPEC §26.16). Needs `read`. → `FleetAnswer`.
+    FleetAsk {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        profile: Option<String>,
+        question: String,
+    },
+    /// On-demand Cross-Vendor Second Opinion on a session's bounded git diff (1.67, SPEC §26.16).
+    /// Needs `control`. → `SecondOpinion`.
+    SecondOpinion {
+        session: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent: Option<String>,
+    },
     /// What the knowledge base holds and how it stands (1.54); answered when it is off too.
     /// → `KbStatus`.
     KbStatus,
@@ -1569,6 +1604,22 @@ pub enum Reply {
     /// Home (1.64): the ranked view, with the trail that was asked for.
     Home {
         home: Box<ptyro_core::home::HomeView>,
+    },
+    /// On-demand Activity X-Ray for a single session (1.66, SPEC §26.12).
+    HomeActivity {
+        activity: Box<ptyro_core::home::ActivityXRay>,
+    },
+    /// Return-from-away Executive Standup for a profile (1.67, SPEC §26.16).
+    HomeStandup {
+        standup: Box<ptyro_core::home::StandupBrief>,
+    },
+    /// Grounded answer to a fleet question (1.67, SPEC §26.16).
+    FleetAnswer {
+        answer: Box<ptyro_core::home::FleetAnswer>,
+    },
+    /// Cross-vendor second opinion verdict for a session (1.67, SPEC §26.16).
+    SecondOpinion {
+        opinion: Box<ptyro_core::home::SecondOpinion>,
     },
     /// The knowledge base's state (1.54).
     KbStatus {
@@ -2465,6 +2516,76 @@ mod tests {
             r#"{"t":"home"}"#
         );
         round_trip(Reply::Home { home: Box::default() });
+        // 1.66: Home Mission Control Activity X-Ray & brief refresh.
+        round_trip(Request::HomeActivity { session: "s1".into(), filter: None });
+        round_trip(Request::HomeActivity {
+            session: "s1".into(),
+            filter: Some(ptyro_core::home::ActivityFilter::Attention),
+        });
+        round_trip(Request::HomeRefreshBrief { session: None });
+        round_trip(Request::HomeRefreshBrief { session: Some("s1".into()) });
+        round_trip(Request::HomeStandup { profile: Some("work".into()), force: true });
+        round_trip(Request::FleetAsk {
+            profile: Some("work".into()),
+            question: "What broke the auth tests?".into(),
+        });
+        round_trip(Request::SecondOpinion { session: "s1".into(), agent: Some("codex".into()) });
+        round_trip(Reply::HomeStandup {
+            standup: Box::new(ptyro_core::home::StandupBrief {
+                profile: "work".into(),
+                at_ms: 1000,
+                away_ms: 1_800_000,
+                headline: "1 blocked, 2 working".into(),
+                bullets: vec!["auth-oauth needs approval".into()],
+                triage_order: vec!["auth-oauth".into()],
+            }),
+        });
+        round_trip(Reply::FleetAnswer {
+            answer: Box::new(ptyro_core::home::FleetAnswer {
+                profile: "work".into(),
+                question: "status?".into(),
+                answer: "auth-oauth is waiting on cargo test".into(),
+                cited_sessions: vec!["auth-oauth".into()],
+                at_ms: 1000,
+            }),
+        });
+        round_trip(Reply::SecondOpinion {
+            opinion: Box::new(ptyro_core::home::SecondOpinion {
+                verdict: ptyro_core::home::OpinionVerdict::Caution,
+                reviewer_agent: "codex".into(),
+                reviewer_model: Some("gpt-5.4-mini".into()),
+                bullets: vec!["Missing null check in callback".into()],
+                head_sha: Some("abc1234".into()),
+                at_ms: 1000,
+            }),
+        });
+        round_trip(Reply::HomeActivity {
+            activity: Box::new(ptyro_core::home::ActivityXRay {
+                session: "s1".into(),
+                available: true,
+                reason: None,
+                counts: ptyro_core::home::ActivityCounts {
+                    commands: 2,
+                    reads: 1,
+                    edits: 1,
+                    failures: 1,
+                    risky: 1,
+                    subagent_steps: 1,
+                },
+                entries: vec![ptyro_core::home::ActivityEntry {
+                    at_ms: 42,
+                    kind: ptyro_core::home::ActivityKind::Command,
+                    tool: "Bash".into(),
+                    title: "cargo test".into(),
+                    detail: "cargo test".into(),
+                    failed: true,
+                    risky: false,
+                    duration_ms: Some(1200),
+                    output_tail: Some("failed".into()),
+                    subagent: Some("Explore".into()),
+                }],
+            }),
+        });
         let item = KbItem {
             id: "01JB0000000000000000007F3K".into(),
             uri: "session://claude/c1".into(),

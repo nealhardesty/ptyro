@@ -249,6 +249,12 @@ pub const SECTIONS: &[Section] = &[
         scope: Scope::User,
     },
     Section {
+        id: "home",
+        title: "Home",
+        blurb: "Mission Control layout, living briefs and fleet overwatch.",
+        scope: Scope::User,
+    },
+    Section {
         id: "keys",
         title: "Key bindings",
         blurb: "Every key: see what it does, change it, unbind it or add your own.",
@@ -607,6 +613,15 @@ const KB_SCOPE: &[Choice] = &[
     c("workspace", "of those, only the same workspace's"),
     c("all", "everything on this machine"),
 ];
+const HOME_LAYOUT: &[Choice] = &[
+    c("missions", "hybrid Mission Control: active Mission Cards plus quiet projects"),
+    c("projects", "classic project-grouped table"),
+];
+const BRIEF_MODE: &[Choice] = &[
+    c("auto", "smart automatic triggers (substantive turns, blocked, return from away)"),
+    c("on-demand", "only when you explicitly ask for a refresh"),
+    c("off", "never run clean-room summaries"),
+];
 
 const fn dynamic(source: Source) -> Kind {
     Kind::Dynamic { source }
@@ -648,6 +663,15 @@ pub const SETTINGS: &[Setting] = &[
     s("ui.progress_errored", "interface", pick(PROGRESS), "Windows Terminal's progress ring while a session has stopped on an error (and none needs you).").also("windows terminal tab taskbar progress ring colour color wsl"),
     s("ui.progress_working", "interface", pick(PROGRESS), "Windows Terminal's progress ring while a session works (and none needs you or has an error).").also("windows terminal tab taskbar progress ring colour color wsl busy spinner"),
     s("clipboard.allow_write", "interface", Kind::Bool, "Let programs in sessions copy to your clipboard (OSC 52). Reads are always refused.").also("copy paste"),
+    // ── Home ──
+    s("home.layout", "home", pick(HOME_LAYOUT), "How Home lays out active work: Mission Control cards for active sessions alongside quiet projects, or classic one-row-per-project.").also("missions projects dashboard layout"),
+    s("home.briefs", "home", pick(BRIEF_MODE), "When Home runs clean-room living mission briefs over your installed agent CLI (never on private sessions, always inside the session's own profile).").also("summary briefs mission ai overwatch"),
+    s("home.brief_quota_limit", "home", int(0, 100), "Pause automatic briefs when a profile's 5h usage meter reaches this percent (0–100).").unit("%").also("quota usage limit throttle"),
+    s("home.brief_model_claude", "home", Kind::Text, "Fast model override for Claude clean-room briefs (empty uses the CLI default).").or("CLI default").eg("haiku").also("model claude brief"),
+    s("home.brief_model_codex", "home", Kind::Text, "Fast model override for Codex clean-room briefs (empty uses the CLI default).").or("CLI default").eg("gpt-5-mini").also("model codex brief"),
+    s("home.brief_model_agy", "home", Kind::Text, "Fast model override for Antigravity clean-room briefs (empty uses the CLI default).").or("CLI default").eg("flash").also("model agy antigravity brief"),
+    s("home.standup", "home", pick(BRIEF_MODE), "Return-from-away Executive Standup synthesis after 20+ minutes away (strictly per profile, excludes private sessions).").also("standup summary away overwatch"),
+    s("home.second_opinion_agent", "home", Kind::Text, "Agent family for cross-vendor second opinions (`auto` picks a different installed family than the session's writer).").or("auto").eg("auto").also("review opinion cross-vendor overwatch"),
     // ── Attention ──
     s("attention.scope", "attention", pick(SCOPE), "Where the next-attention key may go."),
     s("attention.breakthrough", "attention", some(BREAKTHROUGH), "Kinds that always notify you, even in a workspace you muted to a badge."),

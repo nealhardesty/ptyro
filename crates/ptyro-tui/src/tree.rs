@@ -483,6 +483,8 @@ mod tests {
             pane: None,
             layout: None,
             state_token: None,
+            steps: vec![],
+            context_percent: None,
         }
     }
 

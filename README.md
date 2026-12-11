@@ -332,25 +332,40 @@ After that, a bare `ptyro` opens on **home** (`Ctrl-Q H` brings it back, Esc put
  work/claude 5h 62% ↻2h10m · 7d 31% ↻3d   work/codex ?
 ```
 
-- **A row a project, ranked by what is next there.** What needs you comes first (the oldest
-  wait on top), then what was **left hanging**: a question nobody answered, a prompt that got
-  no reply, work that isn't committed or pushed with nothing running, an agent idle for hours.
-  Then what is being worked on, then what is quiet.
+- **Mission Control by default (`[home] layout = "missions"`), classic view one key away (`V`).**
+  Every active, blocked, reviewing, or hanging agent gets its own **Mission Card** showing its
+  project, workspace, worktree/branch, agent/model, context %, diffstat, living goal, native step
+  checklist, running subagents, and warnings (cross-worktree file collisions, spin/error loops,
+  risky commands), with quiet projects as compact rows below.
+- **Adaptive Master-Detail Mission Dossier & Activity X-Ray.** Wide terminals (`>=108` cols) and
+  desktop browsers (`>=960px`) show the live **Mission Dossier** beside the list (narrow terminals
+  and phones unfold it inline). Its **Activity X-Ray** (`[` / `]` to filter `All / Commands / Files /
+  Attention`) reads the live transcript tail—including merged sibling subagent transcripts tagged
+  `[sub:...]`—and shows actual commands and file edits, never glossed descriptions.
+- **Inline triage without leaving Home.** Press `y`/`Y`/`d` (or tap Allow / Always / Deny on the
+  web) to answer a blocked agent directly from Home, `i` to send a quick-steer message, `S` to
+  refresh its clean-room **Living Mission Brief** (strictly per-profile, zero-tool fast model,
+  automatic on substantive turns/blocks/return with a 5h quota guard, never on `private` sessions;
+  configured in Settings → Home).
+- **Read-only Fleet Overwatch.** Press `W` (`ptyro home --standup`) for a Return-from-Away
+  Executive Standup, `f` (`ptyro ask "what broke the auth tests?"`) to query one profile's active
+  fleet and knowledge base, or `v` (`ptyro home <session> --second-opinion`) for a cross-vendor
+  code review over the session's bounded git diff.
 - **It remembers.** A project with nothing running still says where it was left off, from the
   knowledge base (what `ptyro recall` searches): the sessions don't have to exist any more.
 - **`⏎` goes there**: the session, the worktree's quick terminal, or what was kept of a
-  session that is gone. **`→` unfolds a project**: the last thing you said and the last reply,
-  its recent sessions, commits and notes by day, and the files that work touched most.
-- **`n`** starts a task in that project, **`c`** one that picks up where it was left off,
-  **`p`** peeks and answers, **`x`** puts a hanging thing away until it changes (**`u`**
-  brings everything back), **`a`** adds a repository.
+  session that is gone. **`→` unfolds** a project's trail (or opens the inline Dossier on narrow
+  screens); **`n`** starts a task, **`c`** continues where it was left off, **`p`** peeks, **`x`**
+  puts a hanging item away until it changes (**`u`** brings everything back), **`a`** adds a
+  repository.
 - **Every profile's usage is under it**: each window, how full, when it resets, and `full
   ~15m` when one is on pace to run out early. A usage limit shows as `limit` under Working,
   with when it lifts: it isn't yours to answer.
 - **Say what is next yourself**: `ptyro kb note --project blog --tag next "publish once the
   images are in"` (an agent can, with its `remember` tool), and that is the project's next.
-- `ptyro home` prints the same (`ptyro home blog` unfolds one, `--json` for scripts), and the
-  web app has it as its **Home** tab.
+- `ptyro home` prints the same (`ptyro home <session>` opens its Mission Dossier + Activity X-Ray,
+  `ptyro home blog` unfolds a project's trail, `--projects` for classic grouping, `--json` for
+  scripts), and the web app has full parity on its **Home** tab.
 - Rather land in your panes? Settings → Interface → **Open on home**, or
   `ptyro config set ui.home_at_start false`.
 

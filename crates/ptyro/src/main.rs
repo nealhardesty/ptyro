@@ -1024,20 +1024,57 @@ enum Cmd {
         #[arg(long)]
         off: bool,
     },
-    /// Everything, ranked: what needs you, what was left hanging, what is being worked on
-    /// and what is quiet, a line a project, with every profile's usage. `ptyro home <project>`
-    /// unfolds one: where it was left off, what happened there, the files it touched most
+    /// Everything, ranked: active mission cards (what needs you, what was left hanging, what is
+    /// being worked on) and quiet projects, with every profile's usage. `ptyro home <session>`
+    /// opens a session's Mission Dossier and Activity X-Ray; `ptyro home <project>` unfolds a
+    /// project's trail
     Home {
-        /// Unfold this project (its name, or the start of it)
-        project: Option<String>,
+        /// Unfold this session (name, id, or prefix) or project (name or prefix)
+        target: Option<String>,
         #[arg(long)]
         json: bool,
-        /// Put the project's next thing away until it changes (only what was left hanging)
-        #[arg(long, requires = "project")]
+        /// Show classic project-grouped rows instead of active mission cards
+        #[arg(long, conflicts_with = "missions")]
+        projects: bool,
+        /// Show hybrid active mission cards + quiet projects (default unless [home] layout = "projects")
+        #[arg(long, conflicts_with = "projects")]
+        missions: bool,
+        /// Refresh the clean-room Living Mission Brief for this session (or all live agent sessions)
+        #[arg(long)]
+        refresh: bool,
+        /// Filter Activity X-Ray entries on `ptyro home <session>`: all, commands, files, attention
+        #[arg(long, value_name = "FILTER")]
+        xray: Option<String>,
+        /// Show or refresh the read-only Return-from-Away Executive Standup for a profile
+        #[arg(long)]
+        standup: bool,
+        /// Profile to target for `--standup` (default: active profile)
+        #[arg(long, add = ArgValueCandidates::new(complete::profiles))]
+        profile: Option<String>,
+        /// Ask a cross-vendor agent for a read-only Second Opinion on `<target>`'s git diff
+        #[arg(long, requires = "target")]
+        second_opinion: bool,
+        /// Reviewer agent for `--second-opinion` (default: auto cross-vendor)
+        #[arg(short, long, requires = "second_opinion", add = ArgValueCandidates::new(complete::agents))]
+        agent: Option<String>,
+        /// Put the target's next thing away until it changes (only what was left hanging)
+        #[arg(long, requires = "target")]
         put_away: bool,
         /// Bring back everything that was put away
         #[arg(long)]
         restore: bool,
+    },
+    /// Ask your fleet (read-only Chief-of-Staff) a question over one profile's live missions and
+    /// knowledge base
+    Ask {
+        /// The question to ask about your active agents and recent work
+        #[arg(required = true)]
+        question: Vec<String>,
+        /// Profile to query (strictly single-profile; default: active profile)
+        #[arg(long, add = ArgValueCandidates::new(complete::profiles))]
+        profile: Option<String>,
+        #[arg(long)]
+        json: bool,
     },
     /// Rate limits and usage per profile (Claude, Codex, Antigravity)
     Usage {

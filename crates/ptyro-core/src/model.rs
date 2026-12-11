@@ -137,6 +137,9 @@ pub struct RepoStatus {
     /// It has work of its own, all of it committed and on a remote (UX2.2).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pushed: bool,
+    /// Relative paths of modified, staged, untracked or conflicted files (capped at 30, HOME2.1).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub modified_files: Vec<String>,
     pub at_ms: u64,
 }
 

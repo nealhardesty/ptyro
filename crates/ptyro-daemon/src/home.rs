@@ -15,7 +15,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use ptyro_core::home::{
-    self, Away, Hot, Inputs, Last, LeftOff, Memory, Planned, Seen, Tail, Trail, TrailEntry,
+    self, ActivityFilter, ActivityXRay, Away, Hot, Inputs, Last, LeftOff, Memory, Planned, Seen,
+    SessionExtras, SinceSeen, StandupBrief, Tail, Trail, TrailEntry,
 };
 use ptyro_core::kb::{ChunkKind, ItemKind, KbItem};
 use ptyro_core::status::AttentionKind;
@@ -41,9 +42,13 @@ pub(crate) struct HomeState {
     /// The last sign of you (0: none yet).
     pub(crate) seen_ms: u64,
     /// The last time you were away: (the last sign before, when you came back).
-    away: Option<(u64, u64)>,
+    pub(crate) away: Option<(u64, u64)>,
     /// What was put away; `None` until it is read from the store.
     dismissed: Option<BTreeMap<String, String>>,
+    /// Latest cached Return-from-Away Executive Standup per profile (Wave 2, memory only).
+    pub(crate) standups: BTreeMap<String, StandupBrief>,
+    /// When set, a return from away occurred and auto-standup hasn't fired yet for it.
+    pub(crate) standup_pending_since: Option<u64>,
 }
 
 impl Daemon {
@@ -58,11 +63,43 @@ impl Daemon {
     /// A person is looking (`Request::Home.here`, or [`human_seen`](Self::human_seen)).
     pub(crate) fn human_here(&self) {
         let now = now_ms();
-        let mut h = self.home.locked();
-        if h.seen_ms > 0 && now.saturating_sub(h.seen_ms) >= home::AWAY_AFTER_MS {
-            h.away = Some((h.seen_ms, now));
+        let returned_from = {
+            let mut h = self.home.locked();
+            let ret = if h.seen_ms > 0 && now.saturating_sub(h.seen_ms) >= home::AWAY_AFTER_MS {
+                h.away = Some((h.seen_ms, now));
+                h.standup_pending_since = Some(h.seen_ms);
+                Some(h.seen_ms)
+            } else {
+                None
+            };
+            h.seen_ms = now;
+            ret
+        };
+        if let Some(away_since_ms) = returned_from {
+            self.queue_briefs_on_return(away_since_ms);
         }
-        h.seen_ms = now;
+    }
+
+    /// Record a human client looking at `s` for "Since You Last Looked" deltas (SPEC §26.12).
+    pub(crate) fn mark_human_seen_session(&self, s: &crate::session::Session) {
+        let wt_id = s.meta.locked().place.worktree.clone();
+        let dirty_now = wt_id
+            .as_deref()
+            .and_then(|wid| {
+                self.registry
+                    .locked()
+                    .worktrees
+                    .iter()
+                    .find(|w| w.id == wid)
+                    .and_then(|w| w.status.as_ref())
+                    .map(|st| st.dirty())
+            })
+            .unwrap_or(0);
+        let mut m = s.meta.locked();
+        m.last_human_seen_ms = now_ms();
+        m.seen_turns = m.turns;
+        m.seen_subagents_done = m.children.iter().filter(|c| !c.running).count() as u32;
+        m.seen_files = dirty_now;
     }
 
     async fn home_dismissed(&self) -> BTreeMap<String, String> {
@@ -96,18 +133,76 @@ impl Daemon {
 
     /// Every session, project, worktree, workspace and usage meter: this machine's and every
     /// linked machine's that isn't hidden here.
-    fn home_world(&self) -> Inputs {
-        let mut inp = Inputs { now_ms: now_ms(), ..Inputs::default() };
-        for s in self.sessions().iter() {
-            // The whole last reply is here; the wire carries only its start.
-            let asks = s.meta.locked().last_reply.as_deref().and_then(home::question);
-            inp.sessions.push(Seen { info: self.info(s), asks });
-        }
+    pub(crate) fn home_world(&self) -> Inputs {
+        let cfg = self.config();
+        let now = now_ms();
+        // Include the freshest cached standup brief (if generated within the last 4 hours).
+        let standup = self
+            .home
+            .locked()
+            .standups
+            .values()
+            .filter(|st| now.saturating_sub(st.at_ms) < 4 * 3_600_000)
+            .max_by_key(|st| st.at_ms)
+            .cloned();
+        let mut inp = Inputs {
+            now_ms: now,
+            layout: cfg.home.layout,
+            briefs_mode: cfg.home.briefs,
+            standup,
+            ..Inputs::default()
+        };
         {
             let reg = self.registry.locked();
             inp.projects = reg.projects.clone();
             inp.worktrees = reg.worktrees.clone();
             inp.workspaces = reg.workspaces.clone();
+        }
+        for s in self.sessions().iter() {
+            // The whole last reply is here; the wire carries only its start.
+            let (asks, extras) = {
+                let m = s.meta.locked();
+                let asks = m.last_reply.as_deref().and_then(home::question);
+                let dirty_now = m
+                    .place
+                    .worktree
+                    .as_deref()
+                    .and_then(|wid| {
+                        inp.worktrees
+                            .iter()
+                            .find(|w| w.id == wid)
+                            .and_then(|w| w.status.as_ref())
+                            .map(|st| st.dirty())
+                    })
+                    .unwrap_or(0);
+                let done_now = m.children.iter().filter(|c| !c.running).count() as u32;
+                let since_seen = if m.last_human_seen_ms > 0 {
+                    let turns = m.turns.saturating_sub(m.seen_turns);
+                    let files_changed = dirty_now.saturating_sub(m.seen_files);
+                    let subagents_done = done_now.saturating_sub(m.seen_subagents_done);
+                    (turns > 0 || files_changed > 0 || subagents_done > 0).then_some(SinceSeen {
+                        seen_ms: m.last_human_seen_ms,
+                        turns,
+                        files_changed,
+                        subagents_done,
+                    })
+                } else {
+                    None
+                };
+                let extras = SessionExtras {
+                    steps: m.steps.clone(),
+                    brief: m.brief.clone(),
+                    recent_tool_calls: m.recent_tool_calls.iter().cloned().collect(),
+                    since_seen,
+                    context_percent: m.context_percent,
+                    second_opinion: m.second_opinion.clone(),
+                    brief_refreshing: m.brief_refreshing,
+                    quota_high: m.brief_quota_high,
+                };
+                (asks, extras)
+            };
+            inp.extras.insert(s.id.full(), extras);
+            inp.sessions.push(Seen { info: self.info(s), asks });
         }
         inp.usage = self.usage.locked().values().cloned().collect();
         let links = self.links.locked();
@@ -322,6 +417,81 @@ impl Daemon {
         Ok(Reply::Home { home: Box::new(self.home_view(trail, caller).await) })
     }
 
+    /// `Request::HomeActivity` (1.66, SPEC §26.12): on-demand Activity X-Ray over the tail 4 MiB
+    /// of the session's live transcript. Nothing is written to `ptyro.db` or `kb.db`.
+    pub(crate) async fn home_activity(
+        self: &Arc<Self>,
+        addr: &str,
+        filter: Option<ActivityFilter>,
+        _caller: crate::guard::Caller,
+    ) -> Result<Reply, Error> {
+        let s = self.resolve(addr)?;
+        let sid = s.id.full();
+        let filter = filter.unwrap_or_default();
+        let Some((adapter, path)) = self.session_transcript_path(&s).await else {
+            return Ok(Reply::HomeActivity {
+                activity: Box::new(ActivityXRay {
+                    session: sid,
+                    available: false,
+                    reason: Some("no live transcript found yet".into()),
+                    ..ActivityXRay::default()
+                }),
+            });
+        };
+        let xray = tokio::task::spawn_blocking(move || {
+            ptyro_agents::read_activity(&sid, &adapter, &path, filter)
+        })
+        .await
+        .map_err(|e| Error::internal(format!("activity reader: {e}")))?;
+        Ok(Reply::HomeActivity { activity: Box::new(xray) })
+    }
+
+    /// `Request::HomeRefreshBrief` (1.66, SPEC §26.13): queue a clean-room Living Mission Brief
+    /// refresh for one session or for all live non-private agent sessions.
+    pub(crate) fn home_refresh_brief(
+        &self,
+        session: Option<String>,
+        _caller: crate::guard::Caller,
+    ) -> Result<Reply, Error> {
+        if self.config().home.briefs == ptyro_core::config::BriefMode::Off {
+            return Err(Error::invalid(
+                "living mission briefs are off (enable `home.briefs` in Settings → Home)",
+            ));
+        }
+        match session {
+            Some(addr) => {
+                let s = self.resolve(&addr)?;
+                let (kind, private) = {
+                    let m = s.meta.locked();
+                    (m.kind, m.place.private)
+                };
+                if kind != ptyro_core::session::SessionKind::Agent {
+                    return Err(Error::invalid("only agent sessions have living mission briefs"));
+                }
+                if private {
+                    return Err(Error::invalid(
+                        "private sessions do not run AI living mission briefs",
+                    ));
+                }
+                self.maybe_queue_brief(&s, crate::briefs::BriefTrigger::Manual);
+            }
+            None => {
+                for s in self.sessions() {
+                    let ok = {
+                        let m = s.meta.locked();
+                        m.kind == ptyro_core::session::SessionKind::Agent
+                            && m.state.is_live()
+                            && !m.place.private
+                    };
+                    if ok {
+                        self.maybe_queue_brief(&s, crate::briefs::BriefTrigger::Manual);
+                    }
+                }
+            }
+        }
+        Ok(Reply::Done)
+    }
+
     async fn home_view(
         self: &Arc<Self>,
         trail: Option<String>,
@@ -345,6 +515,7 @@ impl Daemon {
         inp.away = self.home_away(&inp, db.as_ref()).await;
         let mut view = home::build(&inp);
         view.at_start = self.config().ui.home_at_start;
+        self.maybe_spawn_auto_standup();
         if let Some(word) = trail
             && let Some(row) = view.find(&word)
         {

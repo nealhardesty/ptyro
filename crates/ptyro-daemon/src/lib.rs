@@ -6,6 +6,7 @@ mod agents;
 mod approvals;
 mod autoreg;
 mod background;
+mod briefs;
 mod checkpoints;
 mod conn;
 mod daemon;
@@ -25,6 +26,7 @@ mod machines;
 mod meaning;
 mod moves;
 mod notifier;
+mod overwatch;
 mod push;
 mod quick;
 mod redact;
@@ -362,6 +364,7 @@ async fn serve(
     daemon.start_host_load();
     daemon.start_background();
     daemon.start_agents();
+    daemon.start_briefs();
     daemon.start_updates();
     if let Some(store) = &daemon.store {
         match store.close_orphans(daemon.run_id.clone()).await {

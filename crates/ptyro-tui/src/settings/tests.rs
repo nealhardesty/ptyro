@@ -267,7 +267,7 @@ fn a_change_the_semantic_check_refuses_is_refused_with_the_reason() {
 #[test]
 fn an_agent_is_added_edited_renamed_and_removed_without_touching_the_file() {
     let mut t = T::new("# keep me\n[ui]\nmouse = false\n");
-    t.press("<Down><Down>");
+    t.press("<Down><Down><Down>");
     assert_eq!(t.p.section().id, "agents");
     t.press("<Enter>");
     // The default agent comes first, then the list of agents.

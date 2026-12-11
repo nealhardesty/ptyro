@@ -3,7 +3,11 @@
 // strings here are the ones its tests assert: crates/ptyro-core/src/home/tests.rs).
 //   node web/test/home.mjs
 import assert from "node:assert/strict";
-import { CAPS, HANGING, SECTIONS, TITLES, VERBS, awayLine, headline, span, spark } from "../dist/homekit.js";
+import {
+  ACTIVITY_FILTERS, CAPS, HANGING, SECTIONS, TITLES, VERBS,
+  activitySummary, awayLine, flagLabel, headline, sinceSeenText, span, spark, stepBar, stepSymbol,
+  verdictLabel,
+} from "../dist/homekit.js";
 
 const MIN = 60_000;
 const thing = (next) => ({ next, text: "", at_ms: 0, key: next, stamp: "" });
@@ -31,4 +35,40 @@ assert.equal(awayLine({ since_ms: 0, back_ms: 25 * MIN, finished: 0, failed: 0, 
 assert.equal(spark([0, 0, 3, 9, 0, 0, 1]), "··▃█··▁");
 assert.equal(spark([0, 0, 0, 0, 0, 0, 0]), "");
 assert.equal(spark(undefined), "");
+
+// Mission Control helpers (HOME2.6): exact parity with `crates/ptyro-core/src/home/mission.rs`.
+assert.deepEqual(ACTIVITY_FILTERS.map((f) => f.id), ["all", "commands", "files", "attention"]);
+assert.deepEqual(["pending", "in_progress", "done", "skipped", "failed"].map(stepSymbol), ["○", "▸", "✓", "−", "✗"]);
+
+assert.equal(stepBar([], 5), "");
+assert.equal(stepBar(undefined, 5), "");
+assert.equal(stepBar([{ title: "a", status: "done" }, { title: "b", status: "in_progress" }], 5), "[███░░] 1/2");
+assert.equal(stepBar([
+  { title: "1", status: "done" },
+  { title: "2", status: "done" },
+  { title: "3", status: "done" },
+  { title: "4", status: "in_progress" },
+  { title: "5", status: "pending" },
+], 5), "[███░░] 3/5");
+assert.equal(stepBar([{ title: "a", status: "pending" }, { title: "b", status: "failed" }], 5), "[░░░░░] 0/2");
+assert.equal(stepBar([{ title: "a", status: "done" }, { title: "b", status: "done" }], 8), "[████████] 2/2");
+
+assert.equal(flagLabel({ t: "collision", other_session: "agent-b", files: ["src/lib.rs"] }), "⚡ collision w/ agent-b (1 file)");
+assert.equal(flagLabel({ t: "collision", other_session: "agent-b", files: ["a.rs", "b.rs"] }), "⚡ collision w/ agent-b (2 files)");
+assert.equal(flagLabel({ t: "spinning", detail: "cargo test failed 3× in a row" }), "↻ spinning: cargo test failed 3× in a row");
+assert.equal(flagLabel({ t: "risky_cmd", command: "git push origin feat" }), "⚠ risky: git push origin feat");
+assert.equal(flagLabel({ t: "goal_drifted" }), "⚠ goal drifted");
+assert.equal(flagLabel({ t: "quota_high", percent: 88 }), "⚠ quota 88%");
+
+assert.equal(sinceSeenText(null), "");
+assert.equal(sinceSeenText({ seen_ms: 1000, turns: 0, files_changed: 0, subagents_done: 0 }), "");
+assert.equal(sinceSeenText({ seen_ms: 1000, turns: 1, files_changed: 1, subagents_done: 1 }), "+1 turn · 1 file changed · 1 subagent finished");
+assert.equal(sinceSeenText({ seen_ms: 1000, turns: 3, files_changed: 2, subagents_done: 2 }), "+3 turns · 2 files changed · 2 subagents finished");
+assert.equal(sinceSeenText({ seen_ms: 1000, turns: 0, files_changed: 4, subagents_done: 0 }), "4 files changed");
+
+assert.equal(activitySummary(null), "");
+assert.equal(activitySummary({ commands: 3, edits: 2, reads: 5, failures: 1, risky: 1 }), "cmds:3 edits:2 reads:5 fail:1 risky:1");
+assert.equal(activitySummary({ commands: 3, edits: 2, reads: 5, failures: 0, risky: 0, subagent_steps: 0 }), "cmds:3 edits:2 reads:5 fail:0 risky:0");
+assert.equal(activitySummary({ commands: 3, edits: 2, reads: 5, failures: 1, risky: 0, subagent_steps: 4 }), "cmds:3 edits:2 reads:5 fail:1 risky:0 sub:4");
+assert.deepEqual(["ready", "caution", "issues"].map(verdictLabel), ["✓ ready", "⚠ caution", "✗ issues"]);
 console.log("ok");
