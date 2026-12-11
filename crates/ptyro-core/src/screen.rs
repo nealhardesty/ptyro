@@ -233,6 +233,39 @@ pub struct ScrollbackDoc {
     pub styles: Vec<StyleDef>,
     /// Cursor position on the screen part.
     pub cursor: CursorState,
+    /// What the history part is (SPEC §5.4a): the terminal's own lines, or an agent's
+    /// conversation drawn from its transcript (or from the knowledge base).
+    #[serde(default)]
+    pub source: ScrollbackSource,
+}
+
+/// Which history a client asks for (`ReadScrollback { view }`, SPEC §5.4a).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScrollbackView {
+    /// The conversation when the session is an agent showing its own full-screen UI (or no
+    /// longer running) and the conversation can be read; else the terminal's lines. What
+    /// `[ui] agent_scrollback` picks for an agent.
+    #[default]
+    Auto,
+    /// The terminal's own lines, as before.
+    Terminal,
+    /// The agent's conversation; an error when the session has none to show.
+    Conversation,
+}
+
+/// What a scrollback document's history part was made from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScrollbackSource {
+    /// The terminal's own lines (and the recording's).
+    #[default]
+    Terminal,
+    /// The agent's conversation, from its transcript file.
+    Conversation,
+    /// The agent's conversation as the knowledge base kept it (the file is gone): no tool
+    /// results.
+    Stored,
 }
 
 impl ScreenDelta {

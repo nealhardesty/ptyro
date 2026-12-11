@@ -113,7 +113,7 @@ async fn screen_text(
     scrollback: Option<Option<u32>>,
 ) -> Result<String, Error> {
     if let Some(lines) = scrollback {
-        match c.request(Request::ReadScrollback { addr: id.full(), lines }).await? {
+        match c.request(Request::ReadScrollback { addr: id.full(), lines, view: Default::default() }).await? {
             Reply::Scrollback { doc } => {
                 Ok(ptyro_core::cache::plain_text(&ptyro_core::cache::doc_rows(&doc)))
             }
@@ -524,7 +524,7 @@ pub async fn read(
     let c = ctx.connect(false).await.map_err(no_daemon)?;
     let text = if let Some(lines) = scrollback {
         let Reply::Scrollback { doc } =
-            c.request(Request::ReadScrollback { addr: session.clone(), lines }).await?
+            c.request(Request::ReadScrollback { addr: session.clone(), lines, view: Default::default() }).await?
         else {
             return Err(Error::internal("unexpected reply"));
         };

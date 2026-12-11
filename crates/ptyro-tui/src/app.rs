@@ -5660,7 +5660,7 @@ impl App {
         }
         self.request(
             Pending::Scrollback { pane, session: id, then },
-            Request::ReadScrollback { addr: id.full(), lines: None },
+            Request::ReadScrollback { addr: id.full(), lines: None, view: Default::default() },
         );
     }
 
@@ -5709,7 +5709,7 @@ impl App {
                 if let Some(id) = self.panes.get(&pane).and_then(|p| p.session) {
                     self.request(
                         Pending::DeepScrollback(pane, id),
-                        Request::ReadScrollback { addr: id.full(), lines: Some(1_000_000) },
+                        Request::ReadScrollback { addr: id.full(), lines: Some(1_000_000), view: Default::default() },
                     );
                 }
             }

@@ -6,6 +6,7 @@
 
 pub mod cache;
 pub mod config;
+pub mod conversation;
 pub mod error;
 pub mod home;
 pub mod ids;

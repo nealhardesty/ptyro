@@ -653,6 +653,7 @@ mod tests {
 
     fn doc(lines: &[&str], wrapped: &[usize], prompts: &[usize], history: u32) -> ScrollbackDoc {
         ScrollbackDoc {
+            source: Default::default(),
             size: TermSize::new(20, 3),
             history,
             rows: lines

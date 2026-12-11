@@ -1300,7 +1300,7 @@ impl Daemon {
             Request::ReadScreen { addr, format } => {
                 Ok(Reply::Screen { text: self.resolve(&addr)?.read_screen(format) })
             }
-            Request::ReadScrollback { addr, lines } => {
+            Request::ReadScrollback { addr, lines, view: _ } => {
                 let s = self.resolve(&addr)?;
                 // An explicit count may reach past memory into the recording (M8.2).
                 let doc = match lines {
