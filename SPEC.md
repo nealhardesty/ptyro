@@ -745,10 +745,40 @@ screen: the agent keeps drawing it, and keys, mouse and wheel still go to it.
 - **Paired devices get it redacted**: the knowledge base's redactor (§25.7: the profile's secrets,
   the token shapes, `kb.redact`) runs over every text before it is drawn for a device. The TUI
   and the CLI, local, get it as written.
-- **Switching.** Copy mode's `Tab` asks for the other view (conversation ↔ terminal), and its
-  status line says which one is showing; the web's scrollbacks have the same switch.
-  `ptyro read --scrollback --source auto|terminal|conversation`, and `--json` says the
-  `source`. `wait --match --scrollback` keeps matching the terminal's lines.
+- **Switching.** Copy mode's `Tab` asks for the other view (conversation ↔ terminal); while it
+  loads the old one stays, and a refusal shows the daemon's words as an error and keeps it. A
+  badge in the pane's header, left of ` COPY row/total `, says which one is showing: `conversation
+  · Tab: terminal`, `terminal · Tab: conversation` (agent sessions only), `conversation (from the
+  knowledge base, no tool output) · Tab: terminal`. `gg` at the top asks for the same view, never
+  `auto`. On the web (action `term.history`): the live terminal's history shows the same words
+  with a button, the Aa menu has "Read the conversation" (an agent that holds the mouse is never
+  scrolled back by the wheel), and "↓ Live" goes back to `auto`; the Scrollback page has the
+  badge, the button and the key `v`, its cache keyed by the view. `ptyro read --scrollback [N]
+  --source auto|terminal|conversation` (`--source` needs `--scrollback`), and `--json` says the
+  `source`. `wait --match --scrollback` keeps matching the terminal's lines (`view: terminal`).
+- **When it can't** (`conversation` asked for; `auto` quietly shows the terminal instead): a
+  shell, or a session that is no agent's, or an agent whose transcript ptyro doesn't read, says
+  its scrollback is the terminal's own lines; a conversation not known yet says to send a first
+  prompt; a transcript not written yet says it comes after the first reply; a file that is gone
+  with nothing kept says so, and with the knowledge base off says that switching it on keeps
+  conversations from then on; a device whose profile's secrets can't be read to hide them gets
+  nothing until they can.
+- **As built** (2026-12-11): `crates/ptyro-daemon/src/scrollback.rs` (`Daemon::read_scrollback`;
+  the reader cached in `Session.history`, kept while the conversation, path and file identity
+  are the same and the file only grew, fed in pieces of at most 32 MiB; the device test is the
+  caller's grant); `Daemon::agent_home` shared with the knowledge base's reader;
+  `crates/ptyro-agents/src/history.rs`; `crates/ptyro-term/src/conversation.rs`; the TUI in
+  `copy.rs`/`app.rs`/`ui.rs`; the web in `term.ts`, `sessions.ts`, `grid.ts`. A tool's title is
+  its input alone (the knowledge base's `Bash: cargo test` is drawn `● Bash(cargo test)`). Codex
+  tools come from its items when the rollout has them (a command's exit code, a change's diff, an
+  MCP call's result), else from its calls and their outputs; agy's steps carry no call id, so each
+  result fills the oldest call still waiting. Rows are never `wrapped`, so a yank copies each
+  drawn row as a line, as from the agent's own screen. A tool's kept output is at most 256 KiB
+  (head and tail) before the renderer's caps. Tests: `crates/ptyro/tests/scrollback_conversation.rs`
+  (the fake agent on the alternate screen with `PTYRO_FAKE_ALT=1`), the readers against every
+  transcript fixture fed in any split (`crates/ptyro-agents/src/history/tests.rs`, synthetic
+  fixtures in `tests/fixtures/history/`), the renderer's rows and a property test
+  (`crates/ptyro-term/tests/props.rs`), the TUI's switch and badge, `web/test/term.mjs`.
 - **Not done, and why** (decided 2026-12-11): *a tape of the alternate screen* (keeping the rows
   a scroll pushes off the top) records the screen, not the conversation: Claude scrolls its region
   with `SU` a few hundred times a session but redraws tens of thousands of times (§20.1), so it
