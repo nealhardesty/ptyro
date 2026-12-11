@@ -15,6 +15,8 @@ import { shellMenuItems } from "./shells.js";
 import { historyOf } from "./library.js";
 import { drawn, follow, profileName, resolve, sameScope, scopeParse, scopeText, tabs } from "./machine.js";
 import type { Scope, Tab } from "./machine.js";
+import { otherView, scrollKey, scrollKeyParts, switchLabel, viewBadge } from "./grid.js";
+import type { HistoryView, Source } from "./grid.js";
 
 const ACTIONS = {
   "session.new": "Start a task: say what to do, which agent, and where",
@@ -407,7 +409,23 @@ const data_name = (id: string): string => sessionNames(id);
 
 // ── scrollback ──────────────────────────────────────────────────────────────────────────────
 
-const scroll = new Cache<any>((id) => conn.request({ t: "read_scrollback", addr: id, lines: 20000 }).then((r) => r.doc));
+/// Keyed by the view asked for too (`scrollKey`): an agent's conversation and its terminal's lines
+/// are two documents.
+const scroll = new Cache<any>((key) => { const { id, view } = scrollKeyParts(key); return conn.request({ t: "read_scrollback", addr: id, lines: 20000, view }).then((r) => r.doc); });
+/// The history each session's page shows (SPEC §5.4a): the daemon's pick until switched.
+const scrollWant = new Map<string, HistoryView>();
+
+/// Show the session's other history on its scrollback page (the button, or `v`): its
+/// conversation, or the terminal's lines. False when there is no other (a shell's page).
+export function switchScroll(id: string): boolean {
+  const doc = scroll.get(scrollKey(id, scrollWant.get(id) ?? "auto"));
+  const agent = sessionsRef().get(id)?.kind === "agent";
+  const source: Source = doc?.source ?? (scrollWant.get(id) === "conversation" ? "conversation" : "terminal");
+  if (!agent && source === "terminal") return false;
+  scrollWant.set(id, otherView(source));
+  ui.render();
+  return true;
+}
 
 /// A frozen row as HTML spans, coloured as the terminal had it.
 function rowEl(doc: any, styles: Map<number, any>, runs: any[]): HTMLElement {
@@ -437,9 +455,18 @@ let scrollPage: { id: string; q: string; doc: unknown; el: HTMLElement } | null 
 function scrollView(id: string): HTMLElement {
   const s = [...sessionsRef().values()].find((x) => x.id === id);
   const title = s ? `${s.name} · scrollback` : "Scrollback";
-  const doc = scroll.get(id);
+  const key = scrollKey(id, scrollWant.get(id) ?? "auto");
+  const doc = scroll.get(key);
   if (doc && scrollPage && scrollPage.id === id && scrollPage.q === scrollQuery && scrollPage.doc === doc) return scrollPage.el;
-  const body = pending(scroll, id) ?? (() => {
+  // Which history this is, and a button for the other (an agent's; nothing new for a shell).
+  // Refused (no conversation to show), the button still goes back.
+  const which = doc ? viewBadge(doc.source, s?.kind === "agent") : null;
+  const refused = !doc && scroll.error(key) && scrollWant.has(id);
+  const switcher = which || refused
+    ? h("div", { class: "sl-view sl-note", title: tipOf("term.history") }, which ? h("span", {}, which) : null,
+      h("button", { class: "small", title: `${tipOf("term.history")} (v)`, onclick: () => switchScroll(id) }, switchLabel(doc?.source ?? (scrollWant.get(id) === "conversation" ? "conversation" : "terminal"))))
+    : null;
+  const body = pending(scroll, key) ?? (() => {
     const styles = new Map<number, any>((doc.styles as any[]).map((d) => [d.id, d.style]));
     const q = scrollQuery.toLowerCase();
     const lines = (doc.rows as any[]).map((r, i) => ({ i, text: (r.runs as any[]).map((x) => x.text).join(""), r }));
@@ -448,7 +475,8 @@ function scrollView(id: string): HTMLElement {
     for (const l of lines) {
       const el = rowEl(doc, styles, l.r.runs);
       if (q && l.text.toLowerCase().includes(q)) el.classList.add("hit");
-      if (l.i === doc.history) pre.append(h("div", { class: "sl-split" }, "── screen now ──"));
+      // (A conversation has its own rule over the live screen.)
+      if (l.i === doc.history && (doc.source ?? "terminal") === "terminal") pre.append(h("div", { class: "sl-split" }, "── screen now ──"));
       pre.append(el);
     }
     requestAnimationFrame(() => {
@@ -459,8 +487,8 @@ function scrollView(id: string): HTMLElement {
   })();
   const search = h("input", { class: "search", type: "search", placeholder: "Search", value: scrollQuery, "aria-label": "Search the scrollback", autocapitalize: "off" });
   search.addEventListener("change", () => { scrollQuery = search.value; ui.render(); });
-  const page = h("div", { class: "page" }, ui.header(title, id ? `#/s/${enc(id)}` : true, h("button", { class: "icon", title: "Load again", onclick: () => scroll.reload(id) }, "↻")),
-    h("main", { class: "stack", title: tip("session.scrollback") }, search, body));
+  const page = h("div", { class: "page" }, ui.header(title, id ? `#/s/${enc(id)}` : true, h("button", { class: "icon", title: "Load again", onclick: () => scroll.reload(key) }, "↻")),
+    h("main", { class: "stack", title: tip("session.scrollback") }, search, switcher, body));
   scrollPage = doc ? { id, q: scrollQuery, doc, el: page } : null;
   return page;
 }

@@ -5,7 +5,7 @@
 // the mouse when the program asks for it, scrollback, selection and copy, OSC 52, and a size
 // that follows this screen when the person asks. No dependencies (SPEC §16.4, §20).
 import { css, F } from "./color.js";
-import { READABLE_PX, cellAt, clampPx, docOf, findIn, fitCells, fitPx, fitted, lastUsed, maxOffset, pinchZoom, selText, span, splitPan, urlAt, windowOf, wordAt } from "./grid.js";
+import { READABLE_PX, cellAt, clampPx, docOf, findIn, fitCells, fitPx, fitted, lastUsed, maxOffset, otherView, pinchZoom, selText, span, splitPan, switchLabel, urlAt, viewBadge, windowOf, wordAt } from "./grid.js";
 import { ordered } from "./grid.js";
 import { MOD, MOUSE, Sticky, Typist, keyInput, mouseInput, pasteInput } from "./keys.js";
 import { actions, form, h, menu, sheet } from "./kit.js";
@@ -25,6 +25,7 @@ const ACTIONS = {
     "term.dictation": "Dictated text waits here, dim, until you pause; then it goes to the session as one paste (a spoken new line never presses Enter). ✕ drops it",
     "term.zoom": "Zoom the text: pinch (or Ctrl and the wheel); tap with two fingers to switch between fitting the width and full size",
     "term.find": "Find text in the session's history and screen; ↑ and ↓ go to the previous and next",
+    "term.history": "An agent's history, two ways: its conversation (your prompts, its replies, each tool call with its output, from its transcript) or the terminal's own lines. The badge says which you're reading; its button shows the other",
     "term.link": "Open the link under the pointer (Ctrl or Cmd and click, or select it and tap Open)",
     "term.predict": "Predict typing: on a slow connection what you type shows at once, underlined, until the session's own echo confirms it; a wrong guess vanishes at once. Auto shows it only while the echo is slow and only after the session has echoed what you typed (so a password never shows); off never. It never changes what is sent",
     "term.waiting": "Keys typed while the connection is down wait here and go once it is back, each exactly once; if it was down more than 5 seconds, or the session changed meanwhile (a new question, a command started or finished), they are not sent and you are told, with a way to see them and type them again",
@@ -75,6 +76,10 @@ export class Term {
     doc = null;
     offset = 0;
     fetching = null;
+    /// Which history scrolling back asks for: the daemon's pick until the badge's button chose.
+    want = "auto";
+    /// Which history this is (an agent's conversation, or the terminal), and a button for the other.
+    viewEl;
     sel = null;
     /// The last thing searched for: the selection bar offers ↑ and ↓ while it is on.
     query = "";
@@ -140,13 +145,15 @@ export class Term {
         this.bar.hidden = true;
         this.badge = h("div", { class: "term-badge" });
         this.badge.hidden = true;
+        this.viewEl = h("div", { class: "term-view", title: tip("term.history") });
+        this.viewEl.hidden = true;
         this.waitEl = h("div", { class: "term-wait", role: "status", "aria-live": "polite", title: tip("term.waiting") });
         this.waitEl.hidden = true;
         this.lostText = h("span", { class: "t" });
         const keep = (e) => e.preventDefault();
         this.lostEl = h("div", { class: "term-lost", role: "alert" }, this.lostText, h("button", { class: "small", onpointerdown: keep, onclick: () => this.showLost() }, "Show"), h("button", { class: "x", "aria-label": "Dismiss", title: "Dismiss", onpointerdown: keep, onclick: () => { this.host.outbox().dismiss(); this.focus(); } }, "✕"));
         this.lostEl.hidden = true;
-        this.el = h("div", { class: "term-box" }, this.wrap, this.input, this.pending, this.live, this.bar, this.badge, this.waitEl, this.lostEl);
+        this.el = h("div", { class: "term-box" }, this.wrap, this.input, this.pending, this.live, this.bar, this.badge, this.viewEl, this.waitEl, this.lostEl);
         if (store.get("debug", "") || (() => { try {
             return localStorage.getItem("ptyro.debug");
         }
@@ -418,6 +425,13 @@ export class Term {
             parts.push("resizing the session");
         this.badge.hidden = !parts.length;
         this.badge.textContent = parts.join(" · ");
+        const which = this.doc ? viewBadge(this.doc.source, this.host.agent()) : null;
+        this.viewEl.hidden = !which;
+        if (which && this.viewEl.dataset.which !== `${which}|${this.doc.source}`) {
+            this.viewEl.dataset.which = `${which}|${this.doc.source}`;
+            const stay = (e) => e.preventDefault();
+            this.viewEl.replaceChildren(h("span", {}, which), h("button", { class: "small", title: tip("term.history"), onpointerdown: stay, onclick: () => void this.showHistory(otherView(this.doc?.source)) }, switchLabel(this.doc.source)));
+        }
         const sel = this.sel && !this.dragging;
         if (sel && this.bar.hidden)
             this.selectionBar();
@@ -430,10 +444,23 @@ export class Term {
     async freeze() {
         if (this.doc)
             return this.doc;
-        this.fetching ??= this.host.request({ t: "read_scrollback", addr: this.host.id(), lines: 5000 }).then((r) => { this.doc = docOf(r.doc); this.stale = false; return this.doc; }, (e) => { this.host.toast(e.message); return null; }).finally(() => { this.fetching = null; });
+        this.fetching ??= this.host.request({ t: "read_scrollback", addr: this.host.id(), lines: 5000, view: this.want }).then((r) => { this.doc = docOf(r.doc); this.stale = false; return this.doc; }, (e) => { this.host.toast(e.message); return null; }).finally(() => { this.fetching = null; });
         const d = await this.fetching;
         this.schedule(true);
         return d;
+    }
+    /// Read the history this way (SPEC §5.4a), at its end, just above the screen. What is shown
+    /// stays until it arrives, and stays if the daemon says there is none (its words, a toast).
+    async showHistory(view) {
+        if (this.fetching)
+            return;
+        this.fetching = this.host.request({ t: "read_scrollback", addr: this.host.id(), lines: 5000, view }).then((r) => { this.want = view; this.doc = docOf(r.doc); this.stale = false; this.sel = null; return this.doc; }, (e) => { this.host.toast(e.message); return null; }).finally(() => { this.fetching = null; });
+        const d = await this.fetching;
+        const s = this.host.screen();
+        if (d && s)
+            this.offset = Math.min(d.rows.length - d.history, maxOffset(d.rows.length, s.size.rows));
+        this.schedule(true);
+        this.updateChrome();
     }
     async scrollBy(rows) {
         if (!rows)
@@ -470,6 +497,7 @@ export class Term {
     }
     goLive() {
         this.doc = null;
+        this.want = "auto";
         this.offset = 0;
         this.stale = false;
         this.sel = null;
@@ -1499,6 +1527,7 @@ export class Term {
             can && { label: this.match ? "Stop resizing the session" : "Resize the session to this screen", hint: "Everyone attached sees the new size; the last to type decides", title: tip("term.resize"), run: () => this.setMatch(!this.match) },
             { label: "Find in the history…", hint: this.query ? `Last: ${this.query}` : "The text of the session and what scrolled off", title: tip("term.find"), run: () => { form("Find", [{ key: "q", label: "Text", value: this.query, required: true }], "Find", async (v) => { await this.find(String(v.q), -1); }); } },
             { label: "Select all and copy", hint: "The history and the screen", title: tip("term.copy"), run: async () => { await this.selectAll(); await this.copy(); } },
+            this.host.agent() && { label: this.doc && this.doc.source !== "terminal" ? "Read the terminal's own lines" : "Read the conversation", hint: "Its prompts, replies and tool calls, or what the terminal printed; ↓ Live goes back", title: tip("term.history"), run: () => this.showHistory(otherView(this.doc?.source ?? "terminal")) },
             { label: "Jump to the top of the history", title: tip("term.scroll"), run: async () => { const d = await this.freeze(); const s = this.host.screen(); if (d && s) {
                     this.offset = maxOffset(d.rows.length, s.size.rows);
                     this.schedule();

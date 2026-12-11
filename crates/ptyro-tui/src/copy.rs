@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use ptyro_core::cache::{Cell, doc_rows, doc_styles};
 use ptyro_core::input::{KeyCode, KeyEvent, Mods};
-use ptyro_core::screen::{ScrollbackDoc, Style};
+use ptyro_core::screen::{ScrollbackDoc, ScrollbackSource, ScrollbackView, Style};
 
 /// The largest count a motion takes (`99999j`), so a long count can't stall or overflow.
 const MAX_COUNT: usize = 100_000;
@@ -37,6 +37,39 @@ pub enum Outcome {
     Yank(String),
     /// `gg` at the very top: fetch the older lines from the recording (M8.2).
     MoreHistory,
+    /// `Tab`: show the other history (SPEC §5.4a): an agent's conversation, or the terminal's
+    /// own lines. Copy mode stays as it is until the other one arrives.
+    SwitchView,
+}
+
+/// The view `Tab` asks for from a document of this source: the terminal from a conversation,
+/// the conversation from the terminal.
+pub fn other_view(source: ScrollbackSource) -> ScrollbackView {
+    match source {
+        ScrollbackSource::Terminal => ScrollbackView::Conversation,
+        ScrollbackSource::Conversation | ScrollbackSource::Stored => ScrollbackView::Terminal,
+    }
+}
+
+/// The view that asks for this source again (the deep `gg`): what is shown, never `Auto`.
+pub fn view_of(source: ScrollbackSource) -> ScrollbackView {
+    match source {
+        ScrollbackSource::Terminal => ScrollbackView::Terminal,
+        ScrollbackSource::Conversation | ScrollbackSource::Stored => ScrollbackView::Conversation,
+    }
+}
+
+/// Copy mode's badge: which history this is and what `Tab` shows instead. Nothing for a
+/// shell's own lines (`agent` false), which have no other.
+pub fn view_badge(source: ScrollbackSource, agent: bool) -> Option<&'static str> {
+    match source {
+        ScrollbackSource::Terminal if !agent => None,
+        ScrollbackSource::Terminal => Some("terminal · Tab: conversation"),
+        ScrollbackSource::Conversation => Some("conversation · Tab: terminal"),
+        ScrollbackSource::Stored => {
+            Some("conversation (from the knowledge base, no tool output) · Tab: terminal")
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -67,6 +100,8 @@ pub struct CopyMode {
     pub note: Option<String>,
     /// The recording was asked for older lines already.
     pub deep: bool,
+    /// What the history is: the terminal's lines or an agent's conversation (`doc.source`).
+    pub source: ScrollbackSource,
 }
 
 impl CopyMode {
@@ -90,10 +125,12 @@ impl CopyMode {
         n.top = self.top + added;
         n.selection = self.selection.map(|(p, m)| (Pos { row: p.row + added, col: p.col }, m));
         n.deep = true;
-        n.note = Some(if added == 0 {
-            "no older lines recorded".into()
-        } else {
-            format!("{added} older lines from the recording")
+        let terminal = self.source == ScrollbackSource::Terminal;
+        n.note = Some(match (added, terminal) {
+            (0, true) => "no older lines recorded".into(),
+            (0, false) => "that is the whole conversation".into(),
+            (_, true) => format!("{added} older lines from the recording"),
+            (_, false) => format!("{added} older lines of the conversation"),
         });
         *self = n;
     }
@@ -117,6 +154,7 @@ impl CopyMode {
             pending_g: false,
             note: None,
             deep: false,
+            source: doc.source,
             rows,
         };
         c.cursor.row = c.cursor.row.min(c.last_row());
@@ -362,7 +400,11 @@ impl CopyMode {
             }
             (KeyCode::Char { c: 'g' }, false) if g && self.cursor.row == 0 && !self.deep => {
                 self.deep = true;
-                self.note = Some("loading older lines from the recording…".into());
+                self.note = Some(if self.source == ScrollbackSource::Terminal {
+                    "loading older lines from the recording…".into()
+                } else {
+                    "loading the rest of the conversation…".into()
+                });
                 return Outcome::MoreHistory;
             }
             (KeyCode::Char { c: 'g' }, false) if g => self.cursor = Pos { row: 0, col: 0 },
@@ -432,6 +474,7 @@ impl CopyMode {
                 let forward = self.search.as_ref().is_none_or(|s| s.forward);
                 self.jump_match(!forward);
             }
+            (KeyCode::Tab, false) => return Outcome::SwitchView,
             _ => {}
         }
         self.count.clear();
@@ -739,6 +782,48 @@ mod tests {
         assert_eq!(keys(&mut c, "\x1b"), Outcome::Stay, "first Esc clears the selection");
         assert!(c.selection.is_none());
         assert_eq!(keys(&mut c, "\x1b"), Outcome::Exit);
+    }
+
+    #[test]
+    fn tab_switches_the_view_and_the_badge_says_which() {
+        let mut d = doc(&["h1", "s1", "s2", "s3"], &[], &[], 1);
+        let mut c = CopyMode::new(&d, 3);
+        assert_eq!(c.source, ScrollbackSource::Terminal);
+        assert_eq!(c.key(KeyEvent::new(KeyCode::Tab, Mods::NONE)), Outcome::SwitchView);
+        // Typing a search takes Tab as nothing.
+        keys(&mut c, "/x");
+        assert_eq!(c.key(KeyEvent::new(KeyCode::Tab, Mods::NONE)), Outcome::Stay);
+        assert_eq!(other_view(ScrollbackSource::Terminal), ScrollbackView::Conversation);
+        assert_eq!(other_view(ScrollbackSource::Conversation), ScrollbackView::Terminal);
+        assert_eq!(other_view(ScrollbackSource::Stored), ScrollbackView::Terminal);
+        // The deep `gg` asks for what is shown, never `Auto`.
+        assert_eq!(view_of(ScrollbackSource::Terminal), ScrollbackView::Terminal);
+        assert_eq!(view_of(ScrollbackSource::Conversation), ScrollbackView::Conversation);
+        assert_eq!(view_of(ScrollbackSource::Stored), ScrollbackView::Conversation);
+        // The badge: nothing new for a shell.
+        assert_eq!(view_badge(ScrollbackSource::Terminal, false), None);
+        assert_eq!(
+            view_badge(ScrollbackSource::Terminal, true),
+            Some("terminal · Tab: conversation")
+        );
+        assert_eq!(
+            view_badge(ScrollbackSource::Conversation, true),
+            Some("conversation · Tab: terminal")
+        );
+        assert_eq!(
+            view_badge(ScrollbackSource::Stored, true),
+            Some("conversation (from the knowledge base, no tool output) · Tab: terminal")
+        );
+        // A conversation's document: its source kept, and its deep `gg` says so.
+        d.source = ScrollbackSource::Conversation;
+        let mut c = CopyMode::new(&d, 3);
+        assert_eq!(c.source, ScrollbackSource::Conversation);
+        assert_eq!(keys(&mut c, "gg"), Outcome::Stay);
+        assert_eq!(keys(&mut c, "gg"), Outcome::MoreHistory);
+        assert_eq!(c.note.as_deref(), Some("loading the rest of the conversation…"));
+        c.extend(&d);
+        assert_eq!(c.source, ScrollbackSource::Conversation);
+        assert_eq!(c.note.as_deref(), Some("that is the whole conversation"));
     }
 
     #[test]

@@ -10,7 +10,7 @@
 import assert from "node:assert/strict";
 import { MOD, Sticky, inputKeys, keyInput, keyOf, pasteInput } from "../dist/keys.js";
 import { units as typingUnits } from "./typing.mjs";
-import { docOf, selText, wordAt, lastUsed, ordered, span, urlAt, findIn, fitPx, fitted, pinchZoom, splitPan, clampPx, MIN_PX, MAX_PX, READABLE_PX, FIT_MAX_PX } from "../dist/grid.js";
+import { docOf, selText, wordAt, lastUsed, ordered, span, urlAt, findIn, fitPx, fitted, pinchZoom, splitPan, clampPx, MIN_PX, MAX_PX, READABLE_PX, FIT_MAX_PX, otherView, viewBadge, switchLabel, scrollKey, scrollKeyParts } from "../dist/grid.js";
 
 const dom = (key, o = {}) => ({ key, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, getModifierState: (k) => k === "AltGraph" && !!o.altGraph, ...o });
 const hex = (...b) => b.map((x) => x.toString(16).padStart(2, "0"));
@@ -128,6 +128,20 @@ if (mode === "units") {
   assert.deepEqual(splitPan(-30, 0, 0, false), { top: 0, rest: -30 }, "a screen that fits scrolls the history");
   assert.deepEqual(splitPan(-30, 50, 400, true), { top: 50, rest: -30 }, "coming back from the history: it first");
   assert.deepEqual(splitPan(20, 0, 0, false), { top: 0, rest: 20 });
+  // An agent's history (SPEC §5.4a): which it is, what switching asks for, and the page's cache.
+  const raw = { size: { cols: 4, rows: 1 }, history: 0, rows: [{ y: 0, runs: [] }], styles: [], cursor: { x: 0, y: 0 } };
+  assert.equal(docOf(raw).source, "terminal", "an older daemon's document is the terminal's");
+  assert.equal(docOf({ ...raw, source: "stored" }).source, "stored");
+  assert.deepEqual([otherView("terminal"), otherView("conversation"), otherView("stored"), otherView(undefined)], ["conversation", "terminal", "terminal", "conversation"]);
+  assert.equal(viewBadge("terminal", false), null, "a shell's own lines: nothing new");
+  assert.equal(viewBadge("terminal", true), "terminal");
+  assert.equal(viewBadge("conversation", true), "conversation");
+  assert.equal(viewBadge("stored", true), "conversation (from the knowledge base, no tool output)");
+  assert.equal(viewBadge("conversation", false), "conversation", "a conversation always says so");
+  assert.deepEqual([switchLabel("terminal"), switchLabel("conversation"), switchLabel("stored")], ["Show the conversation", "Show the terminal", "Show the terminal"]);
+  const keys = ["auto", "terminal", "conversation"].map((v) => scrollKey("laptop:k7f3", v));
+  assert.equal(new Set(keys).size, 3, "one cache entry per view");
+  assert.deepEqual(scrollKeyParts(keys[2]), { id: "laptop:k7f3", view: "conversation" });
   // Soft keyboards, compositions and dictation (web/test/typing.mjs).
   const typed = typingUnits();
   console.log(`ok (typing: ${typed.traces} keyboard traces, ${typed.runs} property runs)`);
