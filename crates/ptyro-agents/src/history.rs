@@ -139,6 +139,13 @@ impl HistoryReader {
     }
 
     fn tool(&mut self, at_ms: u64, name: &str, title: String) -> usize {
+        // The knowledge base's title names the tool (`Bash: cargo test`); the conversation
+        // shows the name beside it (`● Bash(cargo test)`), so only the input is kept here.
+        let title = match title.strip_prefix(name).and_then(|t| t.strip_prefix(": ")) {
+            Some(input) => input.to_owned(),
+            None if title == name => String::new(),
+            None => title,
+        };
         let tool = Tool { name: name.to_owned(), title, shown: Shown::Nothing, error: false };
         self.push(at_ms, Said::Tool(tool))
     }

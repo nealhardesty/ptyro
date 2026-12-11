@@ -210,7 +210,12 @@ async fn a_transcript_that_is_gone_gives_what_the_knowledge_base_kept() {
     let conv = s.conversation.clone().unwrap();
     w.turn(&c, "kd", "zq kept prompt").await;
     let uri = format!("session://claude/{conv}");
-    w.kept(&uri, "the turn", |k| k.has(ChunkKind::User, "zq kept prompt")).await;
+    // (The reply too: the fake writes it a moment after the prompt, and a line written after
+    // the file is removed would make a new file.)
+    w.kept(&uri, "the turn", |k| {
+        k.has(ChunkKind::User, "zq kept prompt") && k.has(ChunkKind::Assistant, "read it")
+    })
+    .await;
     // Read once from the file (the session keeps a reader), then the file goes.
     let doc = scrollback(&c, "kd", ScrollbackView::Auto, None).await.unwrap();
     assert_eq!(doc.source, ScrollbackSource::Conversation);

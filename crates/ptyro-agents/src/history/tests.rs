@@ -62,9 +62,9 @@ const CLAUDE_PROMPT: &str = "user| Do these four things in order. 1: write the f
 fn claude_turn_1() -> Vec<String> {
     vec![
         CLAUDE_PROMPT.to_owned(),
-        "tool Write| Write: /home/u/proj/notes.txt => diff:+hello".to_owned(),
-        "tool Bash| Bash: cat notes.txt => out:hello".to_owned(),
-        "tool mcp__ptyro__recall| mcp__ptyro__recall: retry policy => out:recall: KBSPIKE-HIT-7731 (the stand-in server's answer)".to_owned(),
+        "tool Write| /home/u/proj/notes.txt => diff:+hello".to_owned(),
+        "tool Bash| cat notes.txt => out:hello".to_owned(),
+        "tool mcp__ptyro__recall| retry policy => out:recall: KBSPIKE-HIT-7731 (the stand-in server's answer)".to_owned(),
         "assistant| QUOKKA-58".to_owned(),
     ]
 }
@@ -72,7 +72,7 @@ fn claude_turn_1() -> Vec<String> {
 fn claude_turns_2_3() -> Vec<String> {
     vec![
         "user| Call the recall tool with the query 'again', then reply with only DONE. If the call is refused reply with only REFUSED.".to_owned(),
-        "tool mcp__ptyro__recall| mcp__ptyro__recall: again => !out:Claude requested permissions to use mcp__ptyro__recall, but you haven't granted it yet.".to_owned(),
+        "tool mcp__ptyro__recall| again => !out:Claude requested permissions to use mcp__ptyro__recall, but you haven't granted it yet.".to_owned(),
         "assistant| REFUSED".to_owned(),
         "user| Reply with only the word OK3.".to_owned(),
         "assistant| OK3".to_owned(),
@@ -129,20 +129,20 @@ fn claude_synthetic_covers_every_kind_of_result() {
             "user| Fix the bug in a.rs",
             // (Two text blocks of one message, no thinking.)
             "assistant| Looking.⏎⏎Second block.",
-            "tool Read| Read: /home/u/proj/a.rs => read:3",
-            "tool Edit| Edit: /home/u/proj/a.rs => diff:@@ -1,3 +1,2 @@⏎ x⏎-a⏎-b⏎+c⏎@@ -9,1 +8,1 @@⏎-y⏎+z",
-            "tool Edit| Edit: /home/u/proj/b.rs => diff:-old⏎+new1⏎+new2",
-            "tool MultiEdit| MultiEdit: /home/u/proj/c.rs => diff:-x⏎+y⏎@@⏎-p⏎+q",
-            "tool Write| Write: /home/u/proj/n.txt => diff:+one⏎+two",
-            "tool Edit| Edit: /home/u/proj/a.rs => !out:<tool_use_error>String to replace not found in file.</tool_use_error>",
-            "tool Bash| Bash: touch x => nothing",
-            "tool mcp__shot__take| mcp__shot__take: http://localhost => image",
-            "tool Bash| Bash: echo one => out:one",
-            "tool Bash| Bash: echo two => out:two",
+            "tool Read| /home/u/proj/a.rs => read:3",
+            "tool Edit| /home/u/proj/a.rs => diff:@@ -1,3 +1,2 @@⏎ x⏎-a⏎-b⏎+c⏎@@ -9,1 +8,1 @@⏎-y⏎+z",
+            "tool Edit| /home/u/proj/b.rs => diff:-old⏎+new1⏎+new2",
+            "tool MultiEdit| /home/u/proj/c.rs => diff:-x⏎+y⏎@@⏎-p⏎+q",
+            "tool Write| /home/u/proj/n.txt => diff:+one⏎+two",
+            "tool Edit| /home/u/proj/a.rs => !out:<tool_use_error>String to replace not found in file.</tool_use_error>",
+            "tool Bash| touch x => nothing",
+            "tool mcp__shot__take| http://localhost => image",
+            "tool Bash| echo one => out:one",
+            "tool Bash| echo two => out:two",
             "tool !| git status => out:On branch main⏎warning: lf",
             "user| What is in this picture?",
             "user| /model opus",
-            "tool Bash| Bash: sleep 100 => nothing",
+            "tool Bash| sleep 100 => nothing",
         ]
     );
     let all = format!("{:?}", r.entries());
@@ -158,8 +158,8 @@ fn codex_items_say_what_ran() {
         shown(&r),
         [
             "user| Do these two things in order. 1: create the file notes.txt containing the single line hello, with apply_patch. 2: run the shell command `cat notes.txt`. Then reply with only DONE.",
-            "tool patch| patch: /home/u/proj/notes.txt => diff:+hello",
-            "tool shell| shell: cat notes.txt => out:hello",
+            "tool patch| /home/u/proj/notes.txt => diff:+hello",
+            "tool shell| cat notes.txt => out:hello",
             "assistant| DONE",
         ]
     );
@@ -167,7 +167,7 @@ fn codex_items_say_what_ran() {
     assert_eq!(
         shown(&r)[1..],
         [
-            "tool ptyro.recall| ptyro.recall: retry policy => out:recall: KBSPIKE-HIT-7731 (the stand-in server's answer)",
+            "tool ptyro.recall| retry policy => out:recall: KBSPIKE-HIT-7731 (the stand-in server's answer)",
             "assistant| QUOKKA-58",
         ]
     );
@@ -184,9 +184,9 @@ fn codex_calls_pair_with_their_outputs() {
         shown(&r),
         [
             "user| List the files",
-            "tool shell| shell: ls => out:a.rs⏎b.txt",
-            "tool shell| shell: false => !out:boom",
-            "tool apply_patch| apply_patch: src/a.rs, b.txt => diff:@@ src/a.rs⏎@@ fn a⏎-old⏎+new⏎ context⏎@@ b.txt⏎+hello",
+            "tool shell| ls => out:a.rs⏎b.txt",
+            "tool shell| false => !out:boom",
+            "tool apply_patch| src/a.rs, b.txt => diff:@@ src/a.rs⏎@@ fn a⏎-old⏎+new⏎ context⏎@@ b.txt⏎+hello",
             "assistant| Done.",
         ]
     );
@@ -200,11 +200,11 @@ fn codex_items_drop_the_calls_and_carry_failures() {
         shown(&r),
         [
             "user| Fix it",
-            "tool shell| shell: cargo test => !out:error: 1 failed",
-            "tool patch| patch: /home/u/proj/src/a.rs => diff:@@ -1,2 +1,2 @@⏎-old⏎+new⏎ same",
-            "tool patch| patch: /home/u/proj/gone.txt, /home/u/proj/new.txt => diff:@@ /home/u/proj/gone.txt⏎-bye⏎@@ /home/u/proj/new.txt⏎+hi",
-            "tool ptyro.recall| ptyro.recall: retry => !out:approval required",
-            "tool ptyro.recall| ptyro.recall: again => out:hit",
+            "tool shell| cargo test => !out:error: 1 failed",
+            "tool patch| /home/u/proj/src/a.rs => diff:@@ -1,2 +1,2 @@⏎-old⏎+new⏎ same",
+            "tool patch| /home/u/proj/gone.txt, /home/u/proj/new.txt => diff:@@ /home/u/proj/gone.txt⏎-bye⏎@@ /home/u/proj/new.txt⏎+hi",
+            "tool ptyro.recall| retry => !out:approval required",
+            "tool ptyro.recall| again => out:hit",
             "assistant| Fixed.",
         ]
     );
@@ -227,10 +227,10 @@ fn agy_pairs_steps_in_order() {
         [
             "user| Read a.rs and run make",
             "assistant| On it.",
-            "tool view_file| view_file: /home/u/proj/a.rs => read:3",
+            "tool view_file| /home/u/proj/a.rs => read:3",
             "tool run_command| Shell: make => !out:Command exited with code 2.⏎⏎Command output:⏎make: *** No rule",
             "assistant| make failed.",
-            "tool write_to_file| write_to_file: /home/u/proj/b.rs => !out:permission denied",
+            "tool write_to_file| /home/u/proj/b.rs => !out:permission denied",
         ]
     );
 }
@@ -310,9 +310,9 @@ fn a_result_in_a_later_feed_finds_its_call() {
 "#;
     let mut r = HistoryReader::new(HistoryFormat::Claude);
     r.feed(call, 0);
-    assert_eq!(shown(&r), ["tool Bash| Bash: ls => nothing"]);
+    assert_eq!(shown(&r), ["tool Bash| ls => nothing"]);
     r.feed(result, r.to());
-    assert_eq!(shown(&r), ["tool Bash| Bash: ls => out:x"]);
+    assert_eq!(shown(&r), ["tool Bash| ls => out:x"]);
 }
 
 #[test]

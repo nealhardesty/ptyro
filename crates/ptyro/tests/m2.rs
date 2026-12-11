@@ -181,7 +181,11 @@ async fn scrollback_documents_carry_history_and_prompt_marks() {
     spawn(&c, "scroll", &["sh", "-c", script]).await;
     d.wait_for_text(&c, "scroll", "out", WAIT).await.unwrap();
     let doc = match c
-        .request(Request::ReadScrollback { addr: "scroll".into(), lines: None, view: Default::default() })
+        .request(Request::ReadScrollback {
+            addr: "scroll".into(),
+            lines: None,
+            view: Default::default(),
+        })
         .await
         .unwrap()
     {
@@ -200,7 +204,11 @@ async fn scrollback_documents_carry_history_and_prompt_marks() {
         ptyro_core::cache::plain_text(&rows[prompt_rows[0]..=prompt_rows[0]]).starts_with("$ ls")
     );
     let tail = match c
-        .request(Request::ReadScrollback { addr: "scroll".into(), lines: Some(5), view: Default::default() })
+        .request(Request::ReadScrollback {
+            addr: "scroll".into(),
+            lines: Some(5),
+            view: Default::default(),
+        })
         .await
         .unwrap()
     {
@@ -270,7 +278,15 @@ async fn the_daemon_reloads_config_and_reports_errors() {
     // New sessions use the new scrollback size.
     spawn(&c, "short", &["sh", "-c", "seq 1 200; sleep 30"]).await;
     d.wait_for_text(&c, "short", "200", WAIT).await.unwrap();
-    match c.request(Request::ReadScrollback { addr: "short".into(), lines: None, view: Default::default() }).await.unwrap() {
+    match c
+        .request(Request::ReadScrollback {
+            addr: "short".into(),
+            lines: None,
+            view: Default::default(),
+        })
+        .await
+        .unwrap()
+    {
         Reply::Scrollback { doc } => assert!(doc.history <= 50, "history {}", doc.history),
         other => panic!("{other:?}"),
     }
