@@ -109,7 +109,16 @@ impl Daemon {
         let s = self.session(id).ok_or_else(|| Error::missing("session", session))?;
         let profile =
             s.meta.lock().unwrap_or_else(std::sync::PoisonError::into_inner).place.profile.clone();
-        self.put_usage(claude_usage(&profile, payload));
+        let u = claude_usage(&profile, payload);
+        if let Some(ctx) = u.context_percent {
+            let mut m = s.meta.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if m.context_percent != Some(ctx) {
+                m.context_percent = Some(ctx);
+                drop(m);
+                let _ = self.events.send(DomainEvent::SessionUpdated { info: self.info(&s) });
+            }
+        }
+        self.put_usage(u);
         Ok(Reply::Done)
     }
 

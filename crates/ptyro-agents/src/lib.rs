@@ -5,6 +5,7 @@
 //! agent at an account, profile resolution and the environment a session gets (SPEC §10.10), and
 //! detection of existing multi-account setups. Adapters proper (hooks, status, resume) are M4.
 
+pub mod activity;
 pub mod adapter;
 pub mod agy;
 pub mod catalog;
@@ -25,8 +26,84 @@ use std::path::PathBuf;
 
 use ptyro_core::config::{AgentDef, Config, expand_home};
 
+pub use activity::{is_risky_command, primary_command, read_activity};
 pub use adapter::{Adapter, Caps, Decision, LaunchCtx, LaunchPlan, Sidecar, StopStep};
 pub use transcript::{Transcript, TranscriptAt};
+
+/// Build the clean-room, zero-tool, non-persistent command line for Home's Living Mission Briefs
+/// and Fleet Overwatch synthesis (SPEC §26.13).
+///
+/// The prompt payload is delivered on stdin by the caller.
+pub fn clean_room_brief_argv(
+    adapter: &str,
+    bin: &str,
+    model: &str,
+    system_prompt: &str,
+    json_schema: &str,
+) -> Option<Vec<String>> {
+    let model = model.trim();
+    match adapter {
+        "claude" => {
+            let mut argv = vec![
+                bin.to_owned(),
+                "-p".into(),
+                "--safe-mode".into(),
+                "--no-session-persistence".into(),
+                "--tools".into(),
+                String::new(),
+            ];
+            if !model.is_empty() {
+                argv.extend(["--model".into(), model.to_owned()]);
+            }
+            argv.extend([
+                "--output-format".into(),
+                "json".into(),
+                "--system-prompt".into(),
+                system_prompt.to_owned(),
+            ]);
+            Some(argv)
+        }
+        "codex" => {
+            let mut argv = vec![
+                bin.to_owned(),
+                "exec".into(),
+                "--ephemeral".into(),
+                "--sandbox".into(),
+                "read-only".into(),
+                "--color".into(),
+                "never".into(),
+            ];
+            if !model.is_empty() {
+                argv.extend(["-m".into(), model.to_owned()]);
+            }
+            argv.extend([
+                "-c".into(),
+                "notify=[]".into(),
+                "-c".into(),
+                "mcp_servers={}".into(),
+                "-".into(),
+            ]);
+            Some(argv)
+        }
+        "agy" | "antigravity" => {
+            let mut argv = vec![
+                bin.to_owned(),
+                "-p".into(),
+                "--disable-slash-commands".into(),
+                "--output-format".into(),
+                "json".into(),
+                "--json-schema".into(),
+                json_schema.to_owned(),
+            ];
+            if !model.is_empty() {
+                argv.extend(["-m".into(), model.to_owned()]);
+            }
+            argv.extend(["--effort".into(), "low".into(), "--print-timeout".into(), "30s".into()]);
+            Some(argv)
+        }
+        _ => None,
+    }
+}
 
 /// Agents ptyro knows without configuration: name → the CLI on `PATH`.
 pub const BUILTIN: &[(&str, &str)] =
@@ -269,5 +346,114 @@ mod tests {
         assert_eq!(adapter_name(&c, "aider"), "generic");
         assert_eq!(adapter_name(&c, "cw"), "claude");
         assert_eq!(adapter(&adapter_name(&c, "codex")).id(), "codex");
+    }
+
+    #[test]
+    fn clean_room_brief_argv_builds_locked_down_invocations() {
+        let claude = clean_room_brief_argv("claude", "claude", "haiku", "SYS", "{}").unwrap();
+        assert!(claude.contains(&"--safe-mode".to_owned()));
+        assert!(claude.contains(&"--no-session-persistence".to_owned()));
+        assert!(claude.windows(2).any(|w| w[0] == "--tools" && w[1].is_empty()));
+        assert!(claude.windows(2).any(|w| w[0] == "--model" && w[1] == "haiku"));
+
+        let codex = clean_room_brief_argv("codex", "codex", "", "SYS", "{}").unwrap();
+        assert!(codex.contains(&"--ephemeral".to_owned()));
+        assert!(codex.windows(2).any(|w| w[0] == "--sandbox" && w[1] == "read-only"));
+        assert!(!codex.contains(&"-m".to_owned()));
+
+        let agy =
+            clean_room_brief_argv("agy", "agy", "flash", "SYS", r#"{"type":"object"}"#).unwrap();
+        assert!(agy.contains(&"--disable-slash-commands".to_owned()));
+        assert!(agy.windows(2).any(|w| w[0] == "--effort" && w[1] == "low"));
+        assert!(agy.windows(2).any(|w| w[0] == "-m" && w[1] == "flash"));
+
+        assert!(clean_room_brief_argv("generic", "x", "", "SYS", "{}").is_none());
+    }
+
+    #[test]
+    fn hooks_extract_native_steps_subagents_and_risky_tools() {
+        use ptyro_core::status::{SessionStep, Signal, StepStatus};
+        use serde_json::json;
+
+        // Claude TodoWrite + SubagentStart (subagent_type drift) + risky Bash
+        let s = claude::Claude.on_hook(
+            "PreToolUse",
+            &json!({
+                "tool_name": "TodoWrite",
+                "tool_use_id": "u1",
+                "tool_input": { "todos": [
+                    {"content": "Step A", "status": "completed"},
+                    {"content": "Step B", "status": "in_progress"}
+                ]}
+            }),
+        );
+        assert!(s.contains(&Signal::Steps {
+            steps: vec![
+                SessionStep { title: "Step A".into(), status: StepStatus::Done },
+                SessionStep { title: "Step B".into(), status: StepStatus::InProgress },
+            ]
+        }));
+        let sub = claude::Claude.on_hook(
+            "SubagentStart",
+            &json!({"agent_id": "a1", "subagent_type": "Explore", "description": "Find hooks"}),
+        );
+        assert!(sub.contains(&Signal::Child {
+            id: "a1".into(),
+            kind: Some("Explore".into()),
+            running: true,
+            summary: Some("Find hooks".into()),
+        }));
+        let bash = claude::Claude.on_hook(
+            "PreToolUse",
+            &json!({"tool_name": "Bash", "tool_use_id": "b1", "tool_input": {"command": "cd /r && git push"}}),
+        );
+        assert!(bash.contains(&Signal::ToolUse {
+            id: Some("b1".into()),
+            name: "Bash".into(),
+            summary: "git push".into(),
+            risky: true,
+            subagent: None,
+        }));
+
+        // Codex update_plan + collaborationspawn_agent
+        let cx = codex::Codex.on_hook(
+            "PreToolUse",
+            &json!({
+                "tool_name": "update_plan",
+                "tool_input": {"plan": [{"step": "Fix parser", "status": "in_progress"}]}
+            }),
+        );
+        assert!(cx.contains(&Signal::Steps {
+            steps: vec![SessionStep { title: "Fix parser".into(), status: StepStatus::InProgress }]
+        }));
+
+        // Agy update_steps + invoke_subagent + swarm add
+        let ag = agy::Agy.on_hook(
+            "PreToolUse",
+            &json!({
+                "toolCall": {
+                    "name": "update_steps",
+                    "args": {"steps": [{"title": "Build daemon", "status": "done"}]}
+                }
+            }),
+        );
+        assert!(ag.contains(&Signal::Steps {
+            steps: vec![SessionStep { title: "Build daemon".into(), status: StepStatus::Done }]
+        }));
+        let ag_sub = agy::Agy.on_hook(
+            "PreToolUse",
+            &json!({
+                "toolCall": {
+                    "name": "invoke_subagent",
+                    "args": {"Role": "Researcher", "TypeName": "research", "Prompt": "Scan files"}
+                }
+            }),
+        );
+        assert!(ag_sub.contains(&Signal::Child {
+            id: "Researcher".into(),
+            kind: Some("research".into()),
+            running: true,
+            summary: Some("Scan files".into()),
+        }));
     }
 }

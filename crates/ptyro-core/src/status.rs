@@ -141,6 +141,64 @@ impl StatusRecord {
     }
 }
 
+/// Status of one step in an agent's checklist (HOME2.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StepStatus {
+    Pending,
+    InProgress,
+    Done,
+    Skipped,
+    Failed,
+}
+
+impl StepStatus {
+    /// Parse a step status from Claude, Codex, or Antigravity vocabularies.
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s.trim().to_ascii_lowercase().as_str() {
+            "pending" | "todo" | "not_started" | "queued" => Self::Pending,
+            "in_progress" | "in-progress" | "running" | "active" | "working" => Self::InProgress,
+            "done" | "completed" | "complete" | "finished" => Self::Done,
+            "skipped" | "cancelled" | "canceled" => Self::Skipped,
+            "failed" | "error" | "errored" => Self::Failed,
+            _ => return None,
+        })
+    }
+
+    pub fn symbol(self) -> &'static str {
+        match self {
+            Self::Pending => "○",
+            Self::InProgress => "▸",
+            Self::Done => "✓",
+            Self::Skipped => "−",
+            Self::Failed => "✗",
+        }
+    }
+}
+
+/// One step in a session's live checklist (HOME2.1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionStep {
+    pub title: String,
+    pub status: StepStatus,
+}
+
+/// A recent tool call observed by daemon hooks, used for deterministic spin and risky-command
+/// detection without re-reading transcripts (HOME2.1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolCallSample {
+    pub at_ms: u64,
+    pub name: String,
+    pub summary: String,
+    #[serde(default)]
+    pub failed: bool,
+    #[serde(default)]
+    pub risky: bool,
+    /// When the tool call ran inside a subagent or teammate, its role/name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subagent: Option<String>,
+}
+
 /// A normalized signal, the status engine's only input. Adapters turn hooks, OSC 7501, titles
 /// and side channels into these.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -165,12 +223,37 @@ pub enum Signal {
     Prompt { text: String },
     /// A turn ended normally (Stop, `agent-turn-complete`, 7501 `done`).
     TurnEnd,
-    /// A subagent or teammate started or finished (Claude agent teams).
+    /// A subagent or teammate started or finished (Claude agent teams, Codex, Agy).
     Child {
         id: String,
         #[serde(default)]
         kind: Option<String>,
         running: bool,
+        #[serde(default)]
+        summary: Option<String>,
+    },
+    /// Replaces the session's native checklist (`TodoWrite`, `update_plan`, `update_steps`).
+    Steps { steps: Vec<SessionStep> },
+    /// Upserts a single step by title (`TaskCreate`, `TaskUpdate`).
+    StepUpdate { title: String, status: StepStatus },
+    /// A tool invocation started (`PreToolUse`).
+    ToolUse {
+        #[serde(default)]
+        id: Option<String>,
+        name: String,
+        summary: String,
+        #[serde(default)]
+        risky: bool,
+        /// When the hook came from a subagent/teammate, its id or role.
+        #[serde(default)]
+        subagent: Option<String>,
+    },
+    /// A tool invocation finished (`PostToolUse`, `PostToolUseFailure`).
+    ToolResult {
+        #[serde(default)]
+        id: Option<String>,
+        #[serde(default)]
+        failed: bool,
     },
     /// The agent asked for the user's attention in words.
     Notify { text: String },
@@ -336,13 +419,22 @@ impl Usage {
     }
 }
 
-/// A subagent or teammate of a session (Claude agent teams, M4.18).
+/// A subagent or teammate of a session (Claude agent teams, M4.18; enriched in HOME2.1).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Child {
     pub id: String,
     #[serde(default)]
     pub kind: Option<String>,
     pub running: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    /// What this subagent is running right now (from live subagent tool hooks).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current_activity: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_ms: Option<u64>,
 }
 
 #[cfg(test)]

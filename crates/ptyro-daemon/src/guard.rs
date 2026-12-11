@@ -131,6 +131,13 @@ impl Daemon {
             {
                 refuse("it can't type into a session that waits on a person's answer")
             }
+            // An agent may inspect its own session's activity, never another session's transcript
+            // (enforces session and cross-profile isolation walls, SPEC §26.17).
+            Request::HomeActivity { session, .. }
+                if !self.resolve(session).is_ok_and(|t| t.id == s.id) =>
+            {
+                refuse("it can only read its own session's activity")
+            }
             _ => Ok(()),
         }
     }
@@ -159,6 +166,11 @@ fn for_a_person(req: &Request) -> Option<&'static str> {
             Some("the daemon is upgraded to another binary by a person")
         }
         Request::SelfUpdate | Request::MachineUpdate { .. } => Some("ptyro is updated by a person"),
+        Request::HomeRefreshBrief { .. } => Some("living mission briefs are refreshed by a person"),
+        Request::HomeStandup { .. } | Request::FleetAsk { .. } => {
+            Some("fleet overwatch is read by a person")
+        }
+        Request::SecondOpinion { .. } => Some("second opinions are requested by a person"),
         _ => None,
     }
 }

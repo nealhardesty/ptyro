@@ -99,22 +99,29 @@ const scenarios = {
     await tab.waitFor("the Allow buttons to go", `!document.querySelector(".blocked-wrap .actions .allow")`);
   },
 
-  // Home (SPEC §26.10): an agent that asks is the first row under "Needs you", with what it
-  // asks; the headline counts it; the row unfolds into its trail (with what to do there) and
-  // fits a phone; a tap goes to the session; answered, it leaves "Needs you" without a reload;
-  // and a page opened with no address at all opens on home.
+  // Home (SPEC §26.10–§26.16): Mission Control by default — an agent that asks is the first
+  // Mission Card under "Needs you" with what it asks, risky chip, live Dossier, inline Allow/Deny,
+  // Ask Your Fleet bar, and Standup button; switching to classic "Projects" unfolds its trail;
+  // both layouts fit a phone; tapping opens the session; answered, it leaves "Needs you" without
+  // a reload; and a page opened with no address at all opens on home.
   async home() {
     ptyro("new", "-d", "-n", "homeask", "--agent", "claude");
     ptyro("send", "homeask", "ask rm -rf dist", "--wait-ready");
     await fresh("#/home");
-    const asker = `[...document.querySelectorAll("main.home .home-sec.needs .home-row")].find((r) => r.textContent.includes("homeask"))`;
-    await tab.waitFor("the asker under Needs you, with what it asks", `(() => { const r = ${asker}; return !!r && r.textContent.includes("answer") && r.textContent.includes("rm -rf dist"); })()`, 20_000);
+    const card = `[...document.querySelectorAll("main.home .home-sec.needs .mission-card")].find((r) => r.textContent.includes("homeask"))`;
+    await tab.waitFor("the Mission Card under Needs you, with what it asks", `(() => { const r = ${card}; return !!r && r.textContent.includes("answer") && r.textContent.includes("rm -rf dist"); })()`, 20_000);
     await tab.waitFor("the headline to count it", `/need(s)? you/.test(document.querySelector(".home-headline")?.textContent ?? "")`);
+    await tab.waitFor("the live Mission Dossier and Ask Your Fleet bar", `!!document.querySelector(".mission-dossier") && !!document.querySelector(".fleet-ask-input")`);
     if (!(await tab.eval(`document.querySelector("nav.tabs a.on")?.textContent`) === "Home")) throw new Error("Home isn't the tab shown");
     await tab.phone();
+    if (!(await tab.eval(`document.documentElement.scrollWidth <= innerWidth`))) throw new Error("home (missions) is wider than a phone");
+    // Switch to classic Projects layout and verify row unfold + phone width + tap-to-session.
+    await tab.eval(`[...document.querySelectorAll(".home-layout-seg button")].find((b) => b.textContent === "Projects").click()`);
+    const asker = `[...document.querySelectorAll("main.home .home-sec.needs .home-row")].find((r) => r.textContent.includes("homeask"))`;
+    await tab.waitFor("the asker under Needs you in Projects view", `(() => { const r = ${asker}; return !!r && r.textContent.includes("answer") && r.textContent.includes("rm -rf dist"); })()`, 20_000);
     await tab.eval(`${asker}.querySelector(".unfold").click()`);
     await tab.waitFor("its trail, with what to do there", `[...document.querySelectorAll(".home-row.open .home-trail .bar button")].some((b) => b.textContent === "New task")`);
-    if (!(await tab.eval(`document.documentElement.scrollWidth <= innerWidth`))) throw new Error("home is wider than a phone");
+    if (!(await tab.eval(`document.documentElement.scrollWidth <= innerWidth`))) throw new Error("home (projects) is wider than a phone");
     await tab.eval(`${asker}.querySelector(".home-head").click()`);
     await tab.waitFor("its session", `location.hash === "#/s/" + ${JSON.stringify(encodeURIComponent(find("homeask").id))}`);
     await tab.eval(`location.hash = "#/home"`);

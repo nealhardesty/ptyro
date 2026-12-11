@@ -8,8 +8,11 @@
 
 use std::time::Duration;
 
-use ptyro_core::status::{AgentStatus, Signal};
+use ptyro_core::home::clean;
+use ptyro_core::status::{AgentStatus, SessionStep, Signal, StepStatus};
 use serde_json::{Value, json};
+
+use crate::activity::{is_risky_command, primary_command};
 
 use crate::adapter::{
     Adapter, Caps, Decision, LaunchCtx, LaunchPlan, StopStep, integration_dir, model_in, str_of,
@@ -23,6 +26,7 @@ pub const EVENTS: &[&str] = &[
     "UserPromptSubmit",
     "PreToolUse",
     "PostToolUse",
+    "PostToolUseFailure",
     "PermissionRequest",
     "PermissionDenied",
     "Notification",
@@ -241,9 +245,95 @@ impl Adapter for Claude {
             "PreToolUse" => {
                 out.push(Signal::status(AgentStatus::Working));
                 out.push(Signal::Activity { text: tool() });
+                let tool_name = str_of(p, "tool_name").unwrap_or("tool");
+                let input = p.get("tool_input").unwrap_or(&Value::Null);
+                match tool_name {
+                    "TodoWrite" => {
+                        if let Some(arr) = input.get("todos").and_then(Value::as_array) {
+                            let steps: Vec<SessionStep> = arr
+                                .iter()
+                                .filter_map(|item| {
+                                    let title = str_of(item, "content")
+                                        .or_else(|| str_of(item, "title"))?;
+                                    let status = str_of(item, "status")
+                                        .and_then(StepStatus::parse)
+                                        .unwrap_or(StepStatus::Pending);
+                                    Some(SessionStep { title: clean(title, 120), status })
+                                })
+                                .collect();
+                            if !steps.is_empty() {
+                                out.push(Signal::Steps { steps });
+                            }
+                        }
+                    }
+                    "TaskCreate" => {
+                        if let Some(title) =
+                            str_of(input, "subject").or_else(|| str_of(input, "description"))
+                        {
+                            out.push(Signal::StepUpdate {
+                                title: clean(title, 120),
+                                status: StepStatus::Pending,
+                            });
+                        }
+                    }
+                    "TaskUpdate" => {
+                        if let Some(title) =
+                            str_of(input, "subject").or_else(|| str_of(input, "taskId"))
+                            && let Some(status) =
+                                str_of(input, "status").and_then(StepStatus::parse)
+                        {
+                            out.push(Signal::StepUpdate { title: clean(title, 120), status });
+                        }
+                    }
+                    _ => {}
+                }
+                let (summary, risky) = if tool_name == "Bash" {
+                    let raw = str_of(input, "command").unwrap_or("");
+                    (primary_command(raw), is_risky_command(raw))
+                } else {
+                    let s = str_of(input, "file_path")
+                        .or_else(|| str_of(input, "notebook_path"))
+                        .or_else(|| str_of(input, "description"))
+                        .or_else(|| str_of(input, "subagent_type"))
+                        .or_else(|| str_of(input, "path"))
+                        .or_else(|| str_of(input, "pattern"))
+                        .unwrap_or("");
+                    (clean(s, 120), false)
+                };
+                let subagent = str_of(p, "agent_type")
+                    .or_else(|| str_of(p, "subagent_type"))
+                    .or_else(|| str_of(p, "agent_id"))
+                    .map(|s| clean(s, 60));
+                out.push(Signal::ToolUse {
+                    id: str_of(p, "tool_use_id").map(str::to_owned),
+                    name: tool_name.to_owned(),
+                    summary,
+                    risky,
+                    subagent,
+                });
             }
             // After an approved tool ran: back to work.
-            "PostToolUse" => out.push(Signal::status(AgentStatus::Working)),
+            "PostToolUse" => {
+                out.push(Signal::status(AgentStatus::Working));
+                let failed = p.get("is_error").and_then(Value::as_bool).unwrap_or(false)
+                    || p.pointer("/tool_response/is_error")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false)
+                    || p.pointer("/tool_response/exitCode")
+                        .and_then(Value::as_i64)
+                        .is_some_and(|c| c != 0);
+                out.push(Signal::ToolResult {
+                    id: str_of(p, "tool_use_id").map(str::to_owned),
+                    failed,
+                });
+            }
+            "PostToolUseFailure" => {
+                out.push(Signal::status(AgentStatus::Working));
+                out.push(Signal::ToolResult {
+                    id: str_of(p, "tool_use_id").map(str::to_owned),
+                    failed: true,
+                });
+            }
             "PermissionRequest" => out.push(Signal::blocked("permission", Some(tool()))),
             // A denial ends the turn without `Stop` (SPEC §8.2).
             "PermissionDenied" => out.push(Signal::status(AgentStatus::Idle)),
@@ -282,8 +372,15 @@ impl Adapter for Claude {
             }),
             "SubagentStart" | "SubagentStop" => out.push(Signal::Child {
                 id: str_of(p, "agent_id").unwrap_or("subagent").to_owned(),
-                kind: str_of(p, "agent_type").map(str::to_owned),
+                kind: str_of(p, "agent_type")
+                    .or_else(|| str_of(p, "subagent_type"))
+                    .map(str::to_owned),
                 running: event == "SubagentStart",
+                summary: str_of(p, "description")
+                    .or_else(|| str_of(p, "task_description"))
+                    .or_else(|| str_of(p, "summary"))
+                    .or_else(|| str_of(p, "prompt"))
+                    .map(|s| clean(s, 120)),
             }),
             "TeammateIdle" => out.push(Signal::Child {
                 id: str_of(p, "teammate_name")
@@ -292,6 +389,7 @@ impl Adapter for Claude {
                     .to_owned(),
                 kind: Some("teammate".into()),
                 running: false,
+                summary: None,
             }),
             "TaskCompleted" => {
                 let what = str_of(p, "task_subject")

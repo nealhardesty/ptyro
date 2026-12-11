@@ -145,3 +145,135 @@ async fn coming_back_after_a_while_is_said_once() {
     d.human_seen(Some(ClientKind::Tui));
     assert_eq!(home(&d, None).await.away, Some(away));
 }
+
+#[tokio::test]
+async fn home_activity_and_mission_telemetry_flow_end_to_end() {
+    use ptyro_core::home::ActivityFilter;
+    use ptyro_core::session::SessionKind;
+    use ptyro_core::status::{
+        AgentStatus, Confidence, SessionStep, Signal, SignalSource, Sourced, StepStatus,
+    };
+    use ptyro_core::{SessionId, TermSize};
+
+    let t = tempfile::tempdir().unwrap();
+    let d = daemon(&t, "");
+    let tr_path = t.path().join("claude-transcript.jsonl");
+    std::fs::write(
+        &tr_path,
+        concat!(
+            r#"{"type":"assistant","timestamp":"2026-12-10T10:00:00Z","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"cd /w && git push origin feat"}}]}}"#,
+            "\n",
+            r#"{"type":"user","timestamp":"2026-12-10T10:00:01Z","message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":true,"content":"rejected\nExit code 1"}]}}"#,
+            "\n"
+        ),
+    )
+    .unwrap();
+
+    let sp = crate::session::Spawned {
+        argv: vec!["sleep".into(), "30".into()],
+        exec: None,
+        kind: SessionKind::Agent,
+        name: "mission-1".into(),
+        cwd: t.path().to_path_buf(),
+        size: TermSize::new(80, 24),
+        env: d.base_env(),
+        client_env: Default::default(),
+        scrollback: 100,
+        place: crate::session::Place {
+            profile: "default".into(),
+            project: Some("p1".into()),
+            agent: Some("claude".into()),
+            ..Default::default()
+        },
+        launch: serde_json::Value::Null,
+        adapter: Some("claude".into()),
+        conversation: None,
+        dangerous: false,
+        stale_after_ms: 60_000,
+        record: None,
+    };
+    let s = crate::session::Session::spawn(SessionId::new(), sp, d.hub()).unwrap();
+    s.meta.locked().transcript = Some(tr_path);
+    d.insert_session_for_test(Arc::clone(&s));
+
+    // Mark human seen, then advance turns, subagents, steps, and context %.
+    d.mark_human_seen_session(&s);
+    d.run_feed(crate::session::Feed::Signals(
+        s.id,
+        vec![
+            Sourced {
+                signal: Signal::status(AgentStatus::Working),
+                source: SignalSource::Hook,
+                confidence: Confidence::High,
+            },
+            Sourced {
+                signal: Signal::Steps {
+                    steps: vec![SessionStep {
+                        title: "Wire daemon".into(),
+                        status: StepStatus::InProgress,
+                    }],
+                },
+                source: SignalSource::Hook,
+                confidence: Confidence::High,
+            },
+            Sourced {
+                signal: Signal::Child {
+                    id: "sub-1".into(),
+                    kind: Some("Explore".into()),
+                    running: true,
+                    summary: Some("Scan files".into()),
+                },
+                source: SignalSource::Hook,
+                confidence: Confidence::High,
+            },
+            Sourced {
+                signal: Signal::Child {
+                    id: "sub-1".into(),
+                    kind: Some("Explore".into()),
+                    running: false,
+                    summary: None,
+                },
+                source: SignalSource::Hook,
+                confidence: Confidence::High,
+            },
+        ],
+    ))
+    .await;
+    s.meta.locked().turns += 2;
+    d.statusline(&s.id.full(), &serde_json::json!({"context_window": {"used_percentage": 64.2}}))
+        .unwrap();
+
+    let v = home(&d, None).await;
+    assert_eq!(v.missions.len(), 1);
+    let m = &v.missions[0];
+    assert_eq!(m.session_name.as_deref(), Some("mission-1"));
+    assert_eq!(m.context_percent, Some(64));
+    assert_eq!(m.steps.len(), 1);
+    assert_eq!(m.subagents.len(), 1, "finished subagent retained");
+    assert!(!m.subagents[0].running && m.subagents[0].ended_ms.is_some());
+    assert_eq!(m.subagents[0].summary.as_deref(), Some("Scan files"));
+    let ss = m.since_seen.as_ref().expect("since_seen deltas");
+    assert_eq!(ss.turns, 2);
+    assert_eq!(ss.subagents_done, 1);
+
+    // HomeActivity returns paired entries with risky + failed detection.
+    let Reply::HomeActivity { activity } = d
+        .home_activity(&s.id.full(), Some(ActivityFilter::Attention), Caller::default())
+        .await
+        .unwrap()
+    else {
+        panic!("expected HomeActivity reply")
+    };
+    assert!(activity.available);
+    assert_eq!(activity.counts.commands, 1);
+    assert_eq!(activity.counts.failures, 1);
+    assert_eq!(activity.counts.risky, 1);
+    assert_eq!(activity.entries.len(), 1);
+    assert_eq!(activity.entries[0].title, "git push origin feat");
+
+    // Private sessions are refused for HomeRefreshBrief.
+    s.meta.locked().place.private = true;
+    assert!(d.home_refresh_brief(Some(s.id.full()), Caller::default()).is_err());
+
+    let _ = s.kill(Some(9)).await;
+}

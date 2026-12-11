@@ -728,6 +728,8 @@ mod tests {
             pane: None,
             layout: None,
             state_token: None,
+            steps: vec![],
+            context_percent: None,
         };
         let mut r = StatusRecord::new(status, Confidence::High, SignalSource::Hook);
         r.since_ms = since;

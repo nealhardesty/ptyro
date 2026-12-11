@@ -530,6 +530,14 @@ pub enum Pending {
     HomeView,
     /// The view a bare `ptyro` asks for as it starts: home opens on it if it has a row.
     HomeStart,
+    /// On-demand Activity X-Ray for the selected Mission Card (`home.rs`).
+    HomeActivity(String, ptyro_core::home::ActivityFilter),
+    /// Return-from-away Executive Standup (`home.rs`, Wave 2).
+    HomeStandup,
+    /// Read-only "Ask Your Fleet" Q&A (`home.rs`, Wave 2).
+    FleetAsk,
+    /// Cross-Vendor Second Opinion for a mission session (`home.rs`, Wave 2).
+    SecondOpinion(String),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -2283,6 +2291,12 @@ impl App {
             (Pending::Home, Err(_)) => self.show_home(Vec::new()),
             (Pending::HomeView, res) => self.home_got(res),
             (Pending::HomeStart, res) => self.home_started(res),
+            (Pending::HomeActivity(session, filter), res) => {
+                self.home_activity_got(session, filter, res)
+            }
+            (Pending::HomeStandup, res) => self.home_standup_got(res),
+            (Pending::FleetAsk, res) => self.home_ask_got(res),
+            (Pending::SecondOpinion(session), res) => self.home_opinion_got(session, res),
             (Pending::Discovered(then), Ok(Reply::Paths { paths })) => {
                 self.open_add_project(paths, then)
             }
@@ -3006,6 +3020,11 @@ impl App {
                 );
                 self.toast("everything put away on home is back");
             }
+            "home.layout" => self.home_toggle_layout(),
+            "home.refresh_brief" => self.home_refresh_brief(),
+            "home.standup" => self.home_toggle_standup(),
+            "home.ask" => self.home_open_ask(),
+            "home.opinion" => self.home_second_opinion(),
             "app.about" => self.open_about(),
             a if a.starts_with("kb.") => self.library_action(a),
             "health" => self.open_health(),

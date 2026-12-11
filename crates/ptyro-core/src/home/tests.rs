@@ -547,3 +547,260 @@ fn the_view_crosses_the_wire() {
     assert_eq!(serde_json::from_str::<HomeView>(&json).unwrap(), v);
     assert!(json.contains(r#""section":"needs""#) && json.contains(r#""next":"answer""#));
 }
+
+#[test]
+fn multi_agent_same_project_produces_separate_ranked_mission_cards() {
+    let mut inp = inputs(&["ptyro", "quiet-proj"]);
+    inp.workspaces = vec![WorkspaceInfo {
+        id: "ws1".into(),
+        machine: None,
+        name: "work".into(),
+        profile: "work".into(),
+        notify: "all".into(),
+        projects: vec!["ptyro".into()],
+        created_ms: 0,
+    }];
+    let wt1 = worktree(
+        "wt-a",
+        "ptyro",
+        RepoStatus {
+            branch: Some("feat/a".into()),
+            insertions: 120,
+            deletions: 15,
+            modified: 2,
+            modified_files: vec!["src/shared.rs".into(), "src/a.rs".into()],
+            ..RepoStatus::default()
+        },
+    );
+    let wt2 = worktree(
+        "wt-b",
+        "ptyro",
+        RepoStatus {
+            branch: Some("feat/b".into()),
+            insertions: 40,
+            deletions: 5,
+            modified: 2,
+            modified_files: vec!["src/shared.rs".into(), "src/b.rs".into()],
+            ..RepoStatus::default()
+        },
+    );
+    inp.worktrees = vec![wt1, wt2];
+
+    let mut s1 = session("agent-a", Some("ptyro"));
+    s1.worktree = Some("wt-a".into());
+    s1.model = Some("claude-opus-4-6".into());
+    s1.profile = "work".into();
+    s1.task = Some("Build Mission Control".into());
+    status(&mut s1, AgentStatus::Working, None, 2 * MIN);
+
+    let mut s2 = session("agent-b", Some("ptyro"));
+    s2.worktree = Some("wt-b".into());
+    s2.model = Some("gpt-5".into());
+    s2.agent = Some("codex".into());
+    s2.profile = "work".into();
+    status(&mut s2, AgentStatus::Blocked, Some("permission"), 5 * MIN);
+    attention(&mut s2, AttentionKind::Blocked, "wants permission: Bash(git push)", 5 * MIN);
+
+    let id1 = s1.id.full();
+    let id2 = s2.id.full();
+    inp.extras.insert(
+        id1.clone(),
+        SessionExtras {
+            context_percent: Some(58),
+            steps: vec![
+                crate::status::SessionStep {
+                    title: "Wire core types".into(),
+                    status: crate::status::StepStatus::Done,
+                },
+                crate::status::SessionStep {
+                    title: "Wire daemon".into(),
+                    status: crate::status::StepStatus::InProgress,
+                },
+            ],
+            brief: Some(MissionBrief {
+                goal: "Synthesized goal".into(),
+                summary: "Core types done; wiring daemon now.".into(),
+                steps: vec![crate::status::SessionStep {
+                    title: "Fallback step".into(),
+                    status: crate::status::StepStatus::Pending,
+                }],
+                next_steps: vec!["Run cargo test".into()],
+                needs_from_you: None,
+                flags: vec!["goal_drifted".into()],
+                at_ms: NOW - MIN,
+                source: BriefSource::Summarizer,
+            }),
+            since_seen: Some(SinceSeen {
+                seen_ms: NOW - 10 * MIN,
+                turns: 3,
+                files_changed: 2,
+                subagents_done: 1,
+            }),
+            quota_high: Some(88),
+            ..SessionExtras::default()
+        },
+    );
+    inp.extras.insert(
+        id2.clone(),
+        SessionExtras {
+            recent_tool_calls: vec![crate::status::ToolCallSample {
+                at_ms: NOW - MIN,
+                name: "Bash".into(),
+                summary: "git push origin feat/b".into(),
+                failed: false,
+                risky: true,
+                subagent: None,
+            }],
+            ..SessionExtras::default()
+        },
+    );
+    inp.sessions = vec![seen(s1), seen(s2)];
+
+    let v = build(&inp);
+    assert_eq!(v.missions.len(), 2);
+    // Blocked mission ranks before Working mission.
+    assert_eq!(v.missions[0].session_name.as_deref(), Some("agent-b"));
+    assert_eq!(v.missions[0].section, Section::Needs);
+    assert_eq!(v.missions[1].session_name.as_deref(), Some("agent-a"));
+    assert_eq!(v.missions[1].section, Section::Working);
+
+    // Identity, git, native steps winning over brief steps, flags, and collision radar.
+    let a = &v.missions[1];
+    assert_eq!(a.project_name, "ptyro");
+    assert_eq!(a.workspace.as_deref(), Some("work"));
+    assert_eq!(a.worktree_name.as_deref(), Some("wt-a"));
+    assert_eq!(a.branch.as_deref(), Some("feat/a"));
+    assert_eq!(a.context_percent, Some(58));
+    assert_eq!(a.diffstat.as_deref(), Some("+120 -15"));
+    assert_eq!(a.goal, "Synthesized goal");
+    assert_eq!(a.steps.len(), 2, "native steps win over brief steps");
+    assert_eq!(a.steps[0].title, "Wire core types");
+    assert_eq!(a.since_seen.as_ref().map(|s| s.turns), Some(3));
+    assert!(a.flags.contains(&MissionFlag::GoalDrifted));
+    assert!(a.flags.contains(&MissionFlag::QuotaHigh { percent: 88 }));
+    assert!(a.flags.iter().any(|f| matches!(
+        f,
+        MissionFlag::Collision { other_session, files }
+            if other_session == "agent-b" && files == &vec!["src/shared.rs".to_owned()]
+    )));
+    assert!(v.missions[0].flags.iter().any(|f| matches!(
+        f,
+        MissionFlag::RiskyCmd { command } if command.contains("git push")
+    )));
+    assert!(v.missions[0].flags.iter().any(|f| matches!(
+        f,
+        MissionFlag::Collision { other_session, .. } if other_session == "agent-a"
+    )));
+
+    // Text renderers include mission details and quiet project.
+    let txt = mission_text(&v);
+    assert!(txt.contains("NEEDS YOU") && txt.contains("WORKING") && txt.contains("QUIET"));
+    assert!(txt.contains("agent-a") && txt.contains("quiet-proj") && txt.contains("[███░░] 1/2"));
+    let dos = dossier_text(a, None);
+    assert!(dos.contains("MISSION: agent-a") && dos.contains("SINCE YOU LOOKED"));
+}
+
+#[test]
+fn brief_steps_are_used_when_native_steps_are_empty() {
+    let mut inp = inputs(&["p"]);
+    let mut s = session("s", Some("p"));
+    status(&mut s, AgentStatus::Working, None, MIN);
+    let id = s.id.full();
+    inp.extras.insert(
+        id,
+        SessionExtras {
+            brief: Some(MissionBrief {
+                goal: "Refactor parser".into(),
+                summary: "In progress".into(),
+                steps: vec![crate::status::SessionStep {
+                    title: "Parse tokens".into(),
+                    status: crate::status::StepStatus::Done,
+                }],
+                at_ms: NOW,
+                source: BriefSource::Summarizer,
+                ..MissionBrief::default()
+            }),
+            ..SessionExtras::default()
+        },
+    );
+    inp.sessions = vec![seen(s)];
+    let v = build(&inp);
+    assert_eq!(v.missions[0].steps.len(), 1);
+    assert_eq!(v.missions[0].steps[0].title, "Parse tokens");
+    assert_eq!(v.missions[0].brief_source, BriefSource::Summarizer);
+}
+
+#[test]
+fn spin_detector_flags_repeated_failures_and_edit_loops() {
+    use crate::status::ToolCallSample;
+    let fail = |cmd: &str| ToolCallSample {
+        at_ms: NOW,
+        name: "Bash".into(),
+        summary: cmd.into(),
+        failed: true,
+        risky: false,
+        subagent: None,
+    };
+    assert_eq!(detect_spin(&[fail("cargo test"), fail("cargo test")]), None);
+    assert!(detect_spin(&[fail("cargo test"), fail("cargo test"), fail("cargo test")]).is_some());
+
+    let edit = |path: &str| ToolCallSample {
+        at_ms: NOW,
+        name: "Edit".into(),
+        summary: path.into(),
+        failed: false,
+        risky: false,
+        subagent: None,
+    };
+    let ok_cmd = ToolCallSample {
+        at_ms: NOW,
+        name: "Bash".into(),
+        summary: "cargo test".into(),
+        failed: false,
+        risky: false,
+        subagent: None,
+    };
+    assert!(
+        detect_spin(&[
+            edit("src/lib.rs"),
+            edit("src/lib.rs"),
+            edit("src/lib.rs"),
+            edit("src/lib.rs")
+        ])
+        .is_some()
+    );
+    // A passing command resets the edit-loop detector.
+    assert_eq!(
+        detect_spin(&[
+            edit("src/lib.rs"),
+            edit("src/lib.rs"),
+            edit("src/lib.rs"),
+            ok_cmd,
+            edit("src/lib.rs"),
+        ]),
+        None
+    );
+}
+
+#[test]
+fn uncommitted_worktree_without_live_session_becomes_a_mission_card() {
+    let mut inp = inputs(&["p"]);
+    inp.worktrees = vec![worktree(
+        "wt-orphan",
+        "p",
+        RepoStatus {
+            modified: 2,
+            insertions: 10,
+            deletions: 2,
+            modified_files: vec!["README.md".into()],
+            ..RepoStatus::default()
+        },
+    )];
+    let v = build(&inp);
+    assert_eq!(v.missions.len(), 1);
+    assert_eq!(v.missions[0].key, "w:wt-orphan");
+    assert_eq!(v.missions[0].section, Section::Hanging);
+    assert_eq!(v.missions[0].next, Next::Commit);
+    assert_eq!(v.missions[0].diffstat.as_deref(), Some("+10 -2"));
+    assert_eq!(v.missions[0].modified_files, vec!["README.md"]);
+}

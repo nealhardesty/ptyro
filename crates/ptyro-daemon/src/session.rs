@@ -9,7 +9,7 @@
 //! Clients never block any of them; they read the terminal under a short lock to build frames.
 
 use ptyro_core::sync::MutexExt;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -155,6 +155,52 @@ pub struct Meta {
     /// an image without SHELLS is byte for byte what it was.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shelf: Option<Shelf>,
+    // ── Home Mission Control live telemetry (memory only, never stored in ptyro.db, HOME2.1–2.2) ──
+    /// Live checklist steps reported by agent hooks.
+    #[serde(skip)]
+    pub steps: Vec<ptyro_core::status::SessionStep>,
+    /// Per-session context window percentage from statusline relay.
+    #[serde(skip)]
+    pub context_percent: Option<u8>,
+    /// Last time a human client viewed/focused this session.
+    #[serde(skip)]
+    pub last_human_seen_ms: u64,
+    /// Completed turn count at `last_human_seen_ms`.
+    #[serde(skip)]
+    pub seen_turns: u32,
+    /// Completed subagent count at `last_human_seen_ms`.
+    #[serde(skip)]
+    pub seen_subagents_done: u32,
+    /// Dirty file count at `last_human_seen_ms`.
+    #[serde(skip)]
+    pub seen_files: u32,
+    /// Recent tool calls (capped at 20) for deterministic spin and risky-command detection.
+    #[serde(skip)]
+    pub recent_tool_calls: VecDeque<ptyro_core::status::ToolCallSample>,
+    /// Recent tool call IDs aligned with `recent_tool_calls` for pairing `ToolResult`.
+    #[serde(skip)]
+    pub recent_tool_ids: VecDeque<Option<String>>,
+    /// Clean-room Living Mission Brief (HOME2.2).
+    #[serde(skip)]
+    pub brief: Option<ptyro_core::home::MissionBrief>,
+    /// Whether a clean-room brief refresh is currently queued or running.
+    #[serde(skip)]
+    pub brief_refreshing: bool,
+    /// Tool calls observed in the current turn (for substantive-turn check).
+    #[serde(skip)]
+    pub brief_turn_tools: u32,
+    /// When the current turn started (for substantive-turn check).
+    #[serde(skip)]
+    pub brief_turn_started_ms: u64,
+    /// When the last brief finished/ran (for 20s debounce).
+    #[serde(skip)]
+    pub brief_last_run_ms: u64,
+    /// Set when an automatic brief was paused due to 5h usage >= `home.brief_quota_limit`.
+    #[serde(skip)]
+    pub brief_quota_high: Option<u8>,
+    /// Cross-vendor second opinion cache (Wave 2 slot).
+    #[serde(skip)]
+    pub second_opinion: Option<ptyro_core::home::SecondOpinion>,
 }
 
 /// A loose session's place in its workspace's SHELLS (SPEC §23): its number, and the rest that
@@ -396,6 +442,21 @@ fn new_meta(
         last_reply: None,
         transcript: None,
         shelf: None,
+        steps: Vec::new(),
+        context_percent: None,
+        last_human_seen_ms: 0,
+        seen_turns: 0,
+        seen_subagents_done: 0,
+        seen_files: 0,
+        recent_tool_calls: VecDeque::new(),
+        recent_tool_ids: VecDeque::new(),
+        brief: None,
+        brief_refreshing: false,
+        brief_turn_tools: 0,
+        brief_turn_started_ms: 0,
+        brief_last_run_ms: 0,
+        brief_quota_high: None,
+        second_opinion: None,
     }
 }
 
@@ -662,6 +723,8 @@ impl Session {
             pane: meta.shelf.as_ref().map(Shelf::pane),
             layout: meta.shelf.as_ref().and_then(|f| f.layout.clone()),
             state_token: Some(state_token),
+            steps: meta.steps.clone(),
+            context_percent: meta.context_percent,
         }
     }
 
