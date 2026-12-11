@@ -111,13 +111,13 @@ async fn home_ranks_a_project_by_what_is_live_and_then_by_what_is_remembered() {
             && dossier.contains("ACTIVITY X-RAY"),
         "{dossier}"
     );
-    let dossier_json = w.json(&["home", "post", "--activity", "commands", "--json"]);
+    let dossier_json = w.json(&["home", "post", "--xray", "commands", "--json"]);
     assert_eq!(dossier_json["mission"]["session_name"], "post");
     assert_eq!(dossier_json["mission"]["project_name"], "blog");
     assert!(dossier_json["activity"].is_object(), "{dossier_json:#}");
-    let bad_filter = w.cli(&["home", "post", "--activity", "bogus"]);
+    let bad_filter = w.cli(&["home", "post", "--xray", "bogus"]);
     assert!(!bad_filter.status.success());
-    assert!(String::from_utf8_lossy(&bad_filter.stderr).contains("unknown --activity filter"));
+    assert!(String::from_utf8_lossy(&bad_filter.stderr).contains("unknown --xray filter"));
 
     // The session goes; what it ended on stays known.
     let gone = w.out(&["rm", "--stop", "-y", "post"]);

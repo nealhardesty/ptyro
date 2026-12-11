@@ -1044,7 +1044,7 @@ enum Cmd {
         refresh: bool,
         /// Filter Activity X-Ray entries on `ptyro home <session>`: all, commands, files, attention
         #[arg(long, value_name = "FILTER")]
-        activity: Option<String>,
+        xray: Option<String>,
         /// Show or refresh the read-only Return-from-Away Executive Standup for a profile
         #[arg(long)]
         standup: bool,
@@ -1055,7 +1055,7 @@ enum Cmd {
         #[arg(long, requires = "target")]
         second_opinion: bool,
         /// Reviewer agent for `--second-opinion` (default: auto cross-vendor)
-        #[arg(long, requires = "second_opinion", add = ArgValueCandidates::new(complete::agents))]
+        #[arg(short, long, requires = "second_opinion", add = ArgValueCandidates::new(complete::agents))]
         agent: Option<String>,
         /// Put the target's next thing away until it changes (only what was left hanging)
         #[arg(long, requires = "target")]

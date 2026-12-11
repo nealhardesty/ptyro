@@ -5,7 +5,7 @@
 //! usage at the bottom. `--projects` renders the classic project-grouped table.
 //!
 //! `ptyro home <session>` opens a session's full Mission Dossier and honest Activity X-Ray
-//! (`--activity all|commands|files|attention`). `ptyro home <project>` unfolds a project's trail:
+//! (`--xray all|commands|files|attention`). `ptyro home <project>` unfolds a project's trail:
 //! where it was left off, what happened there lately, and its hot files.
 
 use std::io::IsTerminal;
@@ -28,7 +28,7 @@ pub struct Args {
     pub projects: bool,
     pub missions: bool,
     pub refresh: bool,
-    pub activity: Option<String>,
+    pub xray: Option<String>,
     pub standup: bool,
     pub profile: Option<String>,
     pub second_opinion: bool,
@@ -151,10 +151,10 @@ fn find_mission<'a>(view: &'a HomeView, word: &str) -> Option<&'a MissionCard> {
 }
 
 pub async fn run(ctx: &Ctx, a: Args) -> Result<i32, Error> {
-    let filter = match a.activity.as_deref() {
+    let filter = match a.xray.as_deref() {
         Some(raw) => ActivityFilter::parse(raw).ok_or_else(|| {
             Error::invalid(format!(
-                "unknown --activity filter {raw:?} (expected all, commands, files, or attention)"
+                "unknown --xray filter {raw:?} (expected all, commands, files, or attention)"
             ))
         })?,
         None => ActivityFilter::All,
