@@ -335,11 +335,15 @@ impl Row {
         };
         for g in &self.glyphs[..end] {
             let id = table.id(g.style, defs);
-            if !runs.last().is_some_and(|r| r.style == id && r.wide == g.wide) {
-                flush(&mut runs, &mut lens, &mut clustered);
-                runs.push(Run { style: id, text: String::new(), wide: g.wide, clusters: None });
-            }
-            let run = runs.last_mut().expect("just pushed");
+            let run = match runs.last_mut() {
+                Some(r) if r.style == id && r.wide == g.wide => r,
+                _ => {
+                    flush(&mut runs, &mut lens, &mut clustered);
+                    runs.push(Run { style: id, text: String::new(), wide: g.wide, clusters: None });
+                    let at = runs.len() - 1;
+                    &mut runs[at]
+                }
+            };
             run.text.push(g.c);
             run.text.extend(&g.marks);
             lens.push(1 + g.marks.len() as u8);
