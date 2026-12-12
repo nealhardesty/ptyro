@@ -240,6 +240,11 @@ pub trait Adapter: Send + Sync {
         let _ = (bytes, from);
         None
     }
+    /// How copy mode reads this agent's transcript as a conversation (SPEC §5.4a). `None`:
+    /// it can't; copy mode shows the terminal's lines.
+    fn history(&self) -> Option<crate::history::HistoryFormat> {
+        None
+    }
     /// Every conversation the agent kept under its config directory `home`, each with the
     /// id it is known by and its file (the history's backfill, SPEC §25.6.1). Empty for an
     /// agent whose transcripts are not read.

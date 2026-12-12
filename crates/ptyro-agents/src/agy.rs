@@ -498,6 +498,10 @@ impl Adapter for Agy {
         Some(crate::transcript::agy(bytes, from))
     }
 
+    fn history(&self) -> Option<crate::history::HistoryFormat> {
+        Some(crate::history::HistoryFormat::Agy)
+    }
+
     fn conversation_cwd(&self, home: &Path, conversation: &str) -> Option<String> {
         crate::transcript::agy_workspace(home, conversation)
     }

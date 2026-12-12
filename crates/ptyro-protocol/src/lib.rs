@@ -33,7 +33,7 @@ pub struct Version {
 }
 
 /// This build's protocol version. A different `major` is rejected (SPEC §6.3).
-pub const PROTO: Version = Version { major: 1, minor: 67 };
+pub const PROTO: Version = Version { major: 1, minor: 68 };
 
 /// Requests an older ptyro answered and this one no longer has (the pare-down, 2026-11-17;
 /// chats, 2026-12-08): the request's `t`, what went, and when. A client that still sends one is
@@ -570,6 +570,9 @@ pub enum Request {
         addr: String,
         #[serde(default)]
         lines: Option<u32>,
+        /// Which history (SPEC §5.4a); the reply's `doc.source` says which it got.
+        #[serde(default)]
+        view: ptyro_core::screen::ScrollbackView,
     },
     /// Persist a client's view (layout, sidebar…) under `name` (SPEC §11).
     SaveView {

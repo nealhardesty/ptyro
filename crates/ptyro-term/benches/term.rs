@@ -1,5 +1,6 @@
 //! Criterion benches (M8.3, SPEC §18.3): emulator parse throughput, frame building (keyframe
-//! and delta), scrollback documents, and the handoff image. `make criterion`.
+//! and delta), scrollback documents (the terminal's and an agent's conversation), and the
+//! handoff image. `make criterion`.
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use ptyro_core::TermSize;
@@ -95,5 +96,47 @@ fn scrollback(c: &mut Criterion) {
     });
 }
 
-criterion_group!(benches, parse, frames, scrollback);
+/// An agent's conversation drawn as copy mode's history: 2,000 entries, every kind.
+fn conversation(c: &mut Criterion) {
+    use ptyro_core::conversation::{Entry, Said, Shown, Tool};
+    use ptyro_term::conversation::{Look, conversation_doc};
+    let output: String = (0..60).map(|i| format!("test t{i} ... ok\n")).collect();
+    let entries: Vec<Entry> = (0..2_000u64)
+        .map(|i| {
+            let said = match i % 4 {
+                0 => Said::User(format!("please fix bug {i} in the parser and run the tests again")),
+                1 => Said::Assistant(format!(
+                    "## Step {i}\nI'll **fix** `parse()` first.\n```rust\nfn parse() {{}}\n```\n- then test"
+                )),
+                2 => Said::Tool(Tool {
+                    name: "Bash".into(),
+                    title: "cargo test".into(),
+                    shown: Shown::Output(output.clone()),
+                    error: false,
+                }),
+                _ => Said::Tool(Tool {
+                    name: "Edit".into(),
+                    title: "src/parse.rs".into(),
+                    shown: Shown::Diff("@@ -1 +1 @@\n-old line\n+new line\n context".into()),
+                    error: false,
+                }),
+            };
+            Entry { at_ms: 1_700_000_000_000 + i * 1000, said }
+        })
+        .collect();
+    let mut e = AlacrittyEmulator::new(TermSize::new(120, 40), 0);
+    e.feed(b"> ", &mut FeedOutput::default());
+    let screen = ptyro_term::frame::scrollback_doc(&e, 0);
+    let look = Look {
+        cols: 120,
+        utc_offset_s: 0,
+        deep: true,
+        source: ptyro_core::screen::ScrollbackSource::Conversation,
+    };
+    c.bench_function("conversation/doc-2k", |b| {
+        b.iter(|| conversation_doc(&entries, &screen, &look))
+    });
+}
+
+criterion_group!(benches, parse, frames, scrollback, conversation);
 criterion_main!(benches);

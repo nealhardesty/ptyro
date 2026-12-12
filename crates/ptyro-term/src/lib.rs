@@ -8,6 +8,7 @@
 //! - [`sniff`]: the side-channel scanner (OSC 7501, notifications, queries alacritty can't answer).
 
 pub mod capture;
+pub mod conversation;
 pub mod emulator;
 pub mod frame;
 pub mod input;

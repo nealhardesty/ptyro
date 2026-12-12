@@ -506,6 +506,10 @@ const SHELL_STYLE: &[Choice] = &[
     c("drawer", "always a drawer under the focused pane"),
     c("pane", "always a full-sized panel of its own (the default; C-t asks for the drawer)"),
 ];
+const AGENT_SCROLLBACK: &[Choice] = &[
+    c("conversation", "its conversation, read from its transcript, with each tool's output"),
+    c("terminal", "the terminal's own lines (only the screen, for a full-screen agent)"),
+];
 const PROGRESS: &[Choice] = &[
     c("off", "nothing"),
     c("busy", "a spinning ring"),
@@ -651,6 +655,7 @@ pub const SETTINGS: &[Setting] = &[
     s("ui.clock", "interface", Kind::Bool, "Show the time in the status bar."),
     s("ui.load", "interface", Kind::Bool, "Show the load average of the computer ptyro runs on (1, 5 and 15 minutes) in the status bar and the web app's header. It turns amber once it passes the number of CPUs.").also("cpu busy uptime system"),
     s("ui.mouse", "interface", Kind::Bool, "Let ptyro take the mouse: click to focus, wheel to scroll, drag borders. Off leaves it to your terminal, so you can select and copy text with it.").also("click scroll select copy"),
+    s("ui.agent_scrollback", "interface", pick(AGENT_SCROLLBACK), "What scrollback shows for an agent drawing its own full-screen UI (Claude Code, Codex, agy): its conversation, read from its transcript, with each tool's output (the default); or the terminal's own lines, which hold only the screen. Copy mode's Tab switches between the two.").also("copy mode history transcript conversation scroll back read"),
     s("ui.confirm_kill", "interface", Kind::Bool, "Ask before ending a running session: Stop, Kill, and Stop and remove, in the terminal and the web app alike.").also("confirm ask stop kill remove"),
     s("ui.home_at_start", "interface", Kind::Bool, "Open on home: what needs you, what was left hanging, what is being worked on and every profile's usage, a row a project. A bare `ptyro` shows it over your panes (Esc puts it away), and the web app opens on its Home tab. Off, home shows when you ask for it (H in the terminal, the Home tab on the web).").also("home dashboard start landing overview status"),
     s("ui.tint_borders", "interface", Kind::Bool, "Tint pane borders with the session's profile colour."),

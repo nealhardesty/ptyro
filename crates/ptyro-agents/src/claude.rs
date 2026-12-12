@@ -518,6 +518,10 @@ impl Adapter for Claude {
     fn read_transcript(&self, bytes: &[u8], from: u64) -> Option<Transcript> {
         Some(crate::transcript::claude(bytes, from))
     }
+
+    fn history(&self) -> Option<crate::history::HistoryFormat> {
+        Some(crate::history::HistoryFormat::Claude)
+    }
 }
 
 #[cfg(test)]

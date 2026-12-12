@@ -470,6 +470,10 @@ impl Adapter for Codex {
         Some(crate::transcript::codex(bytes, from))
     }
 
+    fn history(&self) -> Option<crate::history::HistoryFormat> {
+        Some(crate::history::HistoryFormat::Codex)
+    }
+
     fn transcript_title(&self, at: &TranscriptAt<'_>) -> Option<String> {
         crate::transcript::codex_title(at)
     }

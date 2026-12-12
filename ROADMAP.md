@@ -53,6 +53,7 @@ Conventions:
 | **HOME** | Home | One look at everything, ranked: what needs you, what was left hanging, what is being worked on and what is quiet, a row a project, with where each was left off (from the knowledge base) and every profile's usage; where a bare `ptyro` and the web app open (done 2026-11-23; the owner's hand check open) |
 | **HOME2** | Home Mission Control | Solve multi-agent context switching: Hybrid Home (active agent Mission Cards with project, workspace, worktree/branch, agent/model, summary on top; quiet projects below), Adaptive Master-Detail Mission Dossier, zero-token X-Ray (native checklists, subagent trees, honest Activity X-Ray, file-collision radar, spin warnings, "since you last looked"), Smart Automatic Clean-Room Living Mission Briefs (Wave 1), and Read-Only Fleet Chief-of-Staff Overwatch (Return-from-Away Standup, "Ask Your Fleet", 1-key Cross-Vendor Second Opinion; Wave 2) (decided 2026-12-10; SPEC §26.11–§26.17) |
 | **TABS** | Machine and profile tabs | A strip of tabs over the sidebar, one per machine and profile in use (and `all`), each with what needs you; the sidebar lists the chosen tab's workspaces and the sessions running as its profile; in the TUI, the web and `ptyro ls` (done 2026-11-25) |
+| **ASB** | An agent's scrollback | `C-q [` on a full-screen agent (Claude Code, Codex, agy) scrolls back through its conversation, read from its transcript with each tool's output, above the live screen; the same in the web's scrollback and `ptyro read --scrollback` (done 2026-12-11) |
 | **Backlog** | Later / maybe | Editor, tasks, jj, libghostty, relay, … |
 
 Critical path: **M0 → M1 → M2 → M3 → M4** gives a daily-driver. M5 can interleave with M3/M4.
@@ -4042,6 +4043,31 @@ picks one machine and profile; the workspaces stay in the tree on the left, now 
 the sessions running as `me` (a `me` session in a `work` workspace shows under its workspace
 there, and not in `[work]`); the same in the web and with `ptyro ls --profile me`; with one
 machine and one profile no strip is drawn.
+
+---
+
+## ASB — An agent's scrollback (decided 2026-12-11 by the owner; built 2026-12-11)
+
+**Goal:** copy mode on a full-screen agent finds only the screen already shown: the alternate
+screen keeps no history. Show the conversation instead (RESEARCH R-UX-54; SPEC §5.4a).
+
+**Decided by the owner (2026-12-11):** read the agent's transcript (not a tape of the screen, not
+scrolling the agent); only the scrollback changes, never the live screen; tool output is shown
+(folded to 150 + 50 lines, a file read as its line count, an edit as a diff); private sessions are
+shown (showing stores nothing); paired devices get it redacted; a gone file falls back to
+`kb.db`; the mouse wheel stays the agent's.
+
+- [x] **ASB.1 The conversation as scrollback** — M. `ptyro_core::conversation`; the incremental
+  readers `ptyro_agents::history` (claude, codex, agy, tool results paired with their calls);
+  the renderer `ptyro_term::conversation`; the daemon's `ReadScrollback{view}` with a reader cached
+  per session, the `kb.db` fallback and redaction for devices (protocol 1.68); `[ui]
+  agent_scrollback`; copy mode's `Tab` and its badge in the TUI; the same switch on the web's two
+  scrollbacks; `ptyro read --scrollback --source`. *Done (2026-12-11).*
+
+**Done when:** in a Claude session on its full-screen renderer, `C-q [` shows the earlier turns
+with their tool output, `]` / `[` jump between your prompts, `/` finds a word from a tool's output,
+`y` copies it, `Tab` shows the terminal's lines; the web's scrollback and `ptyro read
+--scrollback` show the same.
 
 ---
 

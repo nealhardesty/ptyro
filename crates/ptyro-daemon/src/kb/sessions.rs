@@ -101,13 +101,13 @@ pub(super) struct Piece {
 }
 
 #[cfg(unix)]
-fn file_id(m: &std::fs::Metadata) -> (u64, u64) {
+pub(crate) fn file_id(m: &std::fs::Metadata) -> (u64, u64) {
     use std::os::unix::fs::MetadataExt;
     (m.dev(), m.ino())
 }
 
 #[cfg(not(unix))]
-fn file_id(_: &std::fs::Metadata) -> (u64, u64) {
+pub(crate) fn file_id(_: &std::fs::Metadata) -> (u64, u64) {
     (0, 0)
 }
 
@@ -467,17 +467,7 @@ impl Daemon {
         let db = self.kb_db()?;
         let passed = self.kb_gate(&db, &t.uri, &t.facts).await?;
         let item = db.item_by_uri(t.uri.clone()).await.map_err(store_err)?;
-        // The agent's folder under the session's profile, as its launch found it.
-        let home = match &t.stamp.profile {
-            Some(profile) => {
-                let plan = self.profile_plan(profile).await?;
-                ptyro_agents::dir_var(&t.adapter)
-                    .and_then(|var| plan.set.iter().find(|(k, _)| k == var))
-                    .map(|(_, dir)| PathBuf::from(dir))
-            }
-            None => None,
-        }
-        .or_else(|| ptyro_agents::default_dir(&t.adapter));
+        let home = self.agent_home(&t.adapter, t.stamp.profile.as_deref()).await?;
         let piece = {
             let cursor = from.or_else(|| item.as_ref().and_then(|i| i.cursor.clone()));
             let (adapter, conversation) = (t.adapter.clone(), t.conversation.clone());

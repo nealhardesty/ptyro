@@ -13,6 +13,7 @@ pub mod claude;
 pub mod codex;
 pub mod detect;
 pub mod glob;
+pub mod history;
 pub mod locate;
 pub mod others;
 pub mod own;

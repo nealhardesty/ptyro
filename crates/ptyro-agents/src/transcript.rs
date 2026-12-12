@@ -91,7 +91,7 @@ pub(crate) fn inside(path: &Path, dir: &Path) -> bool {
 /// The complete lines of `bytes`, each with the offset in the file it starts at (`bytes`
 /// starts at `from`); the offset after the last of them. A line that is too long or not
 /// UTF-8 is passed over.
-fn lines(bytes: &[u8], from: u64, mut each: impl FnMut(&str, u64)) -> u64 {
+pub(crate) fn lines(bytes: &[u8], from: u64, mut each: impl FnMut(&str, u64)) -> u64 {
     let mut at = 0;
     while let Some(n) = bytes[at..].iter().position(|b| *b == b'\n') {
         let line = &bytes[at..at + n];
@@ -145,12 +145,12 @@ pub fn iso_ms(s: &str) -> Option<u64> {
     u64::try_from(secs * 1000 + ms).ok()
 }
 
-fn stamp(v: &Value) -> u64 {
+pub(crate) fn stamp(v: &Value) -> u64 {
     v["timestamp"].as_str().and_then(iso_ms).unwrap_or(0)
 }
 
 /// The first line of `s`, at most [`TITLE`] characters.
-fn telling(s: &str) -> String {
+pub(crate) fn telling(s: &str) -> String {
     let line = s.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
     if line.chars().count() <= TITLE {
         return line.to_owned();
@@ -160,7 +160,7 @@ fn telling(s: &str) -> String {
 
 /// A tool call in a line: its name and its one telling input (a command, a path, a pattern, a
 /// URL, a query).
-fn tool_title(name: &str, input: &Value) -> String {
+pub(crate) fn tool_title(name: &str, input: &Value) -> String {
     let input = match input {
         // (Codex passes a function's arguments as a JSON string.)
         Value::String(s) => serde_json::from_str(s).unwrap_or(Value::Null),
@@ -211,14 +211,14 @@ fn wrapped(text: &str, tags: &[&str]) -> bool {
 }
 
 /// Text that opens with any `<tag>` at all (for formats that don't say whose a message is).
-fn any_tag(text: &str) -> bool {
+pub(crate) fn any_tag(text: &str) -> bool {
     let Some(rest) = text.trim_start().strip_prefix('<') else { return false };
     let name: String =
         rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
     !name.is_empty() && rest[name.len()..].starts_with('>')
 }
 
-fn between<'a>(text: &'a str, open: &str, close: &str) -> Option<&'a str> {
+pub(crate) fn between<'a>(text: &'a str, open: &str, close: &str) -> Option<&'a str> {
     let rest = text.split_once(open)?.1;
     Some(rest.split_once(close)?.0)
 }
@@ -239,7 +239,7 @@ const CLAUDE_EDITS: [&str; 4] = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
 
 /// The user's own text in a `user` line's string: itself, a slash command as `/name args`, or
 /// nothing when it is a wrapper.
-fn claude_typed(s: &str) -> Option<String> {
+pub(crate) fn claude_typed(s: &str) -> Option<String> {
     if let Some(name) = between(s, "<command-name>", "</command-name>") {
         let args = between(s, "<command-args>", "</command-args>").unwrap_or("").trim();
         return Some(format!("{} {args}", name.trim()).trim().to_owned());
@@ -248,7 +248,7 @@ fn claude_typed(s: &str) -> Option<String> {
 }
 
 /// A compaction's summary without what is said to the model around it.
-fn compact_summary(text: &str) -> &str {
+pub(crate) fn compact_summary(text: &str) -> &str {
     let mut t = text;
     if let Some(i) = t.find("\nIf you need specific details from before compaction") {
         t = &t[..i];
@@ -386,7 +386,7 @@ pub(crate) fn claude_path(at: &TranscriptAt<'_>) -> Option<PathBuf> {
 // ── Codex ───────────────────────────────────────────────────────────────────────────────────
 
 /// The paths a patch names (`*** Add File: a`, `*** Update File: b`, `*** Delete File: c`).
-fn patch_files(patch: &str) -> Vec<&str> {
+pub(crate) fn patch_files(patch: &str) -> Vec<&str> {
     patch
         .lines()
         .filter_map(|l| {
@@ -396,6 +396,67 @@ fn patch_files(patch: &str) -> Vec<&str> {
         })
         .map(str::trim)
         .collect()
+}
+
+/// The paths a `FileChange` item changed.
+pub(crate) fn codex_changed(item: &Value) -> Vec<&str> {
+    item["changes"].as_object().map(|c| c.keys().map(String::as_str).collect()).unwrap_or_default()
+}
+
+/// A tool that ran, from an `item_completed` event's item: its name and its title. `None` for
+/// an item that is not a tool (a message).
+pub(crate) fn codex_item(item: &Value) -> Option<(String, String)> {
+    Some(match item["type"].as_str()? {
+        "CommandExecution" => {
+            ("shell".to_owned(), format!("shell: {}", telling(&command_line(&item["command"]))))
+        }
+        "FileChange" => {
+            ("patch".to_owned(), format!("patch: {}", telling(&codex_changed(item).join(", "))))
+        }
+        "McpToolCall" => {
+            let name = format!(
+                "{}.{}",
+                item["server"].as_str().unwrap_or("mcp"),
+                item["tool"].as_str().unwrap_or("tool")
+            );
+            let title = tool_title(&name, &item["arguments"]);
+            (name, title)
+        }
+        _ => return None,
+    })
+}
+
+/// A tool call as a `response_item` of `kind` names it (for a rollout with no items).
+pub(crate) struct CodexCall<'a> {
+    pub name: &'a str,
+    pub title: String,
+    /// Its input, when that is an `apply_patch` patch.
+    pub patch: Option<&'a str>,
+}
+
+/// A `function_call`, `custom_tool_call`, `local_shell_call` or `web_search_call` payload as a
+/// call; `None` for the `exec` wrapper, whose input is a program.
+pub(crate) fn codex_call<'a>(kind: &str, p: &'a Value) -> Option<CodexCall<'a>> {
+    let name = p["name"].as_str().unwrap_or(match kind {
+        "local_shell_call" => "shell",
+        "web_search_call" => "web_search",
+        _ => "tool",
+    });
+    // (The wrapper every call goes through now: its input is a program.)
+    if kind == "custom_tool_call" && name == "exec" {
+        return None;
+    }
+    let input = ["arguments", "input", "action"]
+        .iter()
+        .map(|k| &p[*k])
+        .find(|v| !v.is_null())
+        .unwrap_or(&Value::Null);
+    let patch = input.as_str().filter(|s| s.contains("*** Begin Patch"));
+    let title = match patch {
+        Some(patch) => format!("{name}: {}", telling(&patch_files(patch).join(", "))),
+        None => tool_title(name, input),
+    };
+    Some(CodexCall { name, title, patch })
 }
 
 /// A piece of a Codex rollout (`<CODEX_HOME>/sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl`),
@@ -451,30 +512,12 @@ pub fn codex(bytes: &[u8], from: u64) -> Transcript {
             }
             ("event_msg", "item_completed") => {
                 let item = &p["item"];
-                let title = match item["type"].as_str() {
-                    Some("CommandExecution") => {
-                        format!("shell: {}", telling(&command_line(&item["command"])))
+                let Some((_, title)) = codex_item(item) else { return };
+                if item["type"] == "FileChange" {
+                    for path in codex_changed(item) {
+                        t.file(path);
                     }
-                    Some("FileChange") => {
-                        let paths: Vec<&str> = item["changes"]
-                            .as_object()
-                            .map(|c| c.keys().map(String::as_str).collect())
-                            .unwrap_or_default();
-                        for path in &paths {
-                            t.file(path);
-                        }
-                        format!("patch: {}", telling(&paths.join(", ")))
-                    }
-                    Some("McpToolCall") => tool_title(
-                        &format!(
-                            "{}.{}",
-                            item["server"].as_str().unwrap_or("mcp"),
-                            item["tool"].as_str().unwrap_or("tool")
-                        ),
-                        &item["arguments"],
-                    ),
-                    _ => return,
-                };
+                }
                 items = true;
                 t.push(ChunkKind::Tool, &id(&item["id"]), &title, at);
             }
@@ -483,31 +526,15 @@ pub fn codex(bytes: &[u8], from: u64) -> Transcript {
                 kind @ ("function_call" | "custom_tool_call" | "local_shell_call"
                 | "web_search_call"),
             ) => {
-                let name = p["name"].as_str().unwrap_or(match kind {
-                    "local_shell_call" => "shell",
-                    "web_search_call" => "web_search",
-                    _ => "tool",
-                });
-                // (The wrapper every call goes through now: its input is a program.)
-                if kind == "custom_tool_call" && name == "exec" {
-                    return;
-                }
-                let input = ["arguments", "input", "action"]
-                    .iter()
-                    .map(|k| &p[*k])
-                    .find(|v| !v.is_null())
-                    .unwrap_or(&Value::Null);
-                let patch = input.as_str().filter(|s| s.contains("*** Begin Patch"));
-                let files: Vec<String> = patch
+                let Some(call) = codex_call(kind, p) else { return };
+                let files: Vec<String> = call
+                    .patch
                     .map(patch_files)
                     .unwrap_or_default()
                     .into_iter()
                     .map(Into::into)
                     .collect();
-                let title = match patch {
-                    Some(_) => format!("{name}: {}", telling(&files.join(", "))),
-                    None => tool_title(name, input),
-                };
+                let title = call.title;
                 let anchor = id(if p["id"].is_string() { &p["id"] } else { &p["call_id"] });
                 let part = Part::new(ChunkKind::Tool, title, at).anchor(anchor);
                 calls.push((t.parts.len(), part, files));

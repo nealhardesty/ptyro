@@ -15,7 +15,7 @@ import "./panel.js";
 import "./library.js";
 import { landOnHome } from "./home.js";
 import { machineChip, stateWords } from "./machines.js";
-import { broadcast, currentTab, followSession, marked, newTask, sessionMenu, setTab, stripTabs, useSessions } from "./sessions.js";
+import { broadcast, currentTab, followSession, marked, newTask, sessionMenu, setTab, stripTabs, switchScroll, useSessions } from "./sessions.js";
 import { offerSetup, setupBanner, setupConnected, setupEvent } from "./settings.js";
 import { altDigitsOn, goShell, listWorkspace, readAltDigits, shellStrip, shellsGroup, shellsWorkspace } from "./shells.js";
 import { apply as showMachine, count, drawn, keepsSession, offlineText, sameScope } from "./machine.js";
@@ -481,6 +481,7 @@ function sessionShell(id) {
         input: (event) => outboxOf(id).type(event),
         outbox: () => outboxOf(id),
         request: (r) => conn.request(r),
+        agent: () => app.sessions.get(id)?.kind === "agent",
         toast,
         changed: render,
     });
@@ -950,6 +951,11 @@ document.addEventListener("keydown", (e) => {
         e.preventDefault();
         newTask();
     }
+    // An agent's scrollback page: its conversation, or the terminal's own lines (SPEC §5.4a).
+    else if (e.key === "v" && route().view === "scroll") {
+        if (switchScroll(route().id ?? ""))
+            e.preventDefault();
+    }
     // SHELLS (SPEC §23.14): a digit shows that shell, on the list and on a shell's page this device
     // only watches (where it may type, every key is the terminal's: Alt+N and the strip switch).
     else if (/^[1-9]$/.test(e.key) && (route().view === "list" || (route().view === "session" && app.sessions.get(route().id ?? "")?.loose))) {
@@ -964,7 +970,7 @@ document.addEventListener("keydown", (e) => {
         setTimeout(() => (searchBox.isConnected ? searchBox : document.querySelector("input.search"))?.focus(), 50);
     }
     else if (e.key === "?")
-        sheet("Keys", [h("dl", { class: "facts" }, ...[["n", "New task"], ["Alt+1…9", "Shell N of SHELLS, from anywhere, while typing in a terminal too (Option on a Mac; Alt+0: shell 10)"], ["1…9", "Shell N of SHELLS (on the list, and a shell's page you only watch)"], ["any key", "On a session you may type to: typed into its terminal (Tab still moves between buttons)"], ["/", "Find a session"], ["g h", "Home"], ["g s", "Sessions"], ["g p", "Projects"], ["g m", "More"], ["Esc", "Close a dialog"]].flatMap(([k, d]) => [h("dt", {}, h("kbd", {}, k)), h("dd", {}, d)]))]);
+        sheet("Keys", [h("dl", { class: "facts" }, ...[["n", "New task"], ["Alt+1…9", "Shell N of SHELLS, from anywhere, while typing in a terminal too (Option on a Mac; Alt+0: shell 10)"], ["1…9", "Shell N of SHELLS (on the list, and a shell's page you only watch)"], ["any key", "On a session you may type to: typed into its terminal (Tab still moves between buttons)"], ["/", "Find a session"], ["v", "On an agent's scrollback page: its conversation, or the terminal's own lines"], ["g h", "Home"], ["g s", "Sessions"], ["g p", "Projects"], ["g m", "More"], ["Esc", "Close a dialog"]].flatMap(([k, d]) => [h("dt", {}, h("kbd", {}, k)), h("dd", {}, d)]))]);
 });
 window.addEventListener("hashchange", () => { takePairCode(); render(); });
 takePairCode();

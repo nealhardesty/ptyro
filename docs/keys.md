@@ -249,16 +249,21 @@ through ptyro too).
 
 ## Copy mode
 
-`Ctrl-Q [` freezes the scrollback so you can read it while output continues.
+`Ctrl-Q [` freezes the scrollback so you can read it while output continues. On an agent
+(Claude Code, Codex, agy) showing its own full-screen UI, the history is its conversation: your
+prompts (`❯`, so `[` / `]` jump between them), its replies, and each tool call with its output,
+above the live screen. The pane's header says which you're reading (`conversation · Tab:
+terminal`) and `Tab` switches. `[ui] agent_scrollback` picks which one copy mode starts in.
 
 | Key | Does |
 |---|---|
 | `h j k l w b e 0 ^ $`, arrows, `Home` / `End` | move (a count works: `5j`) |
 | `H` / `M` / `L` | top / middle / bottom of the screen |
-| `gg` / `G` | top / bottom (`gg` at the top loads older history from the recording) |
+| `gg` / `G` | top / bottom (`gg` at the top loads older history from the recording, or the rest of the conversation) |
 | `C-u` / `C-d`, `C-b` / `C-f` (`PageUp` / `PageDown`), `C-y` / `C-e` | half page / page / line |
 | `/` / `?`, then `n` / `N` | search forward / backward, next / previous match |
-| `[` / `]` (or `{` / `}`) | previous / next shell prompt (bash, zsh, fish and PowerShell sessions) |
+| `[` / `]` (or `{` / `}`) | previous / next shell prompt (bash, zsh, fish and PowerShell sessions), or your previous / next prompt in an agent's conversation |
+| `Tab` | an agent session: switch between its conversation and the terminal's own lines (a conversation the knowledge base kept, its transcript gone, has no tool output) |
 | `v` / `V` / `C-v` | select characters / lines / a block (`o` jumps to the other end) |
 | `y` or `⏎` / `Y` | copy the selection / the line to your terminal's clipboard (works over SSH and in tmux) and to ptyro's paste buffer (`Ctrl-Q ]`); the message says which it reached: the clipboard (the terminal said it takes clipboard writes), the buffer only (it certainly doesn't, with the fix), or both if your terminal allows it (it didn't say) |
 | `q`, `Esc` or `C-c` | leave (`Esc` first clears a selection) |
