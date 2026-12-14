@@ -551,6 +551,10 @@ profile, then start a new session.
 - **CLI:** `ptyro profile new work`, `ptyro profile login work claude`, then
   `ptyro ws new work` (a profile named like the workspace is used; else `--profile P`).
   `ptyro ws set work --profile work` changes it later.
+- **A project can be pinned to a profile**, whichever workspace it is in: Settings (`C`) →
+  This project → `profile` in the TUI, the same on the web (Settings → choose the repository),
+  a project's menu → `project.pin`, or `ptyro project pin myrepo work`. Only new sessions and
+  new worktrees take a new pin. The pin is kept by ptyro, never in the repository.
 - **A project can be in several workspaces** (`ptyro ws add-project WS PROJECT`, or a project's menu →
   `project.workspaces` in the TUI). It shows under each one; a session shows under the workspace
   it started in.

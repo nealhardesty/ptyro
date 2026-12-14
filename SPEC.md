@@ -4800,6 +4800,17 @@ prompts) are **collections**: their fields are the entries whose key reads `agen
   `.ptyro.toml` (committed) or `.ptyro.local.toml` (yours; added to `.git/info/exclude`). Agents,
   profiles, keys and the rest are refused in a repository (§13.1). A value says where it comes
   from (`default`, your config, `.ptyro.toml`, `.ptyro.local.toml`) and the line.
+- **Kept settings** (2026-12-14). A setting may be **kept** by ptyro rather than a file
+  (`Setting.kept`, `kept: true` in the schema): today only `project.profile`, a project's pin
+  (§10.10), in This project. It sits with the repository's settings because that is where
+  someone looks for it. It can't go in a file, because a profile is yours, never a
+  repository's (§13.1), so `settings::set|unset` refuse it with how it is changed. A client
+  shows it with `View::with_pin(pin, profiles)` (origin `kept`, "ptyro (project pin)"; its
+  choices are the profiles, `Source::Profiles`, `default` first) and changes it with
+  `ProjectPin`: the TUI's panel answers `Action::Pin` and its row follows the reply and every
+  `ProjectUpdated`. `config set|unset|get project.profile -p P` pin, unpin and read it.
+  The web's `settings.apply` pins it and answers `kept: true` (no undo entry: no file changed),
+  and its view follows a pin made elsewhere. ⌫ / Reset / Unpin unpins it.
 - **Surfaces**: `ptyro config list|get|set|unset|add|rm|rename|schema` (the CLI; `--project` for
   a repository, `--shared` for the committed file); the TUI's panel, `C-q C` and the palette
   (every setting is a palette entry, `setting ui.theme`); the web's Settings page, over the host

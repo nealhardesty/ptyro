@@ -1698,6 +1698,53 @@ fn the_web_settings_panel_logic_and_calls_work() {
     assert_eq!(made.len(), 1);
     assert_eq!(r["backup"].as_str(), Some(made[0].to_str().unwrap()), "{r}");
     assert_eq!(std::fs::read_to_string(&made[0]).unwrap(), was);
+    // A project's profile is its pin: shown in its view, changed through the daemon, in no file.
+    let repo = w.home().join("pinned");
+    std::fs::create_dir_all(&repo).unwrap();
+    assert!(
+        std::process::Command::new("git")
+            .args(["init", "-q", "-b", "main"])
+            .current_dir(&repo)
+            .status()
+            .unwrap()
+            .success()
+    );
+    w.ok(&["project", "add", repo.to_str().unwrap()]);
+    let pin = |value: Option<&str>| {
+        let change = match value {
+            Some(v) => json!({ "t": "set", "key": "project.profile", "value": v }),
+            None => json!({ "t": "unset", "key": "project.profile" }),
+        };
+        let body = json!({ "op": "settings.apply", "scope": "project", "project": "pinned", "change": change });
+        host(serve.port, Some(&full), &body).1
+    };
+    let entry = |v: &Value| {
+        v["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["key"] == "project.profile")
+            .unwrap()
+            .clone()
+    };
+    let body = json!({ "op": "settings.view", "scope": "project", "project": "pinned" });
+    let v = host(serve.port, Some(&full), &body).1;
+    assert_eq!(entry(&v["reply"])["origin"], "default", "{v}");
+    let offered = &v["reply"]["options"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["source"] == "profiles")
+        .unwrap()["options"];
+    assert_eq!(offered[0][0], "default", "{offered}");
+    let r = pin(Some("default"));
+    assert_eq!((&r["reply"]["changed"], &r["reply"]["kept"]), (&json!(true), &json!(true)), "{r}");
+    assert_eq!(entry(&r["reply"]["view"])["origin"], "kept", "{r}");
+    assert!(w.ok(&["project", "show", "pinned", "--json"]).contains("\"pin\": \"default\""));
+    assert!(!repo.join(".ptyro.local.toml").exists() && !repo.join(".ptyro.toml").exists());
+    assert_eq!(pin(Some("nope"))["error"]["code"], "not_found", "an unknown profile is refused");
+    let r = pin(None);
+    assert_eq!(entry(&r["reply"]["view"])["origin"], "default", "{r}");
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

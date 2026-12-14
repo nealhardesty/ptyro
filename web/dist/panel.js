@@ -130,12 +130,15 @@ async function change(scope, op, label, opts = {}) {
                 st.project = r.view;
         }
         opts.at?.("");
-        if (r.changed) {
+        // A pin (`kept`) is no file's: nothing to undo or read again (unpinning puts it back).
+        if (r.changed && !r.kept) {
             st.undo.push({ scope, shared, project, text: r.before, after: r.after ?? "", label });
             if (st.undo.length > 40)
                 st.undo.shift();
             // The raw file editor reads the file again next time.
             cfgChanged();
+        }
+        if (r.changed) {
             const key = String(op.key ?? op.path ?? "");
             if (r.apply === "restart")
                 st.restart.add(key);
@@ -238,7 +241,7 @@ function card(e, s, scope, view) {
     const from = `${ORIGIN[e.origin]}${e.line ? `, line ${e.line}` : ""}`;
     const head = h("div", { class: "set-head" }, h("label", { for: id }, labelOf(e.key, !!e.member)), e.changed ? badge("changed", "info") : null, s.apply !== "live" ? badge(APPLY[s.apply], "warn") : null);
     return h("div", { class: `set${e.changed ? " changed" : ""}`, "data-key": e.key }, head, h("p", { class: "set-help" }, s.help), ctl.el, err, h("div", { class: "set-foot" }, h("span", {}, `default ${withUnit(e.default_shown, s.unit)} · from ${from}`), e.origin !== "default" ? h("button", { class: "small", title: tip("settings.reset"), onclick: async () => { if (await reset())
-            refresh(); } }, "Reset") : null, scope === "user" && e.line && e.origin !== "default" ? h("button", { class: "small", title: tip("settings.file"), onclick: () => editConfigAt(e.line) }, "In the file") : null));
+            refresh(); } }, e.origin === "kept" ? "Unpin" : "Reset") : null, scope === "user" && e.line && e.origin !== "default" ? h("button", { class: "small", title: tip("settings.file"), onclick: () => editConfigAt(e.line) }, "In the file") : null));
 }
 function control(e, s, scope, view, id, commit, reset, showErr) {
     const k = s.kind;
@@ -890,6 +893,11 @@ function settingsView(rest) {
             seenProjects = data.projects.size;
             page.paint();
         }
+        // The project pinned elsewhere (its menu, the CLI, the TUI): its row follows.
+        const pin = data.projects.get(st.projectId)?.pin ?? null;
+        const shown = st.project?.entries.find((x) => x.key === "project.profile");
+        if (shown && (shown.value ?? null) !== pin && !st.loading)
+            void load();
     }
     for (const stale of page.el.querySelectorAll(":scope > .offline"))
         stale.remove();

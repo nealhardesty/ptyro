@@ -36,7 +36,13 @@ impl T {
         let proj = project.then(|| {
             let root = dir.path().join("repo");
             std::fs::create_dir_all(root.join(".git")).unwrap();
-            Proj { name: "repo".into(), root }
+            Proj {
+                id: "p-repo".into(),
+                name: "repo".into(),
+                root,
+                pin: None,
+                profiles: vec!["work".into()],
+            }
         });
         Self { p: Panel::new(path, proj), dir }
     }
@@ -638,6 +644,44 @@ fn a_repositorys_settings_go_to_your_local_file_or_the_shared_one() {
     let mut n = T::new("");
     n.p.sec = n.p.sections.iter().position(|s| s.id == "project").unwrap();
     assert!(matches!(n.p.rows()[0], Row::Hint(_)));
+}
+
+#[test]
+fn a_projects_profile_is_its_pin_which_the_daemon_keeps() {
+    let mut t = T::with("", true);
+    t.p.sec = t.p.sections.iter().position(|s| s.id == "project").unwrap();
+    t.p.focus = Pane::Items;
+    t.go("project.profile");
+    // Unpinned: the workspace's profile, said as such.
+    let e = t.p.find_entry("project.profile").unwrap();
+    assert_eq!((e.origin, e.shown()), (Origin::Default, "(the workspace's profile)".to_owned()));
+    // ⏎ offers the profiles, the built-in one first; picking one asks the daemon, not a file.
+    let acts = t.press("<Enter><Down><Enter>");
+    assert_eq!(
+        acts,
+        vec![Action::Pin { project: "p-repo".into(), profile: Some("work".into()) }],
+        "{}",
+        t.err()
+    );
+    assert!(t.local().is_empty() && !t.dir.path().join("repo/.ptyro.toml").exists());
+    // The row shows the pin once the daemon has it.
+    t.p.pinned("p-repo", Ok(Some("work".into())));
+    let e = t.p.find_entry("project.profile").unwrap();
+    assert_eq!((e.origin, e.shown()), (Origin::Kept, "work".to_owned()));
+    assert!(t.note().contains("run as work"), "{}", t.note());
+    // The same again changes nothing; reset unpins.
+    assert!(t.press("<Enter><Enter>").is_empty() && t.note().contains("already"));
+    t.go("project.profile");
+    assert_eq!(t.press("r"), vec![Action::Pin { project: "p-repo".into(), profile: None }]);
+    // A refusal is said; a pin made elsewhere (the project's menu, the CLI) shows.
+    t.p.pinned("p-repo", Err("no profile called nope".into()));
+    assert!(t.err().contains("nope"));
+    t.p.set_pin("p-repo", None);
+    assert_eq!(t.p.find_entry("project.profile").unwrap().origin, Origin::Default);
+    // With a daemon on another computer it is still changed from here (it asks that daemon).
+    t.p.remote = Some("me@devbox".into());
+    t.go("project.profile");
+    assert!(matches!(t.press("<Enter>").as_slice(), []), "a pick opens, not the daemon's file");
 }
 
 #[test]

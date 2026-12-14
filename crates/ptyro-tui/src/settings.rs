@@ -37,6 +37,12 @@ pub enum Action {
     /// A setting the daemon reads, asked to change from a client of a remote daemon: open the
     /// daemon's own file there (at this setting, when there is one).
     Daemon(Option<String>),
+    /// Pin the project (its id) to a profile, or unpin it (`None`): the daemon keeps that, not a
+    /// file. The app tells the panel with [`Panel::pinned`] once it is done.
+    Pin {
+        project: String,
+        profile: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,8 +54,14 @@ enum Pane {
 /// A repository being edited.
 #[derive(Debug, Clone)]
 pub struct Proj {
+    /// What the daemon knows it by (its pin is changed with it).
+    pub id: String,
     pub name: String,
     pub root: PathBuf,
+    /// The profile it is pinned to, which the daemon keeps.
+    pub pin: Option<String>,
+    /// The profiles it may be pinned to: the daemon's.
+    pub profiles: Vec<String>,
 }
 
 /// A text box with a cursor, edited like a shell line (a settings box; one of several lines keeps
@@ -460,7 +472,13 @@ impl Panel {
     /// Read the files again (after a change, or when the daemon says the config changed).
     pub fn refresh(&mut self) {
         self.uview = settings::view(&self.user, &self.lk);
-        self.pview = self.project_layer().map(|l| settings::view(&l, &self.lk));
+        self.pview = self.project_layer().map(|l| {
+            let v = settings::view(&l, &self.lk);
+            match &self.project {
+                Some(p) => v.with_pin(p.pin.as_deref(), p.profiles.clone()),
+                None => v,
+            }
+        });
         // A member opened here that has gone (removed by something else, or renumbered): back out.
         if let Some((path, name)) = &self.drill {
             let project = Self::is_project(self.section());
@@ -1129,6 +1147,9 @@ impl Panel {
     }
 
     fn set(&mut self, e: &Entry, value: &str) -> Vec<Action> {
+        if settings::kept(&e.key) {
+            return self.pin(Some(value.trim().to_owned()));
+        }
         let layer = self.layer_of(e);
         let label = format!("{} = {}", e.key, value.trim());
         self.change(layer, Op::Set { key: e.key.clone(), value: value.to_owned() }, &label)
@@ -1139,9 +1160,66 @@ impl Panel {
             self.note = Some((format!("{} is already the default", e.key), false));
             return vec![];
         }
+        if settings::kept(&e.key) {
+            return self.pin(None);
+        }
         let layer = self.layer_of_origin(e);
         let label = format!("{} reset", e.key);
         self.change(layer, Op::Unset { key: e.key.clone() }, &label)
+    }
+
+    /// Ask the daemon to pin the project to `profile` (`None`: unpin): the row changes when it
+    /// says it has ([`Panel::pinned`]).
+    fn pin(&mut self, profile: Option<String>) -> Vec<Action> {
+        let Some(p) = &self.project else { return vec![] };
+        if profile.as_deref().is_some_and(str::is_empty) {
+            return self.pin(None);
+        }
+        if profile == p.pin {
+            self.note = Some(("already like that".into(), false));
+            return vec![];
+        }
+        let what = match &profile {
+            Some(pr) => format!("pinning {} to {pr}…", p.name),
+            None => format!("unpinning {}…", p.name),
+        };
+        self.note = Some((what, false));
+        vec![Action::Pin { project: p.id.clone(), profile }]
+    }
+
+    /// The daemon pinned the project being edited (or unpinned it), or said why it didn't.
+    pub fn pinned(&mut self, project: &str, result: Result<Option<String>, String>) {
+        let Some(p) = self.project.as_mut().filter(|p| p.id == project) else { return };
+        match result {
+            Ok(pin) => {
+                self.note = Some((
+                    match &pin {
+                        Some(pr) => format!(
+                            "{} = {pr} — {}'s new sessions run as {pr}",
+                            settings::PIN,
+                            p.name
+                        ),
+                        None => format!(
+                            "{} reset — {} is unpinned: its sessions run as their workspace's profile",
+                            settings::PIN,
+                            p.name
+                        ),
+                    },
+                    false,
+                ));
+                p.pin = pin;
+            }
+            Err(e) => self.note = Some((e, true)),
+        }
+        self.refresh();
+    }
+
+    /// The project's pin as the daemon has it now (changed elsewhere: its menu, the CLI, the web).
+    pub fn set_pin(&mut self, project: &str, pin: Option<String>) {
+        if let Some(p) = self.project.as_mut().filter(|p| p.id == project && p.pin != pin) {
+            p.pin = pin;
+            self.refresh();
+        }
     }
 
     fn undo_last(&mut self) -> Vec<Action> {
@@ -1277,8 +1355,9 @@ impl Panel {
     }
 
     /// Whether `key` (a setting, or a collection's path) is the remote daemon's to read.
+    /// The project's pin is asked of the daemon wherever it is, so it is changed from here.
     fn daemons(&self, key: &str) -> bool {
-        self.remote.is_some() && !settings::read_by_client(key)
+        self.remote.is_some() && !settings::read_by_client(key) && !settings::kept(key)
     }
 
     /// A key that would change `row` when the row is the remote daemon's: what to open instead.
@@ -2588,6 +2667,7 @@ fn origin_tag(e: &Entry) -> String {
         Origin::User => "yours".into(),
         Origin::Project => "shared".into(),
         Origin::Local => "mine".into(),
+        Origin::Kept => "pinned".into(),
     }
 }
 
@@ -2624,6 +2704,15 @@ fn detail_lines<'a>(app: &App, p: &Panel, row: &Row, w: usize, d: &mut Vec<Line<
                 ),
                 dim,
             )));
+            if e.setting.kept {
+                d.push(Line::from(Span::styled(
+                    fit(
+                        "⏎ picks the profile · ⌫ unpins it · also the project's menu (project.pin)",
+                        w,
+                    ),
+                    dim,
+                )));
+            }
             if let Some(r) = p.remote.as_deref().filter(|_| p.daemons(&e.key)) {
                 d.push(Line::from(Span::styled(
                     fit(

@@ -586,11 +586,12 @@ impl Source {
             Self::Agents => "agents",
             Self::Editors => "editors",
             Self::Actions => "actions",
+            Self::Profiles => "profiles",
         }
     }
 }
 
-const SOURCES: [Source; 3] = [Source::Agents, Source::Editors, Source::Actions];
+const SOURCES: [Source; 4] = [Source::Agents, Source::Editors, Source::Actions, Source::Profiles];
 
 /// Everything the panel needs to show a family of settings.
 #[derive(Debug, Clone)]
@@ -692,6 +693,25 @@ impl Entry {
 }
 
 impl View {
+    /// A project's view with what ptyro keeps for it: its pin (`None`: unpinned) and the profiles
+    /// it may be pinned to (yours, which a repository's files don't name).
+    pub fn with_pin(mut self, pin: Option<&str>, profiles: Vec<String>) -> Self {
+        if let Some(e) = self.entries.iter_mut().find(|e| e.key == super::PIN) {
+            e.value = pin.map_or(Value::Null, |p| json!(p));
+            e.origin = if pin.is_some() { Origin::Kept } else { Origin::Default };
+            e.line = None;
+        }
+        let offered = super::with_builtin("profiles", profiles)
+            .into_iter()
+            .map(|n| (n, "profile".to_owned()))
+            .collect();
+        match self.options.iter_mut().find(|(s, _)| *s == "profiles") {
+            Some((_, o)) => *o = offered,
+            None => self.options.push(("profiles", offered)),
+        }
+        self
+    }
+
     pub fn to_json(&self) -> Value {
         json!({
             "scope": self.scope,

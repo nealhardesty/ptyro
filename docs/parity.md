@@ -107,8 +107,8 @@ reader). Both have three tabs: Search, Notes (what you and your agents wrote dow
 | `project trust` | `project.trust` | `project.trust`: a project's page: review the scripts, then trust |
 | `project untrust` | `project.untrust` | `project.untrust`: a project's page |
 | `project config` | `project.config` (with where each value comes from, full sized) | `project.config`: a project's ⋯ menu, with where each value comes from |
-| `project pin` | `project.pin`: pick the profile | `project.pin`: a project's ⋯ menu: pick the profile |
-| `project unpin` | `project.unpin` | `project.pin`: a project's ⋯ menu → Unpin |
+| `project pin` | `project.pin`: pick the profile; also `config.panel` → This project → `profile` (a pick of the profiles) | `project.pin`: a project's ⋯ menu: pick the profile; also `settings`: Settings → the repository → This project → profile |
+| `project unpin` | `project.unpin`; also `config.panel` → This project → `profile` → `r` | `project.pin`: a project's ⋯ menu → Unpin; also `settings`: the profile's Unpin |
 | `wt new` | `worktree.new` (`N`): the session form with a new worktree chosen, a free name in it (base, profile, setup, fetch…) | `worktree.new`: ＋ Task on a project, or `session.new` with "in a new worktree" |
 | `wt ls` | shown: the sidebar lists every worktree under its project, each with what is left to do: `↑2` unpushed, `not pushed ↑2` (no upstream yet), `● 3` uncommitted, a quiet `✓ pushed` when it is all done (UX2.2) | `projects`: every worktree under its project, with its changes and sessions |
 | `wt rm` | `worktree.remove` (`x` on a worktree row; asks, saying what happens to its branch; with unsaved work, says what would be lost: `y` removes it anyway, `n` keeps it) | `worktree.remove`: a worktree's ⋯ menu (with unsaved work, says what would be lost and offers Remove anyway or Keep it) |

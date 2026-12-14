@@ -110,12 +110,50 @@ pub async fn run(ctx: &Ctx, op: &str, a: &Value) -> Result<Value, Error> {
             "project": ptyro_core::settings::schema_json(ptyro_core::settings::Scope::Project),
         })),
         "settings.view" => {
-            let layer = settings_layer(ctx, a).await?;
-            Ok(settings_view(&layer))
+            let (layer, project) = settings_layer(ctx, a).await?;
+            Ok(settings_view(&ctx.paths, &layer, project.as_ref()))
         }
         "settings.apply" => {
-            let layer = settings_layer(ctx, a).await?;
+            let (layer, project) = settings_layer(ctx, a).await?;
             let op = settings_op(&a["change"])?;
+            // The project's pin is the daemon's to keep, not a file's (SPEC §13.7).
+            if let Some(p) = &project
+                && let ptyro_core::settings::Op::Set { key, .. }
+                | ptyro_core::settings::Op::Unset { key } = &op
+                && ptyro_core::settings::kept(key)
+            {
+                let profile = match &op {
+                    ptyro_core::settings::Op::Set { value, .. } => {
+                        Some(value.trim().to_owned()).filter(|v| !v.is_empty())
+                    }
+                    _ => None,
+                };
+                if a["dry"].as_bool().unwrap_or(false) {
+                    return Ok(json!({ "ok": true }));
+                }
+                let c = ctx.connect(false).await?;
+                let ptyro_protocol::Reply::Project { info, .. } = c
+                    .request(ptyro_protocol::Request::ProjectPin { addr: p.id.clone(), profile })
+                    .await?
+                else {
+                    return Err(Error::internal("unexpected reply"));
+                };
+                let changed = info.pin != p.pin;
+                let said = match &info.pin {
+                    Some(pr) => format!("{}'s new sessions run as {pr}", info.slug),
+                    None => format!(
+                        "{} is unpinned: its sessions run as their workspace's profile",
+                        info.slug
+                    ),
+                };
+                return Ok(json!({
+                    "changed": changed,
+                    "notes": if changed { vec![said] } else { vec!["already like that".to_owned()] },
+                    "apply": ptyro_core::settings::Apply::Next,
+                    "before": null, "after": null, "backup": null, "kept": true,
+                    "view": settings_view(&ctx.paths, &layer, Some(&info)),
+                }));
+            }
             let lk = crate::config::lookups();
             let extra = |t: &str| {
                 if layer.scope() == ptyro_core::settings::Scope::User {
@@ -140,11 +178,11 @@ pub async fn run(ctx: &Ctx, op: &str, a: &Value) -> Result<Value, Error> {
             Ok(json!({
                 "changed": done.changed, "notes": done.notes, "apply": done.apply,
                 "before": done.before, "after": done.after, "backup": done.backup,
-                "view": settings_view(&layer),
+                "view": settings_view(&ctx.paths, &layer, project.as_ref()),
             }))
         }
         "settings.restore" => {
-            let layer = settings_layer(ctx, a).await?;
+            let (layer, project) = settings_layer(ctx, a).await?;
             let user = layer.scope() == ptyro_core::settings::Scope::User;
             // `expect`: the file as the change left it. If it is something else now, putting the
             // old text back would undo what happened since.
@@ -157,7 +195,7 @@ pub async fn run(ctx: &Ctx, op: &str, a: &Value) -> Result<Value, Error> {
                 },
             )
             .map_err(|e| Error::new(ErrorCode::Invalid, e))?;
-            Ok(json!({ "view": settings_view(&layer) }))
+            Ok(json!({ "view": settings_view(&ctx.paths, &layer, project.as_ref()) }))
         }
         "config.show" => {
             let config = Config::load(&config_path)
@@ -442,11 +480,14 @@ fn tail(path: &std::path::Path, lines: usize) -> String {
 }
 
 /// The file a settings call is about: yours, or with `project` the repository's (`shared` for the
-/// committed one).
-async fn settings_layer(ctx: &Ctx, a: &Value) -> Result<ptyro_core::settings::Layer, Error> {
+/// committed one), with the project as the daemon has it (its pin).
+async fn settings_layer(
+    ctx: &Ctx,
+    a: &Value,
+) -> Result<(ptyro_core::settings::Layer, Option<ptyro_core::model::ProjectInfo>), Error> {
     use ptyro_core::settings::Layer;
     if a["scope"].as_str() != Some("project") {
-        return Ok(Layer::User(Config::path(&ctx.paths)));
+        return Ok((Layer::User(Config::path(&ctx.paths)), None));
     }
     let addr = str_of(a, "project")?.to_owned();
     let c = ctx.connect(false).await?;
@@ -455,15 +496,21 @@ async fn settings_layer(ctx: &Ctx, a: &Value) -> Result<ptyro_core::settings::La
     else {
         return Err(Error::internal("unexpected reply"));
     };
-    Ok(if a["shared"].as_bool().unwrap_or(false) {
-        Layer::Shared(info.root)
+    let root = info.root.clone();
+    let layer = if a["shared"].as_bool().unwrap_or(false) {
+        Layer::Shared(root)
     } else {
-        Layer::Local(info.root)
-    })
+        Layer::Local(root)
+    };
+    Ok((layer, Some(info)))
 }
 
-fn settings_view(layer: &ptyro_core::settings::Layer) -> Value {
-    let mut v = ptyro_core::settings::view(layer, &crate::config::lookups()).to_json();
+fn settings_view(
+    paths: &ptyro_core::paths::Paths,
+    layer: &ptyro_core::settings::Layer,
+    project: Option<&ptyro_core::model::ProjectInfo>,
+) -> Value {
+    let mut v = crate::config::view_of(paths, layer, project).to_json();
     v["layer"] = json!({
         "kind": match layer {
             ptyro_core::settings::Layer::User(_) => "user",

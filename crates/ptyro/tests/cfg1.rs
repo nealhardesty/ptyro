@@ -294,6 +294,38 @@ async fn config_get_set_unset_list_add_and_rm_on_the_command_line() {
     // Agents can't be set in a repository.
     let o = ptyro(&["config", "add", "agents", "x", "--project", "."]);
     assert!(!o.status.success(), "{}", text(&o));
+    // Its profile is its pin, which the daemon keeps: no file is written, and `project pin`
+    // and `config` agree.
+    assert!(ptyro(&["config", "add", "profiles", "work"]).status.success());
+    let local = std::fs::read_to_string(repo.join(".ptyro.local.toml")).unwrap();
+    // (The daemon reads the new profile as the file changes.)
+    let mut o = ptyro(&["config", "set", "project.profile", "work", "-p", "."]);
+    for _ in 0..50 {
+        if o.status.success() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        o = ptyro(&["config", "set", "project.profile", "work", "-p", "."]);
+    }
+    assert!(o.status.success() && text(&o).contains("run as work"), "{}", text(&o));
+    assert_eq!(std::fs::read_to_string(repo.join(".ptyro.local.toml")).unwrap(), local);
+    assert!(!std::fs::read_to_string(repo.join(".ptyro.toml")).unwrap().contains("profile"));
+    let o = ptyro(&["project", "show", ".", "--json"]);
+    assert!(text(&o).contains("\"pin\": \"work\""), "{}", text(&o));
+    assert_eq!(
+        String::from_utf8_lossy(&ptyro(&["config", "get", "project.profile", "-p", "."]).stdout),
+        "work\n"
+    );
+    let o = ptyro(&["config", "get", "project.profile", "-p", ".", "--explain"]);
+    assert!(text(&o).contains("from:    ptyro (project pin)"), "{}", text(&o));
+    let o = ptyro(&["config", "set", "project.profile", "nope", "-p", "."]);
+    assert!(!o.status.success() && text(&o).contains("nope"), "{}", text(&o));
+    let o = ptyro(&["config", "unset", "project.profile", "-p", "."]);
+    assert!(o.status.success() && text(&o).contains("unpinned"), "{}", text(&o));
+    assert!(ptyro(&["config", "get", "project.profile", "-p", "."]).stdout.is_empty());
+    // Without a project there is none to pin.
+    let o = ptyro(&["config", "set", "project.profile", "work"]);
+    assert!(!o.status.success() && text(&o).contains("-p ."), "{}", text(&o));
     // `-p .` is the repository you're in for every command, not the daemon's directory.
     let o = ptyro(&["wt", "ls", "-p", ".", "--json"]);
     assert!(o.status.success(), "{}", text(&o));

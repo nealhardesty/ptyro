@@ -454,6 +454,8 @@ pub enum Pending {
     EditorOpened(String),
     /// A workspace was renamed: the TUI follows it once the daemon has agreed.
     WorkspaceRenamed(String),
+    /// The settings panel pinned this project (its id) or unpinned it: the panel's row follows.
+    PanelPin(String),
     /// A workspace was made: switch to it once the daemon has agreed.
     WorkspaceMade(String),
     /// A quick terminal to show in the drawer (UX1.25).
@@ -1763,6 +1765,9 @@ impl App {
                         move_offer(&info.id, &info.slug, &to),
                     );
                 }
+                if let Some(Overlay::Settings(p)) = self.overlay.as_mut() {
+                    p.set_pin(&info.id, info.pin.clone());
+                }
                 upsert_by(&mut self.projects, info, |p| p.id.clone())
             }
             DomainEvent::ProjectRemoved { id } => self.projects.retain(|p| p.id != id),
@@ -2349,6 +2354,22 @@ impl App {
                     p.loading = false;
                 }
                 self.toast_err(e.message);
+            }
+            (Pending::PanelPin(id), res) => {
+                let res = match res {
+                    Ok(Reply::Project { info, .. }) => {
+                        let pin = info.pin.clone();
+                        upsert_by(&mut self.projects, info, |p| p.id.clone());
+                        Ok(pin)
+                    }
+                    Ok(_) => Err("unexpected reply".to_owned()),
+                    Err(e) => Err(e.message),
+                };
+                if let Some(Overlay::Settings(p)) = self.overlay.as_mut() {
+                    p.pinned(&id, res);
+                } else if let Err(e) = res {
+                    self.toast_err(e);
+                }
             }
             (Pending::WorkspaceRenamed(name), Ok(_)) => {
                 self.workspace = name.clone();
@@ -5121,7 +5142,13 @@ impl App {
         let (project, _) = self.context();
         let proj = project
             .and_then(|id| self.projects.iter().find(|p| p.id == id || p.slug == id))
-            .map(|p| crate::settings::Proj { name: p.slug.clone(), root: p.root.clone() });
+            .map(|p| crate::settings::Proj {
+                id: p.id.clone(),
+                name: p.slug.clone(),
+                root: p.root.clone(),
+                pin: p.pin.clone(),
+                profiles: self.profiles.iter().map(|x| x.name.clone()).collect(),
+            });
         let mut panel = crate::settings::Panel::new(Config::path(&self.paths), proj);
         panel.remote = self.connect.remote.clone();
         if let Some(k) = key {
@@ -5164,6 +5191,10 @@ impl App {
                     self.overlay = None;
                     self.edit_file(path, line);
                 }
+                A::Pin { project, profile } => self.request(
+                    Pending::PanelPin(project.clone()),
+                    Request::ProjectPin { addr: project, profile },
+                ),
             }
         }
     }
