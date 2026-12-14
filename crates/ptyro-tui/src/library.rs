@@ -62,6 +62,8 @@ pub(crate) const ACTIONS: &[&str] = &[
     "kb.ingest",
     "kb.backfill",
     "kb.remove",
+    "kb.place",
+    "kb.confirm",
     "kb.sync",
     "kb.status",
     "kb.open",
@@ -282,7 +284,13 @@ impl Library {
     pub fn lenses(&self, defined: &[String]) -> Vec<String> {
         let mut out: Vec<String> = self.here.iter().cloned().collect();
         let held =
-            self.status.iter().flat_map(|s| s.profiles.iter().filter_map(|c| c.profile.clone()));
+            // (Held roots' items carry `(held)`, which is no profile: no lens of its own.)
+            self.status.iter().flat_map(|s| {
+                s.profiles
+                    .iter()
+                    .filter_map(|c| c.profile.clone())
+                    .filter(|p| p != ptyro_core::kb::HELD)
+            });
         for p in defined.iter().cloned().chain(held) {
             if !out.contains(&p) {
                 out.push(p);
@@ -626,12 +634,17 @@ impl App {
             "kb.note" => self.open_note_form(),
             "kb.sync" => {
                 let machine = self.library().and_then(Library::far);
-                self.request(Pending::KbSynced, Request::KbSync { roots: Vec::new(), machine });
+                self.request(
+                    Pending::KbSynced,
+                    Request::KbSync { roots: Vec::new(), machine, confirm_removal: false },
+                );
             }
             "kb.sources" => self.library_tab(Tab::Sources),
             "kb.ingest" => self.ingest_pick(),
             "kb.backfill" => self.open_backfill_form(),
             "kb.remove" => self.sources_remove(),
+            "kb.place" => self.sources_place(),
+            "kb.confirm" => self.sources_confirm(),
             "kb.status" => {
                 self.show_library(|l| (l.show_status, l.reader, l.typing) = (true, None, false));
                 self.request(Pending::KbStatus, Request::KbStatus);
@@ -837,6 +850,7 @@ impl App {
         match res {
             Ok(Reply::KbRoots { roots }) => {
                 l.sources = sources::arrange(roots);
+                sources::order(&mut l.sources);
                 if let Some(at) = root.and_then(|id| l.sources.iter().position(|r| r.root.id == id))
                 {
                     l.sel = at;

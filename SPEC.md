@@ -1212,6 +1212,13 @@ profile may see; it narrows, never widens), `KbSearch.by_profile` asking for `Kb
 `KbStatusInfo.profiles` (items by profile, with those of the last 24 hours). An older daemon
 ignores the fields and answers unfiltered, with no counts: the strip shows no numbers and the
 lens does not narrow. An older client sends none and sees what it saw.
+**[built 2026-12-14] Protocol 1.69** (additive): whose a root is, and a removal that waits
+(§25.6.3, §25.9; KB6.4–6.7). New `KbPlace { root, profile, machine }` (a profile, `all`, or
+`auto`) → `KbPlaced { root }`; `KbSync` gains `confirm_removal` (default false);
+`KbRootInfo` gains `seen_by` (a profile, `all`, or none while held); a root's `options` carry
+`place` and the passes' `facts`. Both need `full` from a device and are refused to an agent's
+session. An older daemon refuses `kb_place` as unknown and ignores `confirm_removal`; an older
+client ignores the new fields.
 
 **[built 2026-12-11] Protocol 1.68** (additive): an agent's conversation as its scrollback
 (§5.4a). `ReadScrollback` gains `view` (`auto`, the default, | `terminal` | `conversation`), and
@@ -11051,6 +11058,37 @@ Chats were never copied into `kb.db`: search read `chat.db` beside it. They were
   findable. A pass stats every file and reads only those whose size or time changed, then
   compares hashes. A file that is gone loses its item. A root whose path is gone becomes
   `missing` and keeps its items until it is back or removed. `--once` reads now and never again.
+- **Dated by the last commit** (KB6.6, R-KB-18; built 2026-12-14). In a git root, a file's
+  item is dated by the last commit of what is checked out that changed it: one `git log
+  --no-merges --relative --name-only` over the newest 5,000 commits per pass
+  (`ptyro_git::Git::file_dates`), path → time, newest first. A file whose text is not what
+  `HEAD` has (`git diff --name-only --relative HEAD`, staged or not: `changed_files`), or that
+  none of those commits touched, takes its own time. The date is in the file's cursor, so a
+  commit that changes it reads that file again, and every file is read once more after the
+  upgrade. `since:`, `before:` and the history then place a document on the day it changed, not
+  the day it was read.
+- **Read on its default branch only** (KB6.4, R-KB-16, `kb.default_branch_only`, on; built
+  2026-12-14; owner, 2026-12-14: unpushed commits are fine, no "level with origin"). A pass
+  over a git root looks at the branch its checkout is on and the default one
+  (`Git::default_branch`: `origin/HEAD`, else `main`/`master`, else the current branch). On
+  another branch, or a detached head, it reads no file and removes none: what was read on the
+  default branch stays, and the root says "on feat/x: kept as of main, 2h ago"
+  (`facts.off_branch`). A root never read on its default branch (`facts.branch_read_ms` is
+  none) reads its files' **names** only, and says "on side: only its files' names are read
+  until it is on main"; back on it, every file is read (the cursor's `p` marks a name-only
+  read). Commits are read from the default branch's own ref as before. Off, a branch is read
+  as it is.
+- **A removal that waits** (KB6.7, R-KB-19; built 2026-12-14). A pass that would delete more
+  than 50 files' items of a root (`WAIT_OVER`), and more than a quarter of them, deletes none,
+  and the root says "waiting to remove N files: `ptyro kb sync NAME --confirm-removal`"
+  (`facts.waiting`). What is new or changed is read meanwhile. `KbSync.confirm_removal`
+  (1.69; `kb sync --confirm-removal`, `p`/`kb.confirm` in the TUI's Sources, Remove the N that
+  went… on the web) sets `facts.confirmed` on the roots named (or every one that waits), and
+  their next pass removes them and spends it. A root whose folder is gone is `missing`, as
+  before. Confirming needs `full` from a device and is refused to an agent's session.
+- **What the passes keep** is in the root's `options` JSON, beside your options, as
+  `RootFacts` (`placed`, `held`, `owner`, `branch_read_ms`, `off_branch`, `waiting`,
+  `confirmed`; no migration). A request's options never set them (`RootOptions::chosen`).
 - **Not in KB3:** web pages, PDFs, Office files, images (§25.18).
 
 #### 25.6.4 Notes (KB2; built 2026-11-20: what differs is in §25's "As built" list)
@@ -11526,8 +11564,26 @@ One search, used by `ptyro recall`, the Library, the web and the agents' `recall
     `"workspace"` scope whose workspace isn't known sees nothing. `KbStatus` from behind
     the wall lists no skipped or failing sources.
   - A session's, a note's and a shell's profile is the one it ran under.
-  - A root's is its project's pin (§10.10); a project with no pin, and a folder ingested without
-    `--profile`, belong to every profile: you chose not to isolate them. **The innermost
+  - A root's is its project's pin (§10.10), or the `--profile` it was ingested with.
+    **Placed, or held** (KB6.5, R-KB-17; owner, 2026-12-14: "auto-place, hold the rest";
+    built 2026-12-14; this replaces "a project with no pin, and a folder ingested without
+    `--profile`, belong to every profile"). A root with neither takes, in this order: your
+    choice (`ptyro kb place ROOT PROFILE|all|auto`, `KbPlace` 1.69, `options.place`), else
+    the profile whose `match` rules (§11) take its remote and its path, as a session started
+    there would (`profile::claimants`). One that no profile's rules take, or several do, is
+    **held**: its items carry the profile `(held)` (`kb::HELD`), which no profile is called,
+    so no agent's search, no profile's lens and no profile's `KbRoots` holds them; you see
+    them, marked. With one profile (only `default`), nothing is held. `all` is every
+    profile's, as before, by your choice. When a root's placement changes, its items and
+    their vectors' copy change hands at once (`KbDb::restamp_root`), nothing read again. The
+    pass places a root before it reads it, and `ingest` places it before it answers, so the
+    first answer says "held: …". Its note says why and how (`held: no profile's rules
+    (`match`) take it, so no agent sees it (`ptyro kb place NAME PROFILE` or `all`)`);
+    `KbRootInfo.seen_by` is the profile, `all`, or none while held, and `facts.owner`
+    (`github.com/acme`, from its remote) groups held roots in **Place them**: first in the
+    Sources tab of the TUI (`P`/`kb.place`, with "all N held of OWNER" in the pick) and the
+    web (Place it…, Place all N…). A change of the profiles or their rules has every root
+    looked at again. Placing needs `full` from a device and is refused to an agent's session. **The innermost
     root owns a file** (§25.6.3): a pinned project inside a folder that was ingested for
     everyone is the project's.
   - **You** see everything: the wall is for models. A client's search takes no profile.
@@ -11598,7 +11654,8 @@ ptyro kb [status] [--json]              # on or off, sizes, items by kind, vecto
 ptyro kb ls [--machine M] [--as PROFILE|all] [--json]   # the roots: name, path, counts, last read, errors
 ptyro kb show <ref> [--context N] [--open]      # a hit with its neighbours; --open: the source (editor, resume)
 ptyro kb recent [--kind K] [--project P] [--as PROFILE|all] [-n N] # newest first, by day: the history
-ptyro kb sync [<root>…] [--machine M]
+ptyro kb sync [<root>…] [--confirm-removal] [--machine M]   # --confirm-removal: what a pass kept for you goes (§25.6.3)
+ptyro kb place <root> <profile>|all|auto [--machine M]       # whose agents see it; auto: the profiles' rules (§25.9)
 ptyro kb rm <root> [--machine M] [--yes]   # stop ingesting it and drop its items
 ptyro kb forget <ref…>|--query <q> [--yes]      # delete items and their text for good (§25.12)
 ptyro kb note [<text>|-] [--title T] [--project P] [--tag T]… [--edit]

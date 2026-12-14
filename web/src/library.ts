@@ -21,7 +21,7 @@ import { data, can } from "./data.js";
 import { Cache, actions, ago, ask, badge, bar, confirm, enc, errText, facts, form, go, h, menu, pending, profileChoices, row, safeDecode, sheet, tipOf, ui, views } from "./kit.js";
 import type { Child, Field } from "./kit.js";
 import { currentTab } from "./sessions.js";
-import { HISTORY_SINCE, PAGE, SINCE, TIERS, WROTE, byProject, lensOf, lensTabs, profileCss, seenBy, todayOf, whose, withLens, bytes, clock, conversation, day, forgetAddr, found, historyRequest, historyText, ingestRequest, keepDraft, kindsOffered, lit, matched, noDraft, noFilters, noteDraft, noteRequest, notesRequest, planLine, plural, question, request, rootBad, rootBusy, rootHolds, rootReads, rootState, rootsRequest, offered, saveRequest, searching, shellsKept, snippetParts, split, tiersOf, when, wroteBy, accountRequest, accountTakes, arrangeRoots, cloneRequest, repoOf, repoOfUri } from "./libkit.js";
+import { HISTORY_SINCE, PAGE, SINCE, TIERS, WROTE, byProject, lensOf, lensTabs, profileCss, seenBy, todayOf, whose, withLens, bytes, clock, conversation, day, forgetAddr, found, historyRequest, historyText, ingestRequest, keepDraft, kindsOffered, lit, matched, noDraft, noFilters, noteDraft, noteRequest, notesRequest, planLine, plural, question, request, rootBad, rootBusy, rootHolds, rootReads, rootState, rootsRequest, offered, saveRequest, searching, shellsKept, snippetParts, split, tiersOf, when, wroteBy, accountRequest, accountTakes, arrangeRoots, cloneRequest, repoOf, repoOfUri, rootHeld, rootSeen, rootWaiting, placeGroups, placeRequest, confirmRequest } from "./libkit.js";
 import type { Filters, Of, Offer, Part, ProfileCount, Root, ShellSwitch } from "./libkit.js";
 
 const ACTIONS = {
@@ -44,6 +44,8 @@ const ACTIONS = {
   "kb.lens": "Search as one profile's agents would (◆ is where you are): what that profile's agents may find, its own and what is no profile's. Everything is every profile's at once, each row naming whose it is. While you search, each tab says how many of the best hits it would show",
   "kb.account": "Read a GitHub account into the knowledge base: its repositories are listed with gh (signed in as the profile), each cloned shallow and read, and listed again every few hours. Every option: the account, only these, all but these, whose agents may see it, comments, code, commits, the machine",
   "project.clone": "Clone a repository (owner/repo or a URL) as a project of yours: where it goes, the workspace it joins and the profile it is pinned to (whose gh login and git identity clone it)",
+  "kb.place": "Say whose agents see a project or folder: a profile, every profile, or the profiles' rules again. One that no profile's rules (match) place, or that several do, is held, seen by no agent, until you do; Place them lists those first, by who owns them",
+  "kb.confirm": "Remove what a read kept because so much of a project or folder was gone at once (a disk not there, a checkout in the middle of something): it waits for you",
 } as const;
 const tip = actions(ACTIONS);
 
@@ -403,7 +405,7 @@ async function ingest(): Promise<void> {
     { key: "path", label: "Folder or file", required: true, placeholder: "~/notes", hint: "A whole path on the computer, or one under ~. It is read now, and looked at again as it changes" },
     { key: "name", label: "Name", placeholder: "the folder's name", hint: "What this list calls it" },
     { key: "project", label: "Project", type: "select", options: [["", "None"], ...localProjects().map(([, slug]): [string, string] => [slug, slug])], value: "", hint: "The project it belongs to" },
-    { key: "profile", label: "Seen by", type: "select", options: [["", "Every profile's agents"], ...profiles], value: "", hint: "Whose agents may find it with recall (you always find it)" },
+    { key: "profile", label: "Seen by", type: "select", options: [["", "Whose the profiles' rules say"], ...profiles], value: "", hint: "Whose agents may find it with recall (you always find it). Left to the rules, one they don't place is held until you place it" },
     { key: "include", label: "Only", placeholder: "docs/**, *.md", hint: "Only files that match: globs, comma separated" },
     { key: "exclude", label: "Not", placeholder: "drafts", hint: "Not the files that match" },
     { key: "comments", label: "Source comments", type: "check", value: shown.comments },
@@ -500,6 +502,38 @@ async function removeRoot(root: Root): Promise<void> {
   }
 }
 
+/// `kb.place`: whose agents see a root (a profile, `all`, or the rules again); for a held one,
+/// also every held root of its owner at once.
+async function placeRoot(root: Root, owner: Root[] = []): Promise<void> {
+  if (root.profile) { ui.toast(`${root.name} is ${root.kind === "project" ? "pinned to" : "read for"} profile ${root.profile}: that says whose it is`); return; }
+  const profiles = await profilesHere();
+  const place = async (roots: Root[], p: string): Promise<void> => {
+    let said = "";
+    for (const r of roots) {
+      const done = await ask<{ root: Root }>(placeRequest(r.id, p, onMachine()));
+      if (!done) return;
+      said = roots.length > 1 ? `${roots.length} placed: ${rootSeen(done.root)}` : `${done.root.name}: ${rootSeen(done.root)}`;
+    }
+    ui.toast(said);
+    sourcesChanged();
+  };
+  const all: [string, string][] = [...profiles, ["all", "Every profile's agents"]];
+  const o = root.options?.facts?.owner ?? "";
+  menu(`Whose agents see ${root.name}?`, [
+    ...all.map(([p, label]) => ({ label: p === "all" ? label : `Profile ${label}`, hint: p === "all" ? "" : "only its agents find it", run: () => place([root], p) })),
+    { label: "The profiles' rules", hint: "held while none of them, or several, take it", run: () => place([root], "auto") },
+    ...(owner.length > 1 ? all.map(([p, label]) => ({ label: `${p === "all" ? label : `Profile ${label}`}: all ${owner.length} of ${o}`, hint: "every held one of this owner at once", run: () => place(owner, p) })) : []),
+  ]);
+}
+
+/// `kb.confirm`: what a read kept for you to confirm is removed.
+async function confirmRemoval(root: Root): Promise<void> {
+  const n = rootWaiting(root);
+  confirm(`Remove ${n} file${n === 1 ? "" : "s"} of ${root.name}?`, `They went from ${root.path} at once, so they were kept until you say. What was kept of them goes; your files aren't touched.`, "Remove them", async () => {
+    if (await ask(confirmRequest(root.id, onMachine()), `${root.name}: removing what went`)) sourcesChanged();
+  });
+}
+
 /// `kb.sync`, of the roots: one of them, or (none named) every one and the notes folder.
 async function lookAgain(root?: Root): Promise<void> {
   const r = await ask<{ notes: number; changed: number; removed: number; roots: number }>({ t: "kb_sync", ...(root ? { roots: [root.id] } : {}), ...far() });
@@ -531,7 +565,7 @@ function keepShells(w: ShellSwitch): void {
 }
 
 /// A root, in full: what it is, where, how it stands, what is read of it; and what to do.
-function showRoot(x: Root): void {
+function showRoot(x: Root, owner: Root[] = []): void {
   const repo = repoOf(x), g = x.options?.github;
   const kind = repo ? "A repository of a GitHub account, cloned shallow and read" : x.kind === "account" ? "A GitHub account: each of its repositories, cloned and read" : x.kind === "project" ? "A project: read for as long as ptyro has it" : x.kind === "file" ? "A file you gave" : "A folder you gave";
   const s = sheet(x.name, [facts([
@@ -544,13 +578,16 @@ function showRoot(x: Root): void {
     ["State", rootState(x, ago)],
     ["Holds", rootHolds(x)],
     ["Project", x.project_name ?? null],
-    ["Seen by", x.profile ?? "every profile's agents"],
+    ["Seen by", rootSeen(x)],
+    ["Owner", x.options?.facts?.owner ?? null],
     ["Reads", rootReads(x) || "what your settings say (Knowledge: comments, code, commits)"],
     ["Last read", x.synced_ms ? new Date(x.synced_ms).toLocaleString() : null],
     [rootBad(x) ? "What went wrong" : "It says", x.error ?? null],
   ])], [
     x.kind !== "project" && can("full") ? h("button", { class: "deny", title: tip("kb.remove"), onclick: () => { s.close(); void removeRoot(x); } }, repo ? "Leave it out…" : "Stop reading it…") : null,
     repo && can("full") && !onMachine() ? h("button", { title: tip("project.clone"), onclick: () => { s.close(); void cloneRepo(repo); } }, "Clone as a project…") : null,
+    rootWaiting(x) && can("full") ? h("button", { class: "deny", title: tip("kb.confirm"), onclick: () => { s.close(); void confirmRemoval(x); } }, `Remove the ${rootWaiting(x)} that went…`) : null,
+    !x.profile && can("full") ? h("button", { class: rootHeld(x) ? "primary" : "", title: tip("kb.place"), onclick: () => { s.close(); void placeRoot(x, owner); } }, rootHeld(x) ? "Place it…" : "Whose it is…") : null,
     can("control") ? h("button", { class: "primary", title: tip("kb.sync"), onclick: () => { s.close(); void lookAgain(x); } }, "Look at it again") : null,
   ]);
 }
@@ -569,11 +606,23 @@ function sourcesView(): HTMLElement {
     if (list?.some(rootBusy) || s.queued) poll();
     const machines = [...data.machines.keys()].sort();
     const shells = shellsKept(s.shell);
+    const one = (x: Root, owner: Root[] = []): HTMLElement => row(h("span", {}, repoOf(x) ? "↳ " : null, badge(repoOf(x) ? "repo" : x.kind), " ", x.name, h("small", { class: rootBad(x) ? "err" : rootHeld(x) || rootWaiting(x) ? "warn" : "" }, ` ${rootState(x, ago)}`)),
+      h("span", {}, about(rootHolds(x), (x.seen_by ?? x.profile) && (x.seen_by ?? x.profile) !== "all" ? `profile ${x.seen_by ?? x.profile}` : null, x.path), x.error ? h("span", { class: rootBad(x) ? "kb-root-err err" : "kb-root-err" }, x.error) : null),
+      null, { onclick: () => showRoot(x, owner), cls: "wrap" });
+    // "Place them": what no profile's rules place, by who owns it, first.
+    const groups = list ? placeGroups(list) : { held: [], rest: [] };
+    const heldCount = groups.held.reduce((n, [, rs]) => n + rs.length, 0);
+    const placeThem: Child[] = heldCount ? [
+      h("h3", { class: "kb-place", title: tip("kb.place") }, `Place them: ${heldCount === 1 ? "1 project or folder" : `${heldCount} projects and folders`} held, seen by no agent until you say whose`),
+      ...groups.held.flatMap(([o, rs]) => [
+        h("p", { class: "sub" }, o || "No remote", rs.length > 1 && can("full") ? h("button", { class: "small", title: tip("kb.place"), onclick: () => void placeRoot(rs[0], rs) }, `Place all ${rs.length}…`) : null),
+        ...rs.map((x) => one(x, rs)),
+      ]),
+      h("h3", {}, "The rest"),
+    ] : [];
     const rows: Child[] = waitList || !list ? [waitList]
       : !list.length ? [h("p", { class: "empty" }, "Nothing is read yet. A project is read when ptyro knows it; a folder or a file when you give it here.")]
-      : arrangeRoots(list).map((x) => row(h("span", {}, repoOf(x) ? "↳ " : null, badge(repoOf(x) ? "repo" : x.kind), " ", x.name, h("small", { class: rootBad(x) ? "err" : "" }, ` ${rootState(x, ago)}`)),
-        h("span", {}, about(rootHolds(x), x.profile ? `profile ${x.profile}` : null, x.path), x.error ? h("span", { class: rootBad(x) ? "kb-root-err err" : "kb-root-err" }, x.error) : null),
-        null, { onclick: () => showRoot(x), cls: "wrap" }));
+      : [...placeThem, ...arrangeRoots(groups.rest).map((x) => one(x))];
     body = offBody(s) ?? [
       tabs("sources"),
       strip(s, null),

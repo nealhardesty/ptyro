@@ -1363,7 +1363,9 @@ fn the_sources_tab_lists_what_is_read_how_it_stands_and_how_far_a_read_is() {
     // The folder's own options are said beside it.
     press(app, "j");
     let shown = screen(app);
-    for want in ["a folder you gave", "code · only *.md · read once", "seen by   work"] {
+    for want in
+        ["a folder you gave", "code · only *.md · read once", "seen by   profile work's agents"]
+    {
         assert!(shown.contains(want), "{want:?} in\n{shown}");
     }
     // A pass over the project: how far it is, from the event; nothing is asked for it.
@@ -1596,6 +1598,7 @@ fn the_ingest_form_shows_every_option_and_asks_for_what_was_filled_in() {
                 commits: Some(false),
                 once: true,
                 github: None,
+                ..Default::default()
             },
         }
     );
@@ -2142,7 +2145,8 @@ fn a_library_row_read_from_an_accounts_clone_clones_its_repository() {
     h.uri = "file:///d/kb/repos/acme/api/README.md".into();
     let other = hit("k:cd34", 0, "notes.md", "the zqheron");
     searched(app, "zqheron", vec![h, other], None);
-    assert!(screen(app).contains("c clone its repository"), "{}", screen(app));
+    // (The keys wrap where the lens's keys make the line long: the start of it is enough.)
+    assert!(screen(app).contains("c clone its"), "{}", screen(app));
     press(app, "c");
     assert!(matches!(asked(app).as_slice(), [Pending::ClonePlan(r)] if r == "acme/api"));
     // A hit from anywhere else: says what `c` is for.
@@ -2164,4 +2168,131 @@ fn a_library_row_read_from_an_accounts_clone_clones_its_repository() {
     // No repository: the form stays.
     press(app, "<Enter>");
     assert!(matches!(app.overlay, Some(Overlay::Form(_))));
+}
+
+/// KB6.5, KB6.7: held roots come first, under "Place them" and their owner; `P` says whose a
+/// root is (one, or every held one of its owner); `p` removes what a read kept for you.
+#[test]
+fn the_sources_tab_places_held_roots_and_confirms_a_removal_that_waits() {
+    let mut t = t();
+    let app = &mut t.app;
+    app.profiles = ["work", "home"]
+        .map(|p| {
+            serde_json::from_value(json!({
+                "name": p, "label": p, "defined": true, "isolate": false, "dirs": {}, "vars": [],
+            }))
+            .unwrap()
+        })
+        .to_vec();
+    opened(app);
+    press(app, "3");
+    let n = lib(app).asked;
+    asked(app);
+    let held = |id: &str, name: &str| {
+        let facts =
+            json!({ "held": "no profile's rules (`match`) take it", "owner": "github.com/acme" });
+        root(id, name, "project", "ok", json!({ "options": { "facts": facts } }))
+    };
+    let roots = vec![
+        root("R1", "feeder", "project", "ok", json!({ "seen_by": "work" })),
+        held("R3", "wow8"),
+        held("R4", "gizmo"),
+        root(
+            "R5",
+            "notes",
+            "folder",
+            "ok",
+            json!({ "seen_by": "all", "options": { "facts": { "waiting": 65 } } }),
+        ),
+    ];
+    reply(app, Pending::KbRows(n), Reply::KbRoots { roots });
+    let names: Vec<&str> = lib(app).sources.iter().map(|r| r.root.name.as_str()).collect();
+    assert_eq!(names, ["wow8", "gizmo", "feeder", "notes"], "the held ones first");
+    let shown = screen(app);
+    for want in [
+        // (The heading wraps at the list's width.)
+        "Place them: 2 held, seen by no agent until you",
+        "say whose (P)",
+        "github.com/acme",
+        "project  wow8 ",
+        "held",
+        "profile work · /src/feeder",
+        "65 to remove: p",
+        "seen by",
+        "no agent: held, no profile's rules (`match`)",
+        "P says whose it is: a profile, or every profile",
+        "P whose it is",
+    ] {
+        assert!(shown.contains(want), "{want:?} in\n{shown}");
+    }
+    // `P`: the profiles, every profile, the rules; and each for both of acme's.
+    press(app, "P");
+    let Some(Overlay::Picker { palette, purpose: Purpose::KbPlace { root, group, machine } }) =
+        &app.overlay
+    else {
+        panic!("a pick")
+    };
+    assert_eq!((root.as_str(), machine), ("R3", &None));
+    assert_eq!(group, &["R3", "R4"]);
+    let offered: Vec<&str> =
+        (0..palette.filtered.len()).map(|i| palette.item(i).label.as_str()).collect();
+    assert_eq!(
+        offered,
+        [
+            "work",
+            "home",
+            "all",
+            "auto",
+            "work · all 2 held of github.com/acme",
+            "home · all 2 held of github.com/acme",
+            "all · all 2 held of github.com/acme",
+        ]
+    );
+    press(app, "<Enter>");
+    let placed = |app: &mut App| -> usize {
+        asked(app).iter().filter(|p| matches!(p, Pending::KbPlaced)).count()
+    };
+    assert_eq!(placed(app), 1, "the one");
+    app.sources_placed_pick("R3".into(), vec!["R3".into(), "R4".into()], None, "group:home");
+    assert_eq!(placed(app), 2, "both of acme's");
+    let mut done = lib(app).sources[0].clone();
+    done.root.options.facts = Default::default();
+    done.seen_by = Some("home".into());
+    reply(app, Pending::KbPlaced, Reply::KbPlaced { root: done });
+    assert_eq!(toast(app), "wow8: profile home's agents");
+    // `P` on a project pinned to a profile says so.
+    lib_mut(app).sources[2].root.profile = Some("work".into());
+    lib_mut(app).sel = 2;
+    press(app, "P");
+    assert!(app.overlay.is_none());
+    assert_eq!(toast(app), "feeder is pinned to profile work: that says whose it is");
+    // `p`: on a root with nothing waiting, said; on the one that waits, asked.
+    press(app, "p");
+    assert_eq!(toast(app), "nothing of feeder waits to be removed");
+    lib_mut(app).sel = 3;
+    asked(app);
+    press(app, "p");
+    let req = asked(app);
+    assert!(req.iter().any(|p| matches!(p, Pending::KbSynced)), "{req:?}");
+}
+
+/// KB6.1 with KB6.5: a held root's items carry `(held)`, which is no profile, so the strip
+/// never offers it as a lens.
+#[test]
+fn the_strip_has_no_tab_for_what_is_held() {
+    let mut t = t();
+    let app = &mut t.app;
+    two_profiles(app);
+    opened(app);
+    let mut s = status(true);
+    let count = |p: &str| ptyro_core::kb::search::KbProfileCount {
+        profile: Some(p.into()),
+        items: 3,
+        today: 1,
+    };
+    s.profiles = vec![count(ptyro_core::kb::HELD), count("work")];
+    reply(app, Pending::KbStatus, Reply::KbStatus { status: s });
+    let defined = vec!["default".to_owned(), "work".to_owned()];
+    assert_eq!(lib(app).lenses(&defined), ["default", "work"]);
+    assert!(!screen(app).contains("(held)"), "{}", screen(app));
 }

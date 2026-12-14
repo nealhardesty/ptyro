@@ -1129,6 +1129,21 @@ pub enum Request {
         /// A linked machine's instead of this one's (1.60, SPEC §25.11): its name.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         machine: Option<String>,
+        /// What a root's pass kept for you to confirm (`KbRootInfo`'s `waiting`) is removed by
+        /// this one (1.69, KB6.7): the roots named, or every one that waits.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        confirm_removal: bool,
+    },
+    /// Say whose agents see a root that has no profile of its own (1.69, KB6.5, `ptyro kb
+    /// place`): a profile's name, `all` (every profile's), or `auto` (the profiles' `match`
+    /// rules, which hold a root they don't place). Its items change hands at once.
+    /// → `KbPlaced`.
+    KbPlace {
+        root: String,
+        profile: String,
+        /// A linked machine's instead of this one's: its name.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        machine: Option<String>,
     },
     /// The roots (1.59, SPEC §25.6.3): every project and folder that is read into the
     /// knowledge base, with what each holds and how it stands. → `KbRoots`.
@@ -1711,6 +1726,10 @@ pub enum Reply {
     KbIngested {
         root: ptyro_core::kb::KbRootInfo,
         plan: ptyro_core::kb::KbPlan,
+    },
+    /// A root was placed (1.69): as it is now.
+    KbPlaced {
+        root: ptyro_core::kb::KbRootInfo,
     },
     /// A root is being removed (1.59): what it held, which goes in the background.
     KbRemoved {
@@ -2445,15 +2464,29 @@ mod tests {
         let m: Request = serde_json::from_str(r#"{"t":"kb_notes"}"#).unwrap();
         assert!(matches!(m, Request::KbNotes { profile: None, .. }));
         round_trip(Request::KbNoteRead { addr: "k:7f3k".into() });
-        round_trip(Request::KbSync { roots: vec!["docs".into()], machine: None });
+        round_trip(Request::KbSync {
+            roots: vec!["docs".into()],
+            machine: None,
+            confirm_removal: false,
+        });
+        round_trip(Request::KbSync { roots: vec![], machine: None, confirm_removal: true });
+        round_trip(Request::KbPlace {
+            root: "docs".into(),
+            profile: "all".into(),
+            machine: Some("laptop2".into()),
+        });
         let m: Request = serde_json::from_str(r#"{"t":"kb_sync"}"#).unwrap();
-        assert_eq!(m, Request::KbSync { roots: Vec::new(), machine: None });
+        assert_eq!(m, Request::KbSync { roots: Vec::new(), machine: None, confirm_removal: false });
         round_trip(Request::KbRoots { machine: None, profile: None });
         // 1.60: a linked machine's roots; an older client's message is this machine's.
         round_trip(Request::KbRoots { machine: Some("laptop2".into()), profile: None });
         let m: Request = serde_json::from_str(r#"{"t":"kb_roots"}"#).unwrap();
         assert_eq!(m, Request::KbRoots { machine: None, profile: None });
-        round_trip(Request::KbSync { roots: Vec::new(), machine: Some("laptop2".into()) });
+        round_trip(Request::KbSync {
+            roots: Vec::new(),
+            machine: Some("laptop2".into()),
+            confirm_removal: false,
+        });
         let m: Request =
             serde_json::from_str(r#"{"t":"kb_remove","root":"docs","machine":"laptop2"}"#).unwrap();
         assert!(
@@ -2516,8 +2549,10 @@ mod tests {
             chunks: 9,
             progress: Some((1, 4)),
             removing: false,
+            seen_by: Some("work".into()),
         };
         round_trip(Reply::KbRoots { roots: vec![root.clone()] });
+        round_trip(Reply::KbPlaced { root: root.clone() });
         round_trip(Reply::KbIngested {
             root,
             plan: ptyro_core::kb::KbPlan {

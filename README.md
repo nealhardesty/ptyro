@@ -649,6 +649,7 @@ ptyro ingest --history               # read what your agents kept before ptyro d
 ptyro ingest gh:acme --profile work  # every repository of a GitHub account, cloned and read
 ptyro project clone acme/app         # clone one as a project of yours (pinned, then added)
 ptyro kb ls                          # what is read (every project is, by itself); kb sync, kb rm
+ptyro kb place wow8 work             # whose agents see it: a profile, all, or auto (the rules)
 ptyro kb show k:7f3k/12 --open       # its source: the session, your editor at the line, git show
 ```
 
@@ -657,7 +658,11 @@ ptyro kb show k:7f3k/12 --open       # its source: the session, your editor at t
 searchable; its code itself only with `[kb] code = true`. Only what git doesn't ignore, never a
 file of keys, never a worktree. `ptyro ingest PATH` reads any other folder and keeps it
 current; `ptyro ingest --history` brings in the conversations Claude Code, Codex and Antigravity kept
-before ptyro did (never a private session's, never one you forgot).
+before ptyro did (never a private session's, never one you forgot). A repository is read on
+its default branch only, each file dated by its last commit. One that no profile's `match`
+rules place (or several do) is held, seen by no agent, until you say whose it is: the Library's
+Sources lists those first, under Place them. A look that would remove much of a folder at once
+waits for you (`kb sync NAME --confirm-removal`).
 
 **A whole GitHub account** is one command: `ptyro ingest gh:OWNER` lists its repositories with
 `gh` (signed in as `--profile`'s account; `ptyro profile login P gh` if it isn't), clones each

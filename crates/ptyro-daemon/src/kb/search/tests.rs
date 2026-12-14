@@ -10,9 +10,14 @@ use ptyro_store::Registry;
 use super::super::{Facts, Prepared};
 use super::*;
 
-/// The config `toml`, with the two profiles the tests' items are of.
+/// The config `toml`, with the two profiles the tests' items are of (unless it defines them).
 pub(crate) fn set_config(d: &Daemon, toml: &str) {
-    let toml = format!("{toml}\n[profiles.work]\n[profiles.home]\n");
+    let mut toml = toml.to_owned();
+    for p in ["work", "home"] {
+        if !toml.contains(&format!("[profiles.{p}]")) {
+            toml.push_str(&format!("\n[profiles.{p}]\n"));
+        }
+    }
     *d.config.write().unwrap() = ptyro_core::config::Config::parse(&toml).unwrap();
 }
 

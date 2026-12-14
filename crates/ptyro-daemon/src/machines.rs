@@ -244,6 +244,7 @@ fn here_only(req: &Request) -> bool {
             | KbRoots { .. }
             | KbIngest { .. }
             | KbRemove { .. }
+            | KbPlace { .. }
             | KbHistory { .. }
             | Shutdown { .. }
             | Upgrade { .. }

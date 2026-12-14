@@ -252,6 +252,14 @@ pub struct RootOptions {
     /// A GitHub account, or one of its repositories (1.69, §25.6.6).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub github: Option<RootGithub>,
+    /// Whose agents see it, as you placed it (1.69, `ptyro kb place`, KB6.5): a profile's
+    /// name, or [`PLACE_ALL`]. `None`: the profiles' `match` rules say, and a root they don't
+    /// place is held. A root with a profile of its own (a pin, `ingest --profile`) needs none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub place: Option<String>,
+    /// What the passes found and keep between them (1.69): never asked for.
+    #[serde(skip_serializing_if = "RootFacts::is_empty")]
+    pub facts: RootFacts,
 }
 
 /// What a root knows of GitHub (`root.options.github`, §25.6.6): an account (`repo` is
@@ -320,6 +328,59 @@ words! {
         Access => "access",
         /// The clone wrote nothing for 45 seconds and was stopped.
         Stalled => "stalled",
+    }
+}
+
+impl RootOptions {
+    /// The options as a request gives them, over a root's own: what you choose is the
+    /// request's, the placement and the facts stay the root's.
+    pub fn chosen(&self, root: &RootOptions) -> RootOptions {
+        RootOptions { place: root.place.clone(), facts: root.facts.clone(), ..self.clone() }
+    }
+}
+
+/// `kb place ROOT all`: every profile's agents see it.
+pub const PLACE_ALL: &str = "all";
+/// The profile a held root's items carry (KB6.5): no profile is called that, so no agent's
+/// search and no profile's view holds them; you see them, marked held.
+pub const HELD: &str = "(held)";
+
+/// What the passes over a root found, kept in its options (1.69, SPEC §25.6.3).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RootFacts {
+    /// The profile its items carry now: a name, [`HELD`], or `*` for every profile. `None`:
+    /// none was given yet (they carry the root's own).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub placed: Option<String>,
+    /// Why it is held: no profile's rules place it, or several do (KB6.5).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub held: Option<String>,
+    /// Who owns its remote (`github.com/acme`), which "Place them" groups by.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+    /// When it was last read on its default branch (KB6.4).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub branch_read_ms: Option<u64>,
+    /// The branch its checkout is on when that is not the default one, which it is not read
+    /// on (KB6.4): `(branch, default)`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub off_branch: Option<(String, String)>,
+    /// Items a pass would have removed and kept, waiting for you to confirm (KB6.7).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub waiting: u64,
+    /// You confirmed the removal: the next pass makes it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub confirmed: bool,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
+}
+
+impl RootFacts {
+    pub fn is_empty(&self) -> bool {
+        self == &Self::default()
     }
 }
 
@@ -412,6 +473,22 @@ pub struct KbRootInfo {
     /// It is being removed.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub removing: bool,
+    /// Whose agents see what it holds (1.69, KB6.5): a profile, `all` (every profile's), or
+    /// `None` while it is held (`held` says why).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seen_by: Option<String>,
+}
+
+impl KbRootInfo {
+    /// Why it is held, when it is (KB6.5): its items are in no agent's search.
+    pub fn held(&self) -> Option<&str> {
+        self.root.options.facts.held.as_deref()
+    }
+
+    /// How many items a pass kept for you to confirm their removal (KB6.7).
+    pub fn waiting(&self) -> u64 {
+        self.root.options.facts.waiting
+    }
 }
 
 /// What a root's first read will take, said before it is read (`KbIngested`).

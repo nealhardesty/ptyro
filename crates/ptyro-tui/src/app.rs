@@ -257,6 +257,13 @@ pub enum Purpose {
     KbIngest,
     /// The profile to pin this project to.
     Pin(String),
+    /// Whose agents see a root of the knowledge base (KB6.5): it, and every held root of its
+    /// owner (for a pick that places them all), on a linked machine or here.
+    KbPlace {
+        root: String,
+        group: Vec<String>,
+        machine: Option<String>,
+    },
     /// This workspace's profile, or how it notifies.
     WorkspaceProfile,
     WorkspaceNotify,
@@ -490,6 +497,8 @@ pub enum Pending {
     /// Where a clone of this repository would go: then its form (§10.1a).
     ClonePlan(String),
     KbRemoved,
+    /// A root was placed (KB6.5).
+    KbPlaced,
     KbCounted(Option<Box<Request>>),
     KbBackfilled(String),
     /// What quick-new would start in the context's worktree (UX3.2), for its label.
@@ -2035,6 +2044,7 @@ impl App {
             (Pending::KbRemoved, Ok(Reply::KbRemoved { name, items, chunks })) => {
                 self.sources_removed(&name, items, chunks)
             }
+            (Pending::KbPlaced, Ok(Reply::KbPlaced { root })) => self.sources_placed(&root),
             (Pending::KbCounted(read), Ok(Reply::KbHistory { plan })) => {
                 self.backfill_counted(read, &plan)
             }
@@ -5414,6 +5424,9 @@ impl App {
             (Target::Path(word), Purpose::CliPick(mut job)) => {
                 job.done.push(word.to_string_lossy().into_owned());
                 self.cli_step(*job);
+            }
+            (Target::Path(v), Purpose::KbPlace { root, group, machine }) => {
+                self.sources_placed_pick(root, group, machine, &v.to_string_lossy())
             }
             (Target::Path(p), Purpose::Pin(project)) => self.request(
                 Pending::Done("pinned".into()),

@@ -933,6 +933,27 @@ impl KbDb {
         .await
     }
 
+    /// Give every item of a root another profile (`None`: every profile's), with its vectors'
+    /// copy, in one transaction: a root placed, held or placed again changes hands without
+    /// being read again (KB6.5). Returns how many items changed.
+    pub async fn restamp_root(&self, root: String, profile: Option<String>) -> Result<usize> {
+        self.call(move |db| {
+            let tx = db.transaction()?;
+            tx.execute(
+                "UPDATE chunk_vec SET profile = ?2
+                 WHERE item IN (SELECT id FROM item WHERE root = ?1)",
+                params![root, profile],
+            )?;
+            let n = tx.execute(
+                "UPDATE item SET profile = ?2 WHERE root = ?1 AND profile IS NOT ?2",
+                params![root, profile],
+            )?;
+            tx.commit()?;
+            Ok(n)
+        })
+        .await
+    }
+
     /// Every root, by name.
     pub async fn roots(&self) -> Result<Vec<KbRoot>> {
         self.call(|db| {
@@ -1402,7 +1423,18 @@ fn write(db: &mut Connection, p: &Plan, origin: &str) -> Result<Written> {
                 && root == s.root =>
         {
             if cursor.is_some() && cursor != old_cursor {
-                tx.execute("UPDATE item SET cursor = ?2 WHERE id = ?1", params![id, cursor])?;
+                // (The same text at another date: a file now committed takes its commit's
+                // date, KB6.6. A piece that says none keeps the one it had.)
+                tx.execute(
+                    "UPDATE item SET cursor = ?2, started_at = COALESCE(?3, started_at),
+                       ended_at = COALESCE(?4, ended_at) WHERE id = ?1",
+                    params![
+                        id,
+                        cursor,
+                        p.started_ms.map(|t| t as i64),
+                        p.ended_ms.map(|t| t as i64)
+                    ],
+                )?;
                 tx.commit()?;
             }
             return Ok(done(id, Outcome::Unchanged));

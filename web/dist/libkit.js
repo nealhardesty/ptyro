@@ -38,8 +38,9 @@ export const withLens = (hash, as) => `${hash.replace(/\?.*$/, "")}?as=${as ? en
 /// then any profile only the knowledge base still names. (Everything comes after them.)
 export function lensTabs(here, defined, held) {
     const out = here ? [here] : [];
+    // (Held roots' items carry "(held)", which is no profile: no tab of its own.)
     for (const p of [...defined, ...held])
-        if (p && !out.includes(p))
+        if (p && p !== "(held)" && !out.includes(p))
             out.push(p);
     return out;
 }
@@ -298,6 +299,36 @@ export function cloneRequest(v, plan = false) {
     const text = (k) => (typeof v[k] === "string" && v[k].trim() ? v[k].trim() : null);
     return { t: "project_clone", repo: text("repo") ?? "", into: text("into"), workspace: text("workspace"), pin: text("pin"), plan };
 }
+/// Why a root is held, seen by no agent (KB6.5): `""` when it isn't.
+export const rootHeld = (r) => r.options?.facts?.held ?? "";
+/// How many of its items a read kept for you to confirm their removal (KB6.7).
+export const rootWaiting = (r) => r.options?.facts?.waiting ?? 0;
+/// Whose agents see what a root holds, in words.
+export function rootSeen(r) {
+    const held = rootHeld(r);
+    if (held)
+        return `no agent: held, ${held}`;
+    // (A daemon from before KB6 says no `seen_by`: the root's own profile, else every one.)
+    const p = r.seen_by ?? r.profile;
+    if (!p || p === "all")
+        return "every profile's agents";
+    return `profile ${p}'s agents`;
+}
+/// The Sources list as it is shown: the held roots first, by who owns their remote ("Place
+/// them"), then the rest as the computer lists them.
+export function placeGroups(roots) {
+    const by = new Map();
+    for (const r of roots.filter((x) => rootHeld(x))) {
+        const o = r.options?.facts?.owner ?? "";
+        by.set(o, [...(by.get(o) ?? []), r]);
+    }
+    const held = [...by.entries()].sort(([a], [b]) => (a || "\uffff").localeCompare(b || "\uffff"));
+    return { held, rest: roots.filter((x) => !rootHeld(x)) };
+}
+/// `kb place ROOT PROFILE` (`all`: every profile's; `auto`: the profiles' rules again).
+export const placeRequest = (root, profile, machine = "") => ({ t: "kb_place", root, profile, ...far(machine) });
+/// `kb sync ROOT --confirm-removal`: what a read kept for you is removed.
+export const confirmRequest = (root, machine = "") => ({ t: "kb_sync", roots: [root], confirm_removal: true, ...far(machine) });
 /// The machine a pick names, as a request carries it: none for this computer.
 const far = (machine) => (machine && machine !== "here" ? { machine } : {});
 /// What the Sources tab asks: this computer's roots, or a linked machine's.
@@ -316,6 +347,10 @@ export function rootState(r, since) {
         return "failing";
     if (r.state === "syncing")
         return "being read";
+    if (rootHeld(r))
+        return "held";
+    if (rootWaiting(r))
+        return `${rootWaiting(r)} to remove`;
     return r.synced_ms ? `read ${since(r.synced_ms)} ago` : "not read yet";
 }
 /// It is missing or could not be read.

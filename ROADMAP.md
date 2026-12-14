@@ -4926,22 +4926,22 @@ request and a clone of a repository found there. SPEC §25.6.3, §25.6.6, §25.1
   Sources, on a hit from one in the Library, and "+ clone a repository" in the new-project
   form. Web: Clone… in the same places, as a form with every option. Works for any
   repository, not only an imported account's. Built 2026-12-14 (SPEC §10.1a).
-- [ ] **KB6.4 Read a checkout only on its default branch** (R-KB-16) — S. `kb.default_branch_only`
+- [x] **KB6.4 Read a checkout only on its default branch** (R-KB-16) — S. `kb.default_branch_only`
   (on). A git root whose checkout is on another branch keeps what it last read on its default
   branch, and its row says why ("on feat/x: kept as of master, 2 h ago"). It is read again when
   it is back. A root that has never been read on its default branch reads its paths only.
-- [ ] **KB6.5 Placed, or held** (R-KB-17) — S. A root with no pin takes the profile that
+- [x] **KB6.5 Placed, or held** (R-KB-17) — S. A root with no pin takes the profile that
   the profiles' `match` (§11) gives its remote and its path, as a session started there
   would. A root that no profile matches, or that several match, is `held`: its items stay
   out of every agent's search, and you see them in `∗ everything` marked held. Sources gets
   "Place them": one row for each remote owner and folder, each with a profile pick and
   "every profile". `ptyro kb place ROOT PROFILE|all` does the same from the CLI. A choice is
   stored on the root, so it outlives a re-read.
-- [ ] **KB6.6 Dated by the last commit** (R-KB-18) — S. In a git root, a file's item is dated
+- [x] **KB6.6 Dated by the last commit** (R-KB-18) — S. In a git root, a file's item is dated
   by its last commit (one `git log --name-only` pass per read), and an uncommitted change by
   the file's own time. `since:` and `before:` then find documents and code, and the history
   lists a file on the day it changed, not the day it was read.
-- [ ] **KB6.7 A removal that waits** (R-KB-19) — S. A pass that would delete more than 50 items
+- [x] **KB6.7 A removal that waits** (R-KB-19) — S. A pass that would delete more than 50 items
   of a root, and more than a quarter of it, keeps them, and the root says "waiting to remove
   N: confirm". `ptyro kb sync ROOT --confirm-removal`, `p` on the root in Sources, and a
   button on the web confirm it. A root whose folder is gone is still `missing`, as before.
