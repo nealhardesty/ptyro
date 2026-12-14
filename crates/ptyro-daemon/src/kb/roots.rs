@@ -371,7 +371,13 @@ impl Daemon {
                 let config = d.config();
                 let kb = &config.kb;
                 let what = (kb.enabled, kb.projects, kb.comments, kb.code, kb.commits);
-                (what, kb.exclude.clone(), kb.max_file, kb.default_branch_only, config.profiles.clone())
+                (
+                    what,
+                    kb.exclude.clone(),
+                    kb.max_file.clone(),
+                    kb.default_branch_only,
+                    config.profiles.clone(),
+                )
             };
             let mut was = read_by(&me);
             me.kb_roots_reconcile().await;
@@ -1050,7 +1056,8 @@ impl Daemon {
             None => {
                 let path = PathBuf::from(&root.path);
                 tokio::task::spawn_blocking(move || {
-                    let dir = if path.is_file() { path.parent().map(Path::to_owned) } else { Some(path) };
+                    let dir =
+                        if path.is_file() { path.parent().map(Path::to_owned) } else { Some(path) };
                     dir.and_then(|d| Git::new().main_remote(&d)).map(|r| r.url)
                 })
                 .await
@@ -1100,9 +1107,12 @@ impl Daemon {
     /// and all: nothing is read again. Returns the root as it is now.
     pub(super) async fn kb_root_placed(&self, db: &KbDb, root: &KbRoot) -> Result<KbRoot, Error> {
         let placed = self.kb_root_place(root).await;
-        let was = root.options.facts.placed.clone().unwrap_or_else(|| {
-            root.profile.clone().unwrap_or_else(|| EVERY.to_owned())
-        });
+        let was = root
+            .options
+            .facts
+            .placed
+            .clone()
+            .unwrap_or_else(|| root.profile.clone().unwrap_or_else(|| EVERY.to_owned()));
         if was != placed.stamp {
             let profile = (placed.stamp != EVERY).then(|| placed.stamp.clone());
             let n = db.restamp_root(root.id.clone(), profile).await.map_err(store_err)?;

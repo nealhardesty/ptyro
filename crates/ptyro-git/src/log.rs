@@ -106,7 +106,8 @@ impl Git {
     /// The files under `dir` whose text is not what the checked-out commit has: changed,
     /// staged or not (paths inside `dir`). Empty where nothing is committed.
     pub fn changed_files(&self, dir: &Path) -> HashSet<String> {
-        let args = ["-c", "core.quotePath=false", "diff", "--name-only", "--relative", "-z", "HEAD"];
+        let args =
+            ["-c", "core.quotePath=false", "diff", "--name-only", "--relative", "-z", "HEAD"];
         let Ok(out) = self.run(dir, &args) else { return HashSet::new() };
         out.split('\0').filter(|p| !p.is_empty()).map(str::to_owned).collect()
     }

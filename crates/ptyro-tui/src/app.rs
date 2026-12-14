@@ -259,7 +259,11 @@ pub enum Purpose {
     Pin(String),
     /// Whose agents see a root of the knowledge base (KB6.5): it, and every held root of its
     /// owner (for a pick that places them all), on a linked machine or here.
-    KbPlace { root: String, group: Vec<String>, machine: Option<String> },
+    KbPlace {
+        root: String,
+        group: Vec<String>,
+        machine: Option<String>,
+    },
     /// This workspace's profile, or how it notifies.
     WorkspaceProfile,
     WorkspaceNotify,

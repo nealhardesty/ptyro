@@ -1402,7 +1402,18 @@ fn write(db: &mut Connection, p: &Plan, origin: &str) -> Result<Written> {
                 && root == s.root =>
         {
             if cursor.is_some() && cursor != old_cursor {
-                tx.execute("UPDATE item SET cursor = ?2 WHERE id = ?1", params![id, cursor])?;
+                // (The same text at another date: a file now committed takes its commit's
+                // date, KB6.6. A piece that says none keeps the one it had.)
+                tx.execute(
+                    "UPDATE item SET cursor = ?2, started_at = COALESCE(?3, started_at),
+                       ended_at = COALESCE(?4, ended_at) WHERE id = ?1",
+                    params![
+                        id,
+                        cursor,
+                        p.started_ms.map(|t| t as i64),
+                        p.ended_ms.map(|t| t as i64)
+                    ],
+                )?;
                 tx.commit()?;
             }
             return Ok(done(id, Outcome::Unchanged));

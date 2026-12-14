@@ -50,7 +50,10 @@ async fn ingest(d: &Arc<Daemon>, spec: RootSpec) -> (KbRootInfo, KbPlan) {
 
 async fn sync(d: &Arc<Daemon>, roots: &[&str]) -> u32 {
     let roots = roots.iter().map(|r| (*r).to_owned()).collect();
-    let n = match ask(d, Request::KbSync { roots, machine: None, confirm_removal: false }).await.unwrap() {
+    let n = match ask(d, Request::KbSync { roots, machine: None, confirm_removal: false })
+        .await
+        .unwrap()
+    {
         Reply::KbSynced { roots, .. } => roots,
         r => panic!("{r:?}"),
     };
@@ -283,8 +286,12 @@ async fn what_is_refused_and_one_file_alone() {
     ingest(&d, once).await;
     assert_eq!(sync(&d, &[]).await, 1, "only the plan");
     assert_eq!(sync(&d, &["Other.md"]).await, 1);
-    let e =
-        ask(&d, Request::KbSync { roots: vec!["nope".into()], machine: None, confirm_removal: false }).await.unwrap_err();
+    let e = ask(
+        &d,
+        Request::KbSync { roots: vec!["nope".into()], machine: None, confirm_removal: false },
+    )
+    .await
+    .unwrap_err();
     assert!(e.message.contains("plan"), "{}", e.message);
     // (1.60) Asked of this machine by its word, it is this machine's; a machine that isn't
     // linked is said, with the ones there are.
@@ -370,6 +377,11 @@ async fn a_repository_by_gits_own_list_with_its_commits() {
     put(&dir, "side.md", "# Side\n");
     git(&dir, &["add", "side.md"]);
     git(&dir, &["commit", "-q", "-m", "A side branch's okapi"]);
+    // (Read as checked out: commits still come from the default branch.)
+    super::super::search::tests::set_config(
+        &d,
+        "[kb]\nprojects = false\ndefault_branch_only = false\n",
+    );
     sync(&d, &["repo"]).await;
     let listed = &roots(&d).await[0];
     assert_eq!((listed.files, listed.commits), (6, 2));
@@ -870,6 +882,8 @@ async fn a_checkout_is_read_on_its_default_branch_only() {
     let dir = canon(&home).join("repo");
     repo(&dir, "2024-01-01T00:00:00Z", &[("README.md", "# Repo\n\nthe capybara's den\n")]);
     ingest(&d, spec(&dir)).await;
+    // (Every profile's: the tests' two profiles would hold it, and say so first.)
+    place(&d, "repo", PLACE_ALL).await;
     assert_eq!(found(&d, "capybara").await, ["README.md"]);
 
     git(&dir, &["checkout", "-q", "-b", "feat/x"]);
@@ -895,6 +909,7 @@ async fn a_checkout_is_read_on_its_default_branch_only() {
     assert_eq!((r.root.error.as_deref(), r.root.options.facts.off_branch.clone()), (None, None));
 
     // Switched off, a branch is read as it is.
+    git(&dir, &["commit", "-qam", "swept"]);
     git(&dir, &["checkout", "-q", "feat/x"]);
     super::super::search::tests::set_config(
         &d,
@@ -910,6 +925,7 @@ async fn a_checkout_is_read_on_its_default_branch_only() {
     git(&other, &["checkout", "-q", "-b", "side"]);
     super::super::search::tests::set_config(&d, "[kb]\nprojects = false\ncommits = false\n");
     ingest(&d, spec(&other)).await;
+    place(&d, "other", PLACE_ALL).await;
     assert!(found(&d, "tapir").await.is_empty());
     assert_eq!(found(&d, "guide").await, ["Guide.md"]);
     let note = root_named(&d, "other").await.root.error.unwrap_or_default();
@@ -959,8 +975,9 @@ async fn a_root_is_placed_by_the_rules_or_held() {
     let (it, _) = item(&d, &base.join("loose/README.md")).await.unwrap();
     assert_eq!(it.profile.as_deref(), Some(HELD));
     // A held root is not in a profile's list of roots either.
-    let walled = d.kb_roots(Some(&KbScope { profile: Some("work".into()), ..KbScope::default() }));
-    let names: Vec<String> = walled.await.unwrap().into_iter().map(|r| r.root.name).collect();
+    let work = KbScope { profile: Some("work".into()), ..KbScope::default() };
+    let names: Vec<String> =
+        d.kb_roots(Some(&work)).await.unwrap().into_iter().map(|r| r.root.name).collect();
     assert_eq!(names, ["acme"]);
 
     // Placed by you: at once, nothing read again, and it outlives a pass.
@@ -989,7 +1006,9 @@ async fn a_root_is_placed_by_the_rules_or_held() {
 
     // With one profile there is nobody to keep it from.
     let t2 = tempfile::tempdir().unwrap();
-    let d2 = daemon(&t2, "[kb]\nprojects = false\n");
+    let d2 = daemon(&t2, "");
+    *d2.config.write().unwrap() =
+        ptyro_core::config::Config::parse("[kb]\nprojects = false\n").unwrap();
     ingest(&d2, spec(&base.join("loose"))).await;
     let r = root_named(&d2, "loose").await;
     assert_eq!((r.seen_by.as_deref(), r.held()), (Some(PLACE_ALL), None));
@@ -1020,9 +1039,10 @@ async fn a_large_removal_waits_for_you() {
     let d = daemon(&t, "[kb]\nprojects = false\n");
     let dir = canon(&home).join("notes");
     for i in 0..80 {
-        put(&dir, &format!("n{i:02}.md"), &format!("# Note {i}\n\nthe kakapo count {i}\n"));
+        put(&dir, &format!("n{i:02}.md"), format!("# Note {i}\n\nthe kakapo count {i}\n"));
     }
     ingest(&d, spec(&dir)).await;
+    place(&d, "notes", PLACE_ALL).await;
     assert_eq!(files(&d).await.len(), 80);
     // A few go: at once.
     for i in 0..10 {

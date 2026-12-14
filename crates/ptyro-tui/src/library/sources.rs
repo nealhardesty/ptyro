@@ -203,7 +203,11 @@ pub(super) fn draw_rows(app: &App, f: &mut Frame<'_>, area: Rect, l: &Library) {
         // "Place them": the held ones first, under who owns them; then the rest.
         if held > 0 && i == 0 {
             let st = fg(app, t.blocked).add_modifier(Modifier::BOLD);
-            say(&mut out, &format!("Place them: {held} held, seen by no agent until you say whose (P)"), st);
+            say(
+                &mut out,
+                &format!("Place them: {held} held, seen by no agent until you say whose (P)"),
+                st,
+            );
         }
         if r.held().is_some() {
             let o = r.root.options.facts.owner.clone();
@@ -380,6 +384,7 @@ pub(super) fn spec_of(form: &Form, here: bool, kb: Option<&ptyro_core::config::K
             code: said("code", |kb| kb.code),
             commits: said("commits", |kb| kb.commits),
             once: on("once"),
+            ..RootOptions::default()
         },
     }
 }
@@ -508,7 +513,8 @@ impl App {
                 RootKind::Project => "pinned to",
                 _ => "read for",
             };
-            return self.toast(format!("{} is {how} profile {own}: that says whose it is", r.root.name));
+            return self
+                .toast(format!("{} is {how} profile {own}: that says whose it is", r.root.name));
         }
         let owner = r.root.options.facts.owner.clone();
         let group: Vec<String> = match (&owner, r.held()) {

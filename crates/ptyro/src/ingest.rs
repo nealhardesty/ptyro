@@ -181,6 +181,7 @@ pub async fn run(ctx: &Ctx, a: IngestArgs) -> Result<i32, Error> {
         code: a.code.then_some(true),
         commits: a.no_commits.then_some(false),
         once: a.once,
+        ..RootOptions::default()
     };
     if a.name.is_some() && a.paths.len() > 1 {
         return Err(Error::invalid("--name names one root: give one path with it"));

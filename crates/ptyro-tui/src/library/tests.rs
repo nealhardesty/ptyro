@@ -1337,7 +1337,9 @@ fn the_sources_tab_lists_what_is_read_how_it_stands_and_how_far_a_read_is() {
     // The folder's own options are said beside it.
     press(app, "j");
     let shown = screen(app);
-    for want in ["a folder you gave", "code · only *.md · read once", "seen by   work"] {
+    for want in
+        ["a folder you gave", "code · only *.md · read once", "seen by   profile work's agents"]
+    {
         assert!(shown.contains(want), "{want:?} in\n{shown}");
     }
     // A pass over the project: how far it is, from the event; nothing is asked for it.
@@ -1569,6 +1571,7 @@ fn the_ingest_form_shows_every_option_and_asks_for_what_was_filled_in() {
                 code: Some(true),
                 commits: Some(false),
                 once: true,
+                ..Default::default()
             },
         }
     );
@@ -1825,28 +1828,37 @@ fn the_sources_tab_places_held_roots_and_confirms_a_removal_that_waits() {
     let n = lib(app).asked;
     asked(app);
     let held = |id: &str, name: &str| {
-        let facts = json!({ "held": "no profile's rules (`match`) take it", "owner": "github.com/acme" });
+        let facts =
+            json!({ "held": "no profile's rules (`match`) take it", "owner": "github.com/acme" });
         root(id, name, "project", "ok", json!({ "options": { "facts": facts } }))
     };
     let roots = vec![
         root("R1", "feeder", "project", "ok", json!({ "seen_by": "work" })),
         held("R3", "wow8"),
         held("R4", "gizmo"),
-        root("R5", "notes", "folder", "ok", json!({ "seen_by": "all", "options": { "facts": { "waiting": 65 } } })),
+        root(
+            "R5",
+            "notes",
+            "folder",
+            "ok",
+            json!({ "seen_by": "all", "options": { "facts": { "waiting": 65 } } }),
+        ),
     ];
     reply(app, Pending::KbRows(n), Reply::KbRoots { roots });
     let names: Vec<&str> = lib(app).sources.iter().map(|r| r.root.name.as_str()).collect();
     assert_eq!(names, ["wow8", "gizmo", "feeder", "notes"], "the held ones first");
     let shown = screen(app);
     for want in [
-        "Place them: 2 held, seen by no agent until you say whose (P)",
+        // (The heading wraps at the list's width.)
+        "Place them: 2 held, seen by no agent until you",
+        "say whose (P)",
         "github.com/acme",
         "project  wow8 ",
         "held",
         "profile work · /src/feeder",
         "65 to remove: p",
         "seen by",
-        "no agent: held, no profile's rules (`match`) take it",
+        "no agent: held, no profile's rules (`match`)",
         "P says whose it is: a profile, or every profile",
         "P whose it is",
     ] {

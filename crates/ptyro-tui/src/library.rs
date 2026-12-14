@@ -569,7 +569,10 @@ impl App {
             "kb.note" => self.open_note_form(),
             "kb.sync" => {
                 let machine = self.library().and_then(Library::far);
-                self.request(Pending::KbSynced, Request::KbSync { roots: Vec::new(), machine, confirm_removal: false });
+                self.request(
+                    Pending::KbSynced,
+                    Request::KbSync { roots: Vec::new(), machine, confirm_removal: false },
+                );
             }
             "kb.sources" => self.library_tab(Tab::Sources),
             "kb.ingest" => self.ingest_pick(),

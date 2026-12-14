@@ -656,26 +656,23 @@ fn files_and_commits_for_the_knowledge_base() {
 #[test]
 fn files_dated_by_their_last_commit() {
     let f = fixture();
-    let at = |d: &str| {
-        let env = [("GIT_COMMITTER_DATE", d), ("GIT_AUTHOR_DATE", d)];
-        move |args: &[&str]| {
-            let mut c = std::process::Command::new("git");
-            c.current_dir(&f.root).args(args);
-            for (k, v) in f.git.env.iter().flatten() {
-                c.env(k, v);
-            }
-            c.envs(env).output().unwrap()
+    // git, on a given day.
+    let on = |day: &str, args: &[&str]| {
+        let mut c = std::process::Command::new("git");
+        c.current_dir(&f.root).args(args);
+        for (k, v) in f.git.env.iter().flatten() {
+            c.env(k, v);
         }
+        c.env("GIT_COMMITTER_DATE", day).env("GIT_AUTHOR_DATE", day);
+        assert!(c.output().unwrap().status.success(), "git {args:?}");
     };
     std::fs::create_dir_all(f.root.join("docs")).unwrap();
     std::fs::write(f.root.join("docs/a.md"), "a\n").unwrap();
     std::fs::write(f.root.join("b.txt"), "b\n").unwrap();
-    let old = at("2020-01-02T00:00:00Z");
-    old(&["add", "."]);
-    old(&["commit", "-q", "-m", "old"]);
+    on("2020-01-02T00:00:00Z", &["add", "."]);
+    on("2020-01-02T00:00:00Z", &["commit", "-q", "-m", "old"]);
     std::fs::write(f.root.join("docs/a.md"), "a again\n").unwrap();
-    let new = at("2024-05-06T00:00:00Z");
-    new(&["commit", "-q", "-am", "new"]);
+    on("2024-05-06T00:00:00Z", &["commit", "-q", "-am", "new"]);
     let dates = f.git.file_dates(&f.root, 100);
     assert_eq!(dates.get("docs/a.md"), Some(&1_714_953_600_000));
     assert_eq!(dates.get("b.txt"), Some(&1_577_923_200_000));

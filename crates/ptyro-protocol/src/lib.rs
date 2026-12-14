@@ -2418,13 +2418,17 @@ mod tests {
             machine: Some("laptop2".into()),
         });
         let m: Request = serde_json::from_str(r#"{"t":"kb_sync"}"#).unwrap();
-        assert_eq!(m, Request::KbSync { roots: Vec::new(), machine: None });
+        assert_eq!(m, Request::KbSync { roots: Vec::new(), machine: None, confirm_removal: false });
         round_trip(Request::KbRoots { machine: None });
         // 1.60: a linked machine's roots; an older client's message is this machine's.
         round_trip(Request::KbRoots { machine: Some("laptop2".into()) });
         let m: Request = serde_json::from_str(r#"{"t":"kb_roots"}"#).unwrap();
         assert_eq!(m, Request::KbRoots { machine: None });
-        round_trip(Request::KbSync { roots: Vec::new(), machine: Some("laptop2".into()) });
+        round_trip(Request::KbSync {
+            roots: Vec::new(),
+            machine: Some("laptop2".into()),
+            confirm_removal: false,
+        });
         let m: Request =
             serde_json::from_str(r#"{"t":"kb_remove","root":"docs","machine":"laptop2"}"#).unwrap();
         assert!(
