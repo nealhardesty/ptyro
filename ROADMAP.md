@@ -54,6 +54,7 @@ Conventions:
 | **HOME2** | Home Mission Control | Solve multi-agent context switching: Hybrid Home (active agent Mission Cards with project, workspace, worktree/branch, agent/model, summary on top; quiet projects below), Adaptive Master-Detail Mission Dossier, zero-token X-Ray (native checklists, subagent trees, honest Activity X-Ray, file-collision radar, spin warnings, "since you last looked"), Smart Automatic Clean-Room Living Mission Briefs (Wave 1), and Read-Only Fleet Chief-of-Staff Overwatch (Return-from-Away Standup, "Ask Your Fleet", 1-key Cross-Vendor Second Opinion; Wave 2) (decided 2026-12-10; SPEC §26.11–§26.17) |
 | **TABS** | Machine and profile tabs | A strip of tabs over the sidebar, one per machine and profile in use (and `all`), each with what needs you; the sidebar lists the chosen tab's workspaces and the sessions running as its profile; in the TUI, the web and `ptyro ls` (done 2026-11-25) |
 | **ASB** | An agent's scrollback | `C-q [` on a full-screen agent (Claude Code, Codex, agy) scrolls back through its conversation, read from its transcript with each tool's output, above the live screen; the same in the web's scrollback and `ptyro read --scrollback` (done 2026-12-11) |
+| **KB6** | Repositories, placement and the Library's lens | The Library opens on the profile you are in and switches with one key; a GitHub account's repositories are read, and one is cloned as a project in a step; a checkout is read on its default branch only; an unplaced project is held; files dated by their last commit; a large removal waits (decided 2026-12-14) |
 | **Backlog** | Later / maybe | Editor, tasks, jj, libghostty, relay, … |
 
 Critical path: **M0 → M1 → M2 → M3 → M4** gives a daily-driver. M5 can interleave with M3/M4.
@@ -4865,3 +4866,90 @@ is covered by their tests, with the same three runs still owed for the milestone
 - **`ptyro status-line`** output for tmux/starship/zellij bars, and oh-my-posh segments for pwsh prompts (R-WIN-20).
 - **Plugin system** (WASM) for custom panes/adapters — only if real demand appears.
 - ~~**Windows (ConPTY)** support.~~ Now milestone **WIN** (2026-10-31; RESEARCH DD3, R-WIN-01…20).
+
+---
+
+## KB6 — Repositories, placement and the Library's lens (decided 2026-12-14 by the owner)
+
+**Goal:** the knowledge base reads the repositories you work against, including ones you never
+cloned. What it reads is held back until ptyro knows which profile it belongs to. And the Library
+says at once what you are searching against: one profile's view (what that profile's agents see),
+or everything. Five ideas come from orch (RESEARCH I1, read 2026-12-11), plus the owner's Library
+request and a clone of a repository found there. SPEC §25.6.3, §25.6.6, §25.10.
+
+**Decided by the owner (2026-12-14):**
+- The Library is split by **profile**, the thing `kb.db` is walled by (§25.9), not by
+  workspace: "I need to know what I'm searching against immediately". It opens on the profile
+  of where you are, and one key widens it to everything.
+- A git project is read **only on its default branch**, on by default. Local commits not yet
+  pushed are fine; orch's "level with origin" is not taken.
+- A project with no pin is **placed by the profiles' `match` rules**; one that matches none, or
+  several, is **held** (not indexed) until you place it. Projects already indexed follow the
+  same rule; "every profile" stays a choice you make.
+
+- [ ] **KB6.1 The Library's profile lens** (owner's request) — M. A strip at the top of the
+  Library, one tab per profile and `∗ everything`:
+  `◆ personal-cl-claude  default  commandlink  ∗ everything`. The current profile (the
+  selected row's session, else its worktree's project's pin, else the workspace's profile)
+  carries `◆` in its colour. Each tab says how much is new today. The panel's border takes
+  the lens's profile colour. A profile's tab shows exactly what its agents may see (its items
+  and those of no profile: the wall of §25.9, `KbScope`). `∗ everything` is you, with no wall,
+  and there every row names its profile. Search, the history, Notes and Sources all follow
+  the lens. **Searching every profile at once** (owner, 2026-12-14): `∗ everything` is one
+  search over every profile's items, merged into one ranked list, each hit with its profile's
+  label. While a search is typed, every tab of the strip shows how many hits that profile has
+  (`default 12 · personal-cl-claude 3 · commandlink 0`), so one look says where the answers
+  are and one key goes there (`KbHits.by_profile`, counted over the best 100). TUI: `[`/`]` step through the tabs, `p` picks from a list, `0` is everything.
+  Web: a row of buttons that scrolls on a phone, kept in the address (`#/library?as=work`).
+  CLI: `--as PROFILE` on `recall`, `kb recent`, `kb notes` and `kb ls`, whose output's first
+  line says what it searched. Protocol: `profile` on `KbRecent`, `KbNotes` and `KbRoots`
+  (`KbSearch` has it); `KbStatus` counts per profile.
+- [ ] **KB6.2 A GitHub account as a source** (R-KB-15) — M.
+  `ptyro ingest gh:OWNER [--only a,b | --except a,b] [--profile P]`. ptyro lists OWNER's
+  repositories with `gh` under the profile's own `gh` login (`GH_CONFIG_DIR`, §10.10),
+  skipping archived ones and forks. Each repository is cloned with `--depth 1` into
+  `<data>/kb/repos/<owner>/<repo>` and read as a root of its own under the account's root. A
+  repository is cloned again only when its default branch's head moved, and the account is
+  listed again every `kb.github_every` (6 h). A clone that writes nothing for 45 s is killed
+  with its process group; three network failures in a row stop the pass. Each repository
+  says which kind of failure it had (network, sign-in, access, stalled). A repository that is
+  also a project of yours is read from your checkout, never twice. Sources shows the account
+  with its repositories under it. The ingest form in the TUI and on the web gains "a GitHub
+  account".
+- [ ] **KB6.3 Clone a repository as a project** (owner's request with KB6.2) — S.
+  `ptyro project clone OWNER/REPO|URL [--into DIR] [-w WORKSPACE] [--pin PROFILE]`: a full
+  clone under the profile's `gh` and git identity into `--into` (default:
+  `projects.clone_into`, which when empty is the folder that holds most of your projects),
+  registered as a project and pinned to the profile that listed it. The knowledge base then
+  reads your checkout, and drops the shallow copy and its items. TUI: `c` on a repository in
+  Sources, on a hit from one in the Library, and "+ clone a repository" in the new-project
+  form. Web: Clone… in the same places, as a form with every option. Works for any
+  repository, not only an imported account's.
+- [ ] **KB6.4 Read a checkout only on its default branch** (R-KB-16) — S. `kb.default_branch_only`
+  (on). A git root whose checkout is on another branch keeps what it last read on its default
+  branch, and its row says why ("on feat/x: kept as of master, 2 h ago"). It is read again when
+  it is back. A root that has never been read on its default branch reads its paths only.
+- [ ] **KB6.5 Placed, or held** (R-KB-17) — S. A root with no pin takes the profile that
+  the profiles' `match` (§11) gives its remote and its path, as a session started there
+  would. A root that no profile matches, or that several match, is `held`: its items stay
+  out of every agent's search, and you see them in `∗ everything` marked held. Sources gets
+  "Place them": one row for each remote owner and folder, each with a profile pick and
+  "every profile". `ptyro kb place ROOT PROFILE|all` does the same from the CLI. A choice is
+  stored on the root, so it outlives a re-read.
+- [ ] **KB6.6 Dated by the last commit** (R-KB-18) — S. In a git root, a file's item is dated
+  by its last commit (one `git log --name-only` pass per read), and an uncommitted change by
+  the file's own time. `since:` and `before:` then find documents and code, and the history
+  lists a file on the day it changed, not the day it was read.
+- [ ] **KB6.7 A removal that waits** (R-KB-19) — S. A pass that would delete more than 50 items
+  of a root, and more than a quarter of it, keeps them, and the root says "waiting to remove
+  N: confirm". `ptyro kb sync ROOT --confirm-removal`, `p` on the root in Sources, and a
+  button on the web confirm it. A root whose folder is gone is still `missing`, as before.
+
+**Done when (milestone):** in the TUI, the web and the CLI: the Library opens on the profile
+of the place you are in, marked, and one key shows another profile's view or everything; a
+search under a profile finds what that profile's agent finds and nothing else.
+`ptyro ingest gh:OWNER` lists, clones and reads an account's repositories, and one of them is
+cloned as a project in one step and then read from that checkout alone. A project on a
+feature branch keeps its default branch's text. An unpinned project that no profile matches
+is held until it is placed. `since:7d` finds a document changed this week. Deleting most of
+a project's files waits for a confirmation.
