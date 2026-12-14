@@ -11,6 +11,7 @@ export const ORIGIN = {
     user: "yours",
     project: "shared (.ptyro.toml)",
     local: "mine (.ptyro.local.toml)",
+    kept: "pinned (kept by ptyro, not a file)",
 };
 /// The last part of a key, for a label: `ui.sidebar_width` → `sidebar width`.
 export const labelOf = (key, member = false) => {

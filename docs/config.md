@@ -213,7 +213,8 @@ How a session's profile is chosen (the first rule that applies):
 
 1. an explicit choice (`--profile`, or `--agent claude@work`);
 2. the worktree's profile (fixed when it was created);
-3. the project's pin (`ptyro project pin`, or automatic from `match`);
+3. the project's pin (`ptyro project pin`, Settings → This project → `profile` in the TUI or
+   the web, or automatic from `match`; ptyro keeps it, never the repository's files);
 4. the workspace's profile;
 5. `default`.
 

@@ -61,11 +61,14 @@ fn every_field_of_the_config_has_a_setting_and_every_setting_a_field() {
         "these config fields have no entry in ptyro-core's settings.rs (a setting needs a section, a kind and a line of help, so the panel can show it): {missing:?}"
     );
     // (`editors.default` and `agents.default` are entries in their tables, empty by default.)
+    // (A kept setting, the project's pin, is in ptyro's database: no file has it.)
     let stale: Vec<&str> = SETTINGS
         .iter()
         .map(|s| s.key)
         .filter(|k| {
-            !["editors.default", "agents.default"].contains(k) && !leaves.iter().any(|l| l == k)
+            !["editors.default", "agents.default"].contains(k)
+                && !kept(k)
+                && !leaves.iter().any(|l| l == k)
         })
         .collect();
     assert!(stale.is_empty(), "settings with no field in the config: {stale:?}");
@@ -546,6 +549,42 @@ fn the_view_opens_even_when_the_config_does_not_load() {
     let j = v.to_json();
     assert!(j["entries"].as_array().unwrap().len() > 70 && j["problem"].is_string());
     assert!(schema_json(Scope::User)["settings"].as_array().unwrap().len() > 100);
+}
+
+#[test]
+fn a_projects_pin_is_kept_by_ptyro_and_never_written_to_a_file() {
+    let lk = Lookups::default();
+    assert!(kept(PIN) && !kept("project.base"));
+    let st = find(PIN).unwrap();
+    assert_eq!(st.kind, Kind::Dynamic { source: Source::Profiles });
+    // A repository's files can't hold it: the refusal says how it is changed.
+    let e = set(Scope::Project, "", PIN, "work", &lk, &none).unwrap_err();
+    assert!(e.contains("ptyro project pin"), "{e}");
+    assert!(unset(Scope::Project, "", PIN, &none).unwrap_err().contains("kept by ptyro"));
+    // A project's view shows the pin, and the profiles it may be, the built-in one first.
+    let dir = tempfile::tempdir().unwrap();
+    let v = view(&Layer::Local(dir.path().to_path_buf()), &lk);
+    let e = v.entries.iter().find(|e| e.key == PIN).unwrap();
+    assert_eq!((e.origin, e.value.clone()), (Origin::Default, Value::Null));
+    let v = v.with_pin(Some("work"), vec!["work".into(), "default".into()]);
+    let e = v.entries.iter().find(|e| e.key == PIN).unwrap();
+    assert_eq!((e.origin, e.shown()), (Origin::Kept, "work".to_owned()));
+    assert!(e.changed());
+    let offered = &v.options.iter().find(|(s, _)| *s == "profiles").unwrap().1;
+    assert_eq!(offered.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["default", "work"]);
+    assert_eq!(
+        v.to_json()["entries"].as_array().unwrap().iter().find(|e| e["key"] == PIN).unwrap()["origin"],
+        "kept"
+    );
+    assert_eq!(
+        schema_json(Scope::Project)["settings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["key"] == PIN)
+            .unwrap()["kept"],
+        true
+    );
 }
 
 #[test]

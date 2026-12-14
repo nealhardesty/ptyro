@@ -21,6 +21,8 @@ export interface Setting {
   example: string;
   unit: string;
   also: string;
+  /// Kept by ptyro, not in a file: the project's pin (`project.profile`).
+  kept: boolean;
 }
 export interface Section { id: string; title: string; blurb: string; scope: "user" | "project" }
 export interface Collection { path: string; section: string; noun: string; layout: "tables" | "array" | { map: Kind }; reserved: string[]; title: string; empty: string }
@@ -33,7 +35,7 @@ export interface Entry {
   default: unknown;
   shown: string;
   default_shown: string;
-  origin: "default" | "user" | "project" | "local";
+  origin: "default" | "user" | "project" | "local" | "kept";
   changed: boolean;
   line: number | null;
   member: [string, string] | null;
@@ -76,6 +78,7 @@ export const ORIGIN: Record<Entry["origin"], string> = {
   user: "yours",
   project: "shared (.ptyro.toml)",
   local: "mine (.ptyro.local.toml)",
+  kept: "pinned (kept by ptyro, not a file)",
 };
 
 /// The last part of a key, for a label: `ui.sidebar_width` → `sidebar width`.

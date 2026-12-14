@@ -3,6 +3,7 @@
 use std::io::{IsTerminal, Write};
 
 use ptyro_core::config::Config;
+use ptyro_core::model::ProjectInfo;
 use ptyro_core::paths::Paths;
 use ptyro_core::settings::{self, Layer, Lookups, Op, Scope};
 use ptyro_core::{Error, ErrorCode};
@@ -40,16 +41,55 @@ fn semantic_config(config: &Config) -> Result<(), String> {
 }
 
 /// The file a change goes to: yours, or with `--project` the repository's (`.ptyro.local.toml`,
-/// or `.ptyro.toml` with `--shared`).
-async fn layer(ctx: &Ctx, project: Option<&str>, shared: bool) -> Result<Layer, Error> {
-    let Some(project) = project else { return Ok(Layer::User(Config::path(&ctx.paths))) };
+/// or `.ptyro.toml` with `--shared`), with the project as the daemon has it (its pin).
+async fn layer(
+    ctx: &Ctx,
+    project: Option<&str>,
+    shared: bool,
+) -> Result<(Layer, Option<ProjectInfo>), Error> {
+    let Some(project) = project else { return Ok((Layer::User(Config::path(&ctx.paths)), None)) };
     // `.` is the repository you're in, as the daemon names its folder.
     let addr = crate::cli::addr_here(project.to_owned())?;
     let c = ctx.connect(false).await?;
     let Reply::Project { info, .. } = c.request(Request::ProjectGet { addr }).await? else {
         return Err(Error::internal("unexpected reply"));
     };
-    Ok(if shared { Layer::Shared(info.root) } else { Layer::Local(info.root) })
+    let root = info.root.clone();
+    Ok((if shared { Layer::Shared(root) } else { Layer::Local(root) }, Some(info)))
+}
+
+/// What the panel shows for `layer`: a project's with its pin, which ptyro keeps, not a file.
+pub(crate) fn view_of(
+    paths: &Paths,
+    layer: &Layer,
+    project: Option<&ProjectInfo>,
+) -> settings::View {
+    let view = settings::view(layer, &lookups());
+    match project {
+        Some(p) => {
+            let profiles = Config::load(&Config::path(paths))
+                .map(|c| c.profiles.keys().cloned().collect())
+                .unwrap_or_default();
+            view.with_pin(p.pin.as_deref(), profiles)
+        }
+        None => view,
+    }
+}
+
+/// `config set|unset project.profile`: the project's pin, which the daemon keeps.
+async fn pin(ctx: &Ctx, project: &ProjectInfo, profile: Option<String>) -> Result<i32, Error> {
+    let c = ctx.connect(false).await?;
+    c.request(Request::ProjectPin { addr: project.id.clone(), profile: profile.clone() }).await?;
+    let key = settings::PIN;
+    match profile {
+        Some(p) => eprintln!("{key} is set: {}'s new sessions run as {p}", project.slug),
+        None => eprintln!(
+            "{key} is back to its default: {} is unpinned, so its sessions run as their workspace's profile",
+            project.slug
+        ),
+    }
+    eprintln!("  {}", settings::Apply::Next.says());
+    Ok(0)
 }
 
 /// Set one key in this computer's own config, as `ptyro config set` does (no project layer).
@@ -173,16 +213,19 @@ async fn run_paths(paths: &Paths, cmd: ConfigCmd, ctx: &Ctx) -> Result<i32, Erro
     let path = Config::path(paths);
     match cmd {
         ConfigCmd::List { section, changed, project, json } => {
-            let layer = layer(ctx, project.as_deref(), false).await?;
-            list(&layer, section.as_deref(), changed, json)
+            let (layer, info) = layer(ctx, project.as_deref(), false).await?;
+            list(&view_of(paths, &layer, info.as_ref()), section.as_deref(), changed, json)
         }
         ConfigCmd::Get { key, explain, project, json } => {
-            let layer = layer(ctx, project.as_deref(), false).await?;
-            get(&layer, &key, explain, json)
+            let (layer, info) = layer(ctx, project.as_deref(), false).await?;
+            get(&view_of(paths, &layer, info.as_ref()), &key, explain, json)
         }
         ConfigCmd::Set { key, value, project, shared, mut backup } => {
-            let layer = layer(ctx, project.as_deref(), shared).await?;
+            let (layer, info) = layer(ctx, project.as_deref(), shared).await?;
             let v = value_of(&key, &value);
+            if let Some(info) = info.filter(|_| settings::kept(&key)) {
+                return pin(ctx, &info, Some(v).filter(|v| !v.trim().is_empty())).await;
+            }
             if let Some(name) = bound_key(&layer, &key) {
                 return bind(&layer, &name, Some(v), &mut backup);
             }
@@ -192,7 +235,7 @@ async fn run_paths(paths: &Paths, cmd: ConfigCmd, ctx: &Ctx) -> Result<i32, Erro
             Ok(0)
         }
         ConfigCmd::Unset { keys, project, shared, mut backup } => {
-            let layer = layer(ctx, project.as_deref(), shared).await?;
+            let (layer, info) = layer(ctx, project.as_deref(), shared).await?;
             // Keys go back to their defaults in one change: the file is checked as a whole, so
             // several bindings to actions ptyro no longer has (`ptyro doctor`'s fix) go together.
             let bound: Vec<String> = keys.iter().filter_map(|k| bound_key(&layer, k)).collect();
@@ -211,6 +254,10 @@ async fn run_paths(paths: &Paths, cmd: ConfigCmd, ctx: &Ctx) -> Result<i32, Erro
                 if bound_key(&layer, &key).is_some() {
                     continue;
                 }
+                if let Some(info) = info.as_ref().filter(|_| settings::kept(&key)) {
+                    pin(ctx, info, None).await?;
+                    continue;
+                }
                 let done = if ptyro_core::retired::find(&key).is_some() {
                     format!("{key} is removed (ptyro no longer uses it)")
                 } else {
@@ -222,7 +269,7 @@ async fn run_paths(paths: &Paths, cmd: ConfigCmd, ctx: &Ctx) -> Result<i32, Erro
             Ok(0)
         }
         ConfigCmd::Add { collection, name, fields, project, shared } => {
-            let layer = layer(ctx, project.as_deref(), shared).await?;
+            let (layer, _) = layer(ctx, project.as_deref(), shared).await?;
             // A sink has no name: whatever stands where it would is its first field.
             let (name, fields) = match (&name, settings::collection(&collection).map(|c| c.layout))
             {
@@ -265,7 +312,7 @@ async fn run_paths(paths: &Paths, cmd: ConfigCmd, ctx: &Ctx) -> Result<i32, Erro
         }
         ConfigCmd::Rm { collection, name, project, shared, yes, mut backup } => {
             // Found first, then asked: one that isn't there is refused without a question.
-            let layer = layer(ctx, project.as_deref(), shared).await?;
+            let (layer, _) = layer(ctx, project.as_deref(), shared).await?;
             let op = Op::Remove { path: collection.clone(), name: name.clone() };
             settings::preview(&layer, &op, &lookups(), &extra_for(&layer)).map_err(invalid)?;
             let q = format!("Remove {collection} {name}? {}", ptyro_core::removal::CONFIG_ENTRY);
@@ -274,7 +321,7 @@ async fn run_paths(paths: &Paths, cmd: ConfigCmd, ctx: &Ctx) -> Result<i32, Erro
             Ok(0)
         }
         ConfigCmd::Rename { collection, from, to, project, shared } => {
-            let layer = layer(ctx, project.as_deref(), shared).await?;
+            let (layer, _) = layer(ctx, project.as_deref(), shared).await?;
             change(
                 &layer,
                 &Op::Rename { path: collection.clone(), from: from.clone(), to: to.clone() },
@@ -338,19 +385,20 @@ async fn run_paths(paths: &Paths, cmd: ConfigCmd, ctx: &Ctx) -> Result<i32, Erro
     }
 }
 
-fn list(layer: &Layer, section: Option<&str>, changed: bool, json: bool) -> Result<i32, Error> {
-    let view = settings::view(layer, &lookups());
+fn list(
+    view: &settings::View,
+    section: Option<&str>,
+    changed: bool,
+    json: bool,
+) -> Result<i32, Error> {
     let mut entries: Vec<&settings::Entry> = view.entries.iter().collect();
     if let Some(s) = section {
         entries.retain(|e| {
             e.setting.section == s || e.key == s || e.key.starts_with(&format!("{s}."))
         });
         if entries.is_empty() && view.maps.iter().all(|(p, _)| p != s) {
-            let known: Vec<&str> = settings::SECTIONS
-                .iter()
-                .filter(|x| x.scope == layer.scope())
-                .map(|x| x.id)
-                .collect();
+            let known: Vec<&str> =
+                settings::SECTIONS.iter().filter(|x| x.scope == view.scope).map(|x| x.id).collect();
             return Err(Error::new(
                 ErrorCode::NotFound,
                 format!("nothing under {s:?}; sections: {}", known.join(", ")),
@@ -431,8 +479,7 @@ fn print_bindings(bindings: &[&settings::Binding]) {
     }
 }
 
-fn get(layer: &Layer, key: &str, explain: bool, json: bool) -> Result<i32, Error> {
-    let view = settings::view(layer, &lookups());
+fn get(view: &settings::View, key: &str, explain: bool, json: bool) -> Result<i32, Error> {
     let split = settings::split(key);
     // A key: what it runs now, a default's too.
     if let Some((c, name)) = settings::member_of(key)

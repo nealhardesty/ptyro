@@ -71,6 +71,9 @@ pub enum Source {
     Editors,
     /// Every TUI action (`session.next`…), for key bindings.
     Actions,
+    /// Your profiles, `default` first: filled in by whoever shows a project's view, from your
+    /// own config (a repository's files don't name them).
+    Profiles,
 }
 
 /// What a setting holds, and so how it's typed and shown.
@@ -170,6 +173,9 @@ pub struct Setting {
     pub unit: &'static str,
     /// Other words for it that a search should find ("notify", "sound").
     pub also: &'static str,
+    /// Kept by ptyro (the daemon's database), never in a file: a project's pin. A client shows
+    /// it with [`View::with_pin`] and changes it through the daemon, not [`set`].
+    pub kept: bool,
 }
 
 const fn s(key: &'static str, section: &'static str, kind: Kind, help: &'static str) -> Setting {
@@ -188,6 +194,7 @@ const fn s(key: &'static str, section: &'static str, kind: Kind, help: &'static 
             Kind::Color => "color colour",
             _ => "",
         },
+        kept: false,
     }
 }
 
@@ -223,6 +230,10 @@ impl Setting {
     }
     const fn or(mut self, otherwise: &'static str) -> Self {
         self.otherwise = otherwise;
+        self
+    }
+    const fn kept(mut self) -> Self {
+        self.kept = true;
         self
     }
 
@@ -809,6 +820,7 @@ pub const SETTINGS: &[Setting] = &[
     // ── This project (.ptyro.toml) ──
     s("project.name", "project", Kind::Text, "What the project is called.").or("the folder's name"),
     s("project.default_agent", "project", dynamic(Source::Agents), "What quick new (`C-n`) starts in this project's worktrees until one has run an agent.").or("your default agent").also("quick new default agent"),
+    s(PIN, "project", dynamic(Source::Profiles), "The profile this project's sessions run as (its pin): their accounts, git author and keys. A worktree keeps the profile it was made with. Kept by ptyro, never in the repository; the same as `ptyro project pin`.").new_only().kept().or("the workspace's profile").also("pin account identity work personal"),
     s("project.base", "project", Kind::Text, "What new worktrees start from, like origin/main.").or("the repository's main branch"),
     s("knowledge.enabled", "project", Kind::Bool, "Keep what happens in this project in the knowledge base. Off: none of its sessions are kept (a repository can keep itself out; it can't switch on what you switched off).").or("your Knowledge setting").also("kb memory recall history private"),
     s("knowledge.comments", "project", Kind::Bool, "Read this project's source comments into the knowledge base. A repository can only switch this off.").or("your Knowledge setting").adv(),
@@ -861,6 +873,14 @@ pub fn read_by_client(key: &str) -> bool {
     let top = key.split('.').next().unwrap_or(key);
     matches!(top, "ui" | "keys" | "clipboard" | "client")
         && !matches!(key, "ui.shell_exit" | "ui.agent_exit")
+}
+
+/// The key of a project's pin, the one setting kept by ptyro rather than a file (its `kept` is true).
+pub const PIN: &str = "project.profile";
+
+/// Whether `key` is kept by ptyro, not in a file: a client changes it through the daemon.
+pub fn kept(key: &str) -> bool {
+    find(key).is_some_and(|s| s.kept)
 }
 
 pub fn find(key: &str) -> Option<&'static Setting> {
@@ -929,6 +949,9 @@ pub fn options(source: Source, config: &Config, lk: &Lookups) -> Vec<(String, St
             named(names.into_iter().collect(), "editor")
         }
         Source::Actions => lk.actions.clone(),
+        Source::Profiles => {
+            named(with_builtin("profiles", config.profiles.keys().cloned().collect()), "profile")
+        }
     }
 }
 
@@ -1372,6 +1395,9 @@ fn target(scope: Scope, key: &str) -> Result<Target, String> {
             let Layout::Map(kind) = c.layout else { unreachable!("matched above") };
             Ok(Target::Map(c, kind))
         }
+        (_, Some(s)) if s.kept => Err(format!(
+            "{key} is kept by ptyro, not in a file: `ptyro project pin PROJECT PROFILE` changes it (or `ptyro config set {key} PROFILE -p PROJECT`)"
+        )),
         (_, Some(s)) => Ok(Target::Setting(s)),
         _ => Err(unknown(key)),
     }
@@ -1685,6 +1711,8 @@ pub enum Origin {
     Project,
     /// The repository's `.ptyro.local.toml`.
     Local,
+    /// Kept by ptyro, not a file (a project's pin).
+    Kept,
 }
 
 impl Origin {
@@ -1694,6 +1722,7 @@ impl Origin {
             Self::User => "your config",
             Self::Project => ".ptyro.toml",
             Self::Local => ".ptyro.local.toml",
+            Self::Kept => "ptyro (project pin)",
         }
     }
 }
