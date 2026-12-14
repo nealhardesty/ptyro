@@ -287,6 +287,22 @@ impl Library {
         }
     }
 
+    /// The selected row is from a GitHub account's repository, cloned by the knowledge base
+    /// on this computer: that repository (`owner/repo`), which `c` clones as a project.
+    fn selected_repo(&self) -> Option<String> {
+        match &self.rows {
+            _ if self.tab == Tab::Sources => None,
+            Rows::Hits(h) => h
+                .get(self.sel)
+                .filter(|h| h.machine.is_none())
+                .and_then(|h| sources::repo_of_uri(&h.uri)),
+            Rows::History(i) => i
+                .get(self.sel)
+                .filter(|i| i.addr.starts_with("k:"))
+                .and_then(|i| sources::repo_of_uri(&i.item.uri)),
+        }
+    }
+
     /// The selected row is a note of this computer's: its item's address. (`⏎` edits it.)
     fn selected_note(&self) -> Option<String> {
         self.selected_own(ItemKind::Note)
@@ -730,7 +746,7 @@ impl App {
         l.left_out.clear();
         match res {
             Ok(Reply::KbRoots { roots }) => {
-                l.sources = roots;
+                l.sources = sources::arrange(roots);
                 if let Some(at) = root.and_then(|id| l.sources.iter().position(|r| r.root.id == id))
                 {
                     l.sel = at;
@@ -1318,8 +1334,11 @@ impl App {
             }
             (KeyCode::Enter, _) => act = Some('o'),
             (_, Some(c @ ('r' | 'd' | 'y' | 'Y'))) => act = Some(c),
+            // A hit from a GitHub account's repository: clone it as a project (§10.1a).
+            (_, Some('c')) => act = Some('c'),
             _ => {}
         }
+        let repo = if act == Some('c') { l.selected_repo() } else { None };
         // What `y` and `Y` copy: the address; the piece's text (the snippet until it is here).
         let copy = match act {
             Some('y') => l.selected().map(|(addr, _)| (addr, "its address")),
@@ -1368,6 +1387,12 @@ impl App {
                 }
             }
             Some('n') => self.open_note_form(),
+            Some('c') => match repo {
+                Some(r) => self.clone_repo(r),
+                None => self.toast(
+                    "c clones the GitHub repository a hit is from (one read with `ingest gh:OWNER`)",
+                ),
+            },
             _ => {}
         }
         if let Some((text, what)) = copy {
@@ -1527,6 +1552,9 @@ pub(crate) fn draw(app: &App, f: &mut Frame<'_>, area: Rect, l: &Library) {
         keys.join(" · ")
     } else {
         let mut keys = vec!["/ search", "Tab filters", "j/k move", "⏎ open", "r its session"];
+        if l.selected_repo().is_some() {
+            keys.push("c clone its repository");
+        }
         keys.extend(["y address", "Y text", "d forget", "n new note", "2 Notes", "3 Sources"]);
         keys.push(if l.show_status { "s the list" } else { "s status" });
         if l.of.is_some() {

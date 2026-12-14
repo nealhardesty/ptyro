@@ -2667,6 +2667,26 @@ modes and other-workspace badges.
   seeded from `~/src`, `~/dev`, `~/code`, `~/projects` and configured `discover_roots` (scan depth
   3, `.git` detection, cached).
 
+**[built 2026-12-14, KB6.3; protocol 1.69] §10.1a `ptyro project clone OWNER/REPO|URL [--into DIR]
+[-w WORKSPACE] [--pin PROFILE] [--dry-run]`** (`ProjectClone`; `plan: true` answers `ClonePlan
+{into, path, pin}`, which the forms show before anything is cloned).
+- A full clone of the repository into `<into>/<repo>`: `owner/repo` and GitHub URLs with `gh repo
+  clone` (signed in as the profile), any other URL with `git clone`, both with the profile's
+  environment (its `gh` login and git identity, §10.10). A clone that writes nothing for 45 s is
+  stopped; a failed one leaves nothing behind and says what kind of failure it was.
+- `--into` defaults to **`projects.clone_into`** (Settings → Worktrees); empty, it is the folder
+  that holds most of your registered projects, else your home folder. A folder that is there
+  already is refused, with `ptyro project add` to register it instead.
+- The clone is added as a project (in `-w`, else as `project add` does) and pinned to `--pin`,
+  which defaults to the profile of the knowledge base's GitHub account for that owner (§25.6.6).
+- When the knowledge base reads the repository as part of an account, it reads your checkout
+  from then on and drops the shallow copy and its items.
+- TUI: `project.clone` (the palette, a workspace's row menu, `+ clone a repository…` in
+  `project.add`'s picker, `c` on a repository in the Library's Sources or on a Library row read
+  from one): a form with every option. Web: Projects ＋ → Clone a repository…, a repository's
+  sheet in Sources → Clone as a project…, a Library page read from one → ⋯ → Clone its
+  repository….
+
 **[built M3]**
 - The main checkout is found through `--git-common-dir`, so `project add` from inside a linked
   worktree registers the real repository.
@@ -11101,6 +11121,54 @@ command an *agent* runs is in its transcript's tool titles.
     and is asked about before the web switches it on.
 - **`off`** keeps neither, and the gate refuses what still arrives (`Skip::ShellsOff`). What
   was kept stays until it is forgotten.
+
+#### 25.6.6 GitHub accounts **[built 2026-12-14, KB6.2; protocol 1.69]**
+
+A GitHub user's or organization's repositories, read without cloning them by hand (R-KB-15,
+from orch's repository sources).
+
+- **`ptyro ingest gh:OWNER [--only a,b | --except a,b] [--profile P]`** (`KbIngest` whose
+  `spec.path` is `gh:OWNER`; `options.github = {owner, only, except}`). It makes one root of
+  kind **`account`**, named `github.com/OWNER`, at `<data>/kb/repos/<owner>`. The account root
+  reads no file: each repository is a `folder` root of its own under it, named `OWNER/REPO`, at
+  `<data>/kb/repos/<owner>/<repo>`, with `options.github = {owner, repo, url, branch, cloned,
+  failure}` and the account's options and profile. Asking for the same account again changes its
+  `only`/`except` and lists it now; another profile than the one it has is refused.
+  `--only`/`--except` without a `gh:` path, and `--name`/`--project` with one, are refused.
+- **Listing.** `gh api graphql --paginate` of `repositoryOwner(login).repositories(ownerAffiliations:
+  OWNER)`, name order: each repository's name, URL, whether it is archived or a fork, its default
+  branch and that branch's head. `gh` runs with the profile's environment (its own
+  `GH_CONFIG_DIR`, §10.10; `default` when the account has no profile) and
+  `GH_PROMPT_DISABLED=1`, and is given 120 s. Archived repositories, forks, empty ones, those
+  `--only`/`--except` leave out, and **those that are a project of yours** (a local project whose
+  `remote_url` is `github.com/OWNER/REPO`, any URL form) are not cloned: the last are read from
+  your checkout, never twice. The account's row says what was left out and why ("not read: 2
+  archived, 1 fork", "read from your checkout: app (as project app)"). A repository no longer
+  wanted (left out, archived, deleted on GitHub, now a project) loses its root, its items and its
+  clone.
+- **Cloning.** `gh repo clone OWNER/REPO <dir>/.<repo>.part-<id> -- --depth 1 --single-branch
+  --branch <default>`, swapped in for the old clone only when it worked. A repository is cloned
+  again only when its default branch's head moved (`options.github.cloned` is the head it was
+  cloned at); a clone deleted by hand is made again at the next pass. Its root is then read like
+  any folder (§25.6.3), its documents, names, comments and commits.
+- **When.** The account is listed when it is added, when `kb sync` names it (or it is ingested
+  again), and otherwise every **`kb.github_every`** (default `6h`, at least a minute; Settings →
+  Knowledge). Between listings a pass over it only re-clones what went missing.
+- **Failures**, each said on the repository's row with its kind (`options.github.failure`:
+  `network`, `sign_in`, `access`, `stalled`): a clone that writes nothing for **45 s** is killed
+  with its process group (`stalled`); **three network failures in a row** stop the pass, the
+  rest waiting for the next one. Not signed in says the fix: `ptyro profile login <profile> gh`.
+  `gh` missing says how to install it. A repository whose clone failed keeps what an earlier
+  clone read.
+- **Removing.** `kb rm` of the account drops it, every repository's root and items, and
+  `<data>/kb/repos/<owner>`. `kb rm` of one repository adds it to the account's `except`, so it
+  is not cloned again.
+- **Clients.** Sources (TUI and web) lists the account with its repositories under it (`repo`,
+  `↳` on the web); a repository's details say its URL, branch and the head it was cloned at, and
+  offer **clone as a project** (§10.1a). The ingest picker's `+ a GitHub account…` (TUI) and
+  Sources → **A GitHub account…** (web) are the form: the account, Only, Not, Seen by, comments,
+  code, commits, the machine. A Library row read from a repository's clone offers the clone too
+  (TUI `c`, web ⋯).
 
 ### 25.7 Redaction, and what is never stored
 

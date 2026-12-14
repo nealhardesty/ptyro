@@ -27,6 +27,10 @@ pub enum Target {
     NewWorkspace,
     /// `+ another path…` when adding a project: the form asks for it.
     NewProjectPath,
+    /// `+ clone a repository…` when adding a project (§10.1a): the clone form.
+    CloneRepo,
+    /// `+ a GitHub account…` when reading into the knowledge base (§25.6.6): its form.
+    GithubAccount,
     /// A machine, by name (MM1.B); empty: this one.
     Machine(String),
     Editor(String),

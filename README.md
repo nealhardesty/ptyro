@@ -646,6 +646,8 @@ ptyro kb note "We chose SQLite because there is no server to run" --tag decision
 ptyro kb notes                       # the notes, by project (kb show REF --open edits one)
 ptyro ingest ~/notes                 # read a folder: its documents, file names, comments, commits
 ptyro ingest --history               # read what your agents kept before ptyro did
+ptyro ingest gh:acme --profile work  # every repository of a GitHub account, cloned and read
+ptyro project clone acme/app         # clone one as a project of yours (pinned, then added)
 ptyro kb ls                          # what is read (every project is, by itself); kb sync, kb rm
 ptyro kb show k:7f3k/12 --open       # its source: the session, your editor at the line, git show
 ```
@@ -656,6 +658,15 @@ searchable; its code itself only with `[kb] code = true`. Only what git doesn't 
 file of keys, never a worktree. `ptyro ingest PATH` reads any other folder and keeps it
 current; `ptyro ingest --history` brings in the conversations Claude Code, Codex and Antigravity kept
 before ptyro did (never a private session's, never one you forgot).
+
+**A whole GitHub account** is one command: `ptyro ingest gh:OWNER` lists its repositories with
+`gh` (signed in as `--profile`'s account; `ptyro profile login P gh` if it isn't), clones each
+one shallow into ptyro's data folder and reads it, and looks again every six hours
+(`kb.github_every`). Archived repositories and forks are skipped, `--only`/`--except` pick, and
+a repository you already have as a project is read from your checkout. When you want to work on
+one, `ptyro project clone OWNER/REPO` (or `c` on it in the Library's Sources, Clone… on the web)
+makes a full clone next to your other projects (`projects.clone_into`), adds it and pins it; the
+knowledge base then reads your checkout instead. `project clone` takes any repository's URL too.
 
 **Notes are what someone wrote down**: a decision and its reason, a fact, a how-to. `ptyro kb
 note` writes one (no text: your editor opens), and so do your agents, with their `remember`

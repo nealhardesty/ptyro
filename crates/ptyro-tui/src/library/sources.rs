@@ -38,6 +38,44 @@ impl Library {
     }
 }
 
+/// The roots as the tab lists them: each GitHub account's repositories under it, in their
+/// order, the rest as the daemon gave them.
+pub(super) fn arrange(roots: Vec<KbRootInfo>) -> Vec<KbRootInfo> {
+    let owner =
+        |r: &KbRootInfo| r.root.options.github.as_ref().map(|g| g.owner.to_ascii_lowercase());
+    let (repos, rest): (Vec<_>, Vec<_>) =
+        roots.into_iter().partition(|r| r.root.kind != RootKind::Account && repo_of(r).is_some());
+    let mut out = Vec::new();
+    for r in rest {
+        let mine = (r.root.kind == RootKind::Account).then(|| owner(&r)).flatten();
+        out.push(r);
+        if let Some(o) = mine {
+            out.extend(repos.iter().filter(|x| owner(x).as_deref() == Some(&o)).cloned());
+        }
+    }
+    // (A repository whose account is gone: at the end, on its own.)
+    let shown: Vec<String> = out.iter().map(|r| r.root.id.clone()).collect();
+    out.extend(repos.into_iter().filter(|r| !shown.contains(&r.root.id)));
+    out
+}
+
+/// A repository of a GitHub account (`acme/app`): the root is its clone.
+pub(super) fn repo_of(r: &KbRootInfo) -> Option<String> {
+    let g = r.root.options.github.as_ref()?;
+    g.repo.as_ref().map(|repo| format!("{}/{repo}", g.owner))
+}
+
+/// The repository (`owner/repo`) whose clone holds the file at `uri`, if one does: an
+/// account's clones are in ptyro's data folder, `kb/repos/<owner>/<repo>/…`.
+pub(crate) fn repo_of_uri(uri: &str) -> Option<String> {
+    let path = uri.strip_prefix("file://")?;
+    let (_, rest) = path.split_once("/kb/repos/")?;
+    let mut parts = rest.split('/');
+    let (owner, repo) = (parts.next()?, parts.next()?);
+    (!owner.is_empty() && !repo.is_empty() && !repo.starts_with('.') && parts.next().is_some())
+        .then(|| format!("{owner}/{repo}"))
+}
+
 /// How a root stands, in a word or two.
 fn state_of(r: &KbRootInfo) -> String {
     match (r.removing, r.progress, r.root.state) {
@@ -123,7 +161,9 @@ pub(super) fn shells(l: &Library) -> Option<&'static str> {
 /// The keys, for the foot of the panel.
 pub(super) fn keys(app: &App, l: &Library) -> String {
     let mut keys = vec!["i read a folder", "s look again", "S at all of them", "x stop reading it"];
-    keys.extend(["b agents' history", "t keep sessions", "c shell commands", "o their output"]);
+    let repo = l.root().is_some_and(|r| repo_of(r).is_some());
+    let c = if repo { "c clone it as a project" } else { "c shell commands" };
+    keys.extend(["b agents' history", "t keep sessions", c, "o their output"]);
     keys.extend(["j/k move", "y path"]);
     if !app.machines.is_empty() {
         keys.push("Tab machine");
@@ -174,9 +214,11 @@ pub(super) fn draw_rows(app: &App, f: &mut Frame<'_>, area: Rect, l: &Library) {
             st = st.add_modifier(Modifier::REVERSED);
         }
         let bad = matches!(r.root.state, RootState::Missing | RootState::Error);
+        // (An account's repositories, under it.)
+        let kind = if repo_of(r).is_some() { "  repo".to_owned() } else { r.root.kind.to_string() };
         out.push((
             Line::from(vec![
-                Span::styled(format!(" {:<8}", r.root.kind.as_str()), fg(app, t.accent)),
+                Span::styled(format!(" {kind:<8}"), fg(app, t.accent)),
                 Span::styled(format!(" {name} "), st),
                 Span::styled(format!(" {state}"), if bad { fg(app, t.error) } else { dim }),
             ]),
@@ -226,12 +268,39 @@ pub(super) fn draw_root(app: &App, f: &mut Frame<'_>, area: Rect, l: &Library) {
             Span::styled(value, fg(app, t.text)),
         ])
     };
-    let kind = match r.root.kind {
-        RootKind::Project => "a project: read for as long as ptyro has it",
-        RootKind::Folder => "a folder you gave",
-        RootKind::File => "a file you gave",
+    let kind = match (r.root.kind, repo_of(r)) {
+        (_, Some(_)) => "a repository of a GitHub account, cloned shallow and read",
+        (RootKind::Project, _) => "a project: read for as long as ptyro has it",
+        (RootKind::Folder, _) => "a folder you gave",
+        (RootKind::File, _) => "a file you gave",
+        (RootKind::Account, _) => "a GitHub account: each of its repositories, cloned and read",
     };
     lines.push(fact("it is", kind.to_owned()));
+    if let Some(g) = &r.root.options.github {
+        match &g.repo {
+            None => {
+                let take = match (g.only.is_empty(), g.except.is_empty()) {
+                    (true, true) => "every repository (not archived ones or forks)".to_owned(),
+                    (false, true) => format!("only {}", g.only.join(", ")),
+                    (true, false) => format!("all but {}", g.except.join(", ")),
+                    (false, false) => {
+                        format!("only {}, not {}", g.only.join(", "), g.except.join(", "))
+                    }
+                };
+                lines.push(fact("takes", take));
+                if let Some(at) = g.listed_ms {
+                    lines.push(fact("listed", when(at)));
+                }
+            }
+            Some(_) => {
+                lines.extend(g.url.clone().map(|u| fact("on GitHub", u)));
+                if let (Some(b), Some(h)) = (&g.branch, &g.cloned) {
+                    let short: String = h.chars().take(10).collect();
+                    lines.push(fact("cloned", format!("{b} at {short}")));
+                }
+            }
+        }
+    }
     lines.push(fact("at", r.root.path.clone()));
     lines.push(fact("state", state_of(r)));
     lines.push(fact("holds", holds(r)));
@@ -259,8 +328,14 @@ pub(super) fn draw_root(app: &App, f: &mut Frame<'_>, area: Rect, l: &Library) {
         lines.push(Line::styled(e.clone(), if bad { fg(app, t.error) } else { dim }));
     }
     lines.push(Line::raw(""));
-    let stop = match r.root.kind {
-        RootKind::Project => "it stops being read when the project is removed from ptyro",
+    let stop = match (r.root.kind, repo_of(r)) {
+        (_, Some(_)) => {
+            "x leaves it out of its account from now on · c clones it as a project of yours"
+        }
+        (RootKind::Project, _) => "it stops being read when the project is removed from ptyro",
+        (RootKind::Account, _) => {
+            "x stops reading the account and drops its repositories' clones and what was kept"
+        }
         _ => "x stops reading it and drops what was kept of it (your files aren't touched)",
     };
     lines.push(Line::styled(format!("s looks at it again now · {stop}"), dim));
@@ -301,6 +376,7 @@ pub(super) fn spec_of(form: &Form, here: bool, kb: Option<&ptyro_core::config::K
             code: said("code", |kb| kb.code),
             commits: said("commits", |kb| kb.commits),
             once: on("once"),
+            github: None,
         },
     }
 }
@@ -343,6 +419,7 @@ impl App {
             _ => {}
         }
         let path = l.root().map(|r| r.root.path.clone());
+        let repo = l.root().and_then(repo_of);
         self.over = Some(Over::Library(l));
         match act {
             Some('1') => self.library_tab(Tab::Search),
@@ -354,6 +431,8 @@ impl App {
             Some('x' | 'd') => self.sources_remove(),
             Some('b') => self.open_backfill_form(),
             Some('t') => self.sessions_switch(),
+            // On a repository of an account: clone it as a project of yours (§10.1a).
+            Some('c') if repo.is_some() => self.clone_repo(repo.unwrap_or_default()),
             Some('c') => self.shells_switch(false),
             Some('o') => self.shells_switch(true),
             Some('y') => {
@@ -492,12 +571,20 @@ impl App {
 
     /// The repositories found on this computer arrived: the picker.
     pub(crate) fn ingest_paths(&mut self, paths: Vec<std::path::PathBuf>) {
-        let mut items = vec![Item {
-            label: "+ a path…".into(),
-            detail: "type where the folder or the file is".into(),
-            key: None,
-            target: Target::NewProjectPath,
-        }];
+        let mut items = vec![
+            Item {
+                label: "+ a path…".into(),
+                detail: "type where the folder or the file is".into(),
+                key: None,
+                target: Target::NewProjectPath,
+            },
+            Item {
+                label: "+ a GitHub account…".into(),
+                detail: "its repositories, each cloned and read (gh:OWNER)".into(),
+                key: None,
+                target: Target::GithubAccount,
+            },
+        ];
         if let Ok(here) = std::env::current_dir() {
             items.push(Item {
                 label: "here".into(),
@@ -637,6 +724,183 @@ impl App {
         });
         self.toast(planned(&root.root.name, &root.root.path, plan));
         self.library_news();
+    }
+
+    // ── a GitHub account (`ingest gh:OWNER`, §25.6.6) ──────────────────────────────────────
+
+    /// The account's form: everything `ptyro ingest gh:OWNER` takes.
+    pub(crate) fn open_account_form(&mut self) {
+        let kb = &self.config.kb;
+        let profiles = self.profile_options("every profile's agents (gh signed in as default)");
+        let mut fields = vec![
+            Field::required(
+                "owner",
+                "GitHub account",
+                "acme",
+                "A user or an organization: its repositories are listed with gh, each cloned shallow and read",
+            ),
+            Field::text(
+                "only",
+                "Only",
+                "(every repository)",
+                "Only these repositories: names, comma separated",
+            ),
+            Field::text(
+                "except",
+                "Not",
+                "(none)",
+                "All but these repositories: names, comma separated",
+            ),
+            Field::choice(
+                "profile",
+                "Seen by",
+                profiles,
+                0,
+                "Whose agents may find it, and whose gh login lists and clones it (you always find it)",
+            ),
+            Field::yes_no(
+                "comments",
+                "Comments",
+                kb.comments,
+                "Read source files' comments (no: only their names)",
+            ),
+            Field::yes_no(
+                "code",
+                "Code",
+                kb.code,
+                "Read source code itself too, found by its words (it makes the knowledge base large)",
+            ),
+            Field::yes_no("commits", "Commits", kb.commits, "Read each repository's newest commit"),
+        ];
+        fields.extend(
+            self.machine_field(
+                "The computer whose gh lists and clones it, into its knowledge base",
+            ),
+        );
+        let mut form =
+            Form::new("Read a GitHub account into the knowledge base", fields, Make::KbAccount);
+        form.verb = "read it";
+        self.overlay = Some(Overlay::Form(Box::new(form)));
+    }
+
+    /// The account form's ⏎. `Err`: what is wrong with a field.
+    pub(crate) fn account_submit(&mut self, form: &Form) -> Result<(), (&'static str, String)> {
+        let owner =
+            form.get("owner").trim().trim_start_matches("gh:").trim_start_matches('@').to_owned();
+        let ok = !owner.is_empty() && owner.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+        if !ok {
+            return Err(("owner", format!("{owner:?} isn't a GitHub account's name (like acme)")));
+        }
+        let machine = form.opt("machine");
+        let kb = machine.is_none().then_some(&self.config.kb);
+        let list = |key: &str| -> Vec<String> {
+            form.get(key)
+                .split(',')
+                .map(str::trim)
+                .filter(|g| !g.is_empty())
+                .map(Into::into)
+                .collect()
+        };
+        let on = |key: &str| !form.get(key).is_empty();
+        let said = |key: &str, set: fn(&ptyro_core::config::Kb) -> bool| {
+            Some(on(key)).filter(|v| kb.map(set) != Some(*v))
+        };
+        let spec = RootSpec {
+            path: format!("gh:{owner}"),
+            name: None,
+            project: None,
+            profile: form.opt("profile"),
+            options: RootOptions {
+                comments: said("comments", |kb| kb.comments),
+                code: said("code", |kb| kb.code),
+                commits: said("commits", |kb| kb.commits),
+                github: Some(ptyro_core::kb::RootGithub {
+                    owner,
+                    only: list("only"),
+                    except: list("except"),
+                    ..Default::default()
+                }),
+                ..RootOptions::default()
+            },
+        };
+        self.request(Pending::KbIngested(machine.clone()), Request::KbIngest { spec, machine });
+        Ok(())
+    }
+
+    // ── cloning a repository as a project (`project clone`, §10.1a) ──────────────────────────
+
+    /// `c` on a repository, "+ clone a repository…": where it would go is asked first, so the
+    /// form shows it.
+    pub(crate) fn clone_repo(&mut self, repo: String) {
+        let req = Request::ProjectClone {
+            repo: repo.clone(),
+            into: None,
+            workspace: None,
+            pin: None,
+            plan: true,
+        };
+        self.request(Pending::ClonePlan(repo), req);
+    }
+
+    /// The clone form: everything `ptyro project clone` takes, the folder and the pin the
+    /// daemon would choose shown.
+    pub(crate) fn open_clone_form(&mut self, repo: String, into: String, pin: Option<String>) {
+        let profiles = self.profile_options("none (cloned as the default profile)");
+        let at = pin.and_then(|p| profiles.iter().position(|o| o.0 == p)).unwrap_or(0);
+        let fields = vec![
+            Field::required(
+                "repo",
+                "Repository",
+                "owner/repo",
+                "owner/repo (cloned with gh, signed in as the profile) or any git URL",
+            )
+            .with(repo.clone()),
+            Field::text(
+                "into",
+                "Into",
+                &into,
+                "The folder it goes in, in a folder of its own name",
+            ),
+            Field::choice(
+                "workspace",
+                "Workspace",
+                self.workspace_options(),
+                0,
+                "The workspace the project joins",
+            ),
+            Field::choice(
+                "pin",
+                "Profile",
+                profiles,
+                at,
+                "The profile it is pinned to: whose gh login and git identity clone it",
+            ),
+        ];
+        let mut form = Form::new("Clone a repository as a project", fields, Make::ProjectClone);
+        form.verb = "clone it";
+        // Named already: the folder is what is left to look at.
+        if !repo.is_empty() {
+            form.sel = 1;
+        }
+        self.overlay = Some(Overlay::Form(Box::new(form)));
+    }
+
+    /// The clone form's ⏎. `Err`: what is wrong with a field.
+    pub(crate) fn clone_submit(&mut self, form: &Form) -> Result<(), (&'static str, String)> {
+        let repo = form.get("repo").trim().to_owned();
+        if repo.is_empty() {
+            return Err(("repo", "say which repository: owner/repo or its URL".into()));
+        }
+        self.toast(format!("cloning {repo}…"));
+        let req = Request::ProjectClone {
+            repo,
+            into: form.opt("into"),
+            workspace: form.opt("workspace"),
+            pin: form.opt("pin"),
+            plan: false,
+        };
+        self.request(Pending::ProjectAdded(None), req);
+        Ok(())
     }
 
     // ── the agents' own history (`kb.backfill`) ─────────────────────────────────────────────

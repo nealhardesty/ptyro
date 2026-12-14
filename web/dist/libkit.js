@@ -185,6 +185,72 @@ export function found(chunks, text) {
 export const conversation = (uri) => uri.slice(uri.lastIndexOf("/") + 1);
 export const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 export const bytes = (n) => (n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+/// The repository a root is a clone of (`acme/app`): a GitHub account's repository.
+export const repoOf = (r) => {
+    const g = r.options?.github;
+    return g?.repo ? `${g.owner}/${g.repo}` : null;
+};
+/// The repository (`owner/repo`) whose clone holds the file at `uri`: an account's clones are
+/// in ptyro's data folder, `kb/repos/<owner>/<repo>/…`.
+export function repoOfUri(uri) {
+    if (!uri.startsWith("file://"))
+        return null;
+    const at = uri.indexOf("/kb/repos/");
+    if (at < 0)
+        return null;
+    const [owner, repo, ...rest] = uri.slice(at + "/kb/repos/".length).split("/");
+    return owner && repo && !repo.startsWith(".") && rest.length ? `${owner}/${repo}` : null;
+}
+/// The roots as Sources lists them: each GitHub account's repositories under it, the rest as
+/// the computer gave them.
+export function arrangeRoots(roots) {
+    const owner = (r) => r.options?.github?.owner.toLowerCase() ?? null;
+    const repos = roots.filter((r) => r.kind !== "account" && repoOf(r));
+    const out = [];
+    for (const r of roots.filter((r) => !repos.includes(r))) {
+        out.push(r);
+        if (r.kind === "account")
+            out.push(...repos.filter((x) => owner(x) === owner(r)));
+    }
+    return [...out, ...repos.filter((r) => !out.includes(r))];
+}
+/// What an account takes, in words.
+export function accountTakes(g) {
+    const only = g.only ?? [], except = g.except ?? [];
+    if (only.length && except.length)
+        return `Only ${only.join(", ")}, not ${except.join(", ")}`;
+    if (only.length)
+        return `Only ${only.join(", ")}`;
+    if (except.length)
+        return `All but ${except.join(", ")}`;
+    return "Every repository (not archived ones or forks)";
+}
+/// `kb_ingest` of a GitHub account, from the form's values: what `ptyro ingest gh:OWNER` takes.
+/// `Error`: what is wrong with the owner.
+export function accountRequest(v, start = null) {
+    const text = (k) => (typeof v[k] === "string" ? v[k].trim() : "");
+    const owner = text("owner").replace(/^gh:/, "").replace(/^@/, "");
+    if (!/^[A-Za-z0-9-]+$/.test(owner))
+        throw new Error(`"${owner}" isn't a GitHub account's name (like acme)`);
+    const list = (k) => text(k).split(",").map((g) => g.trim()).filter(Boolean);
+    const machine = far(text("machine"));
+    const known = machine.machine ? null : start;
+    const options = { github: { owner, only: list("only"), except: list("except") } };
+    for (const k of ["comments", "code", "commits"]) {
+        if (typeof v[k] === "boolean" && v[k] !== known?.[k])
+            options[k] = v[k];
+    }
+    const spec = { path: `gh:${owner}`, options };
+    if (text("profile"))
+        spec.profile = text("profile");
+    return { t: "kb_ingest", spec, ...machine };
+}
+/// `project_clone`, from the form's values: what `ptyro project clone` takes. `plan`: only
+/// where it would go.
+export function cloneRequest(v, plan = false) {
+    const text = (k) => (typeof v[k] === "string" && v[k].trim() ? v[k].trim() : null);
+    return { t: "project_clone", repo: text("repo") ?? "", into: text("into"), workspace: text("workspace"), pin: text("pin"), plan };
+}
 /// The machine a pick names, as a request carries it: none for this computer.
 const far = (machine) => (machine && machine !== "here" ? { machine } : {});
 /// What the Sources tab asks: this computer's roots, or a linked machine's.

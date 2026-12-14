@@ -487,6 +487,8 @@ pub enum Pending {
     /// (what to say).
     KbPaths,
     KbIngested(Option<String>),
+    /// Where a clone of this repository would go: then its form (§10.1a).
+    ClonePlan(String),
     KbRemoved,
     KbCounted(Option<Box<Request>>),
     KbBackfilled(String),
@@ -2022,6 +2024,9 @@ impl App {
             (Pending::KbOlder(asked), Ok(Reply::KbItems { items })) => {
                 self.library_older_rows(asked, items)
             }
+            (Pending::ClonePlan(repo), Ok(Reply::ClonePlan { into, pin, .. })) => {
+                self.open_clone_form(repo, into, pin)
+            }
             (Pending::KbPaths, Ok(Reply::Paths { paths })) => self.ingest_paths(paths),
             (Pending::KbPaths, Err(_)) => self.ingest_paths(Vec::new()),
             (Pending::KbIngested(machine), Ok(Reply::KbIngested { root, plan })) => {
@@ -2879,6 +2884,7 @@ impl App {
                 None => self.pick_project(Some(AfterAdd::Run("script.pick"))),
             },
             "project.add" => self.pick_project(None),
+            "project.clone" => self.clone_repo(String::new()),
             "project.trust" => match self.context().0 {
                 Some(p) => self.request(
                     Pending::TrustDialog(AfterTrust::Nothing),
@@ -4152,6 +4158,7 @@ impl App {
             // its link can do.
             Row::Workspace(w) => {
                 let mut v = vec!["session.new", "session.again", "worktree.new", "project.add"];
+                v.push("project.clone");
                 if let Some(m) = self.machine_of_name(w) {
                     if m.state != ptyro_core::model::MachineState::Online {
                         v.insert(0, "machine.retry");
@@ -4756,6 +4763,12 @@ impl App {
                 detail: "type where the repository is".into(),
                 key: None,
                 target: Target::NewProjectPath,
+            });
+            items.push(Item {
+                label: "+ clone a repository…".into(),
+                detail: "owner/repo or a URL: cloned, then added".into(),
+                key: None,
+                target: Target::CloneRepo,
             });
         }
         for p in paths.into_iter().filter(|p| !self.projects.iter().any(|x| x.root == *p)) {
@@ -5396,6 +5409,8 @@ impl App {
             (Target::Path(v), Purpose::Library(f)) => self.library_picked(f, &v.to_string_lossy()),
             (Target::Path(path), Purpose::KbIngest) => self.open_ingest_form(Some(path)),
             (Target::NewProjectPath, Purpose::KbIngest) => self.open_ingest_form(None),
+            (Target::GithubAccount, _) => self.open_account_form(),
+            (Target::CloneRepo, _) => self.clone_repo(String::new()),
             (Target::Path(word), Purpose::CliPick(mut job)) => {
                 job.done.push(word.to_string_lossy().into_owned());
                 self.cli_step(*job);

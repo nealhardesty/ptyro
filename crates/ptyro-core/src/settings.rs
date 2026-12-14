@@ -718,6 +718,7 @@ pub const SETTINGS: &[Setting] = &[
     s("worktrees.start_agents", "worktrees", pick(START_AGENTS), "When agents asked for with a new worktree start."),
     s("worktrees.fetch", "worktrees", Kind::Bool, "Fetch the latest base branch before making a worktree, so it starts up to date."),
     s("worktrees.watch", "worktrees", Kind::Bool, "Refresh a repository's status when its files change, not only every few seconds.").adv(),
+    s("projects.clone_into", "worktrees", Kind::Text, "Where a repository you clone as a project goes (`ptyro project clone`, Clone… in the Library and on the web): each in a folder of its own name there.").or("the folder that holds most of your projects").eg("~/dev").also("clone github repository folder directory"),
     s("worktrees.stale_days", "worktrees", int(1, 3650), "`ptyro gc` reports a worktree with no sessions after this long.").unit("days"),
     s("discover.roots", "worktrees", Kind::List, "Folders to look in for git repositories.").or("none"),
     s("discover.depth", "worktrees", int(1, 10), "How deep to look in them.").unit("folders deep"),
@@ -744,6 +745,7 @@ pub const SETTINGS: &[Setting] = &[
     s("kb.code", "knowledge", Kind::Bool, "Read source code itself, in pieces of 60 lines, found by its words only. This stores a copy of your code in `kb.db` and makes it several times larger.").also("source full text"),
     s("kb.commits", "knowledge", Kind::Bool, "Read commit messages and the names of the files each commit changed: the newest 5,000 of a repository's main branch, then the new ones."),
     s("kb.sync_every", "knowledge", Kind::Duration, "How often every project and folder is looked at again for files that changed. A project is also looked at when an agent's turn ends in it.").eg("30m").adv(),
+    s("kb.github_every", "knowledge", Kind::Duration, "How often a GitHub account you read (`ptyro ingest gh:OWNER`) is asked for its repositories again; a repository whose main branch moved is cloned again then.").eg("12h").also("github account repositories clone gh").adv(),
     s("kb.redact", "knowledge", Kind::List, "More patterns to redact before anything is kept (regular expressions), beside the built-in rules for keys, tokens and passwords. What matches is stored as `<redacted>`.").also("secrets privacy credentials regex").or("none").eg("ACME-[0-9]{6}").adv(),
     s("kb.exclude", "knowledge", Kind::List, "More paths never to read (globs like `*.sqlite` or `private/**`), beside the built-in list of key and credential files (`.env*`, `*.pem`, `.ssh/`…).").also("ignore never privacy secrets").or("none").eg("private/**").adv(),
     // ── Editors ──

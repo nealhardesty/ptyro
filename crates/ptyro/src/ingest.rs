@@ -24,9 +24,16 @@ const POLL: Duration = Duration::from_millis(250);
 /// `ptyro ingest`'s arguments.
 #[derive(Args, Debug)]
 pub struct IngestArgs {
-    /// The folders or files to read and keep reading
+    /// The folders or files to read and keep reading; `gh:OWNER` reads a GitHub account's
+    /// repositories (each cloned shallow, and read again when its main branch moves)
     #[arg(value_name = "PATH", required_unless_present = "history")]
     paths: Vec<PathBuf>,
+    /// With `gh:OWNER`: only these repositories (comma separated, or one flag each)
+    #[arg(long, value_name = "REPO,…", value_delimiter = ',', conflicts_with = "history")]
+    only: Vec<String>,
+    /// With `gh:OWNER`: all but these repositories
+    #[arg(long, value_name = "REPO,…", value_delimiter = ',', conflicts_with = "history")]
+    except: Vec<String>,
     /// What to call it in `ptyro kb ls` (default: the folder's name)
     #[arg(short, long, conflicts_with = "history")]
     name: Option<String>,
@@ -164,8 +171,35 @@ impl IngestArgs {
                 "--agent, --since and --dry-run go with --history (`ptyro ingest --history --dry-run`)",
             ));
         }
+        let accounts = self.paths.iter().filter(|p| account(p).is_some()).count();
+        if (!self.only.is_empty() || !self.except.is_empty()) && accounts == 0 {
+            return Err(Error::invalid(
+                "--only and --except name an account's repositories: `ptyro ingest gh:OWNER --only app,docs`",
+            ));
+        }
+        if accounts > 0 && (self.name.is_some() || self.project.is_some()) {
+            return Err(Error::invalid(
+                "an account's repositories are each a root of their own: --name and --project go with a folder",
+            ));
+        }
         Ok(())
     }
+}
+
+/// `gh:OWNER`: the account named.
+fn account(path: &std::path::Path) -> Option<&str> {
+    path.to_str()?.strip_prefix("gh:")
+}
+
+/// An account's repositories as their roots are now (`owner`'s).
+fn repos_of<'a>(all: &'a [KbRootInfo], owner: &str) -> Vec<&'a KbRootInfo> {
+    all.iter()
+        .filter(|r| {
+            r.root.options.github.as_ref().is_some_and(|g| {
+                g.repo.is_some() && g.owner.eq_ignore_ascii_case(owner.trim_start_matches('@'))
+            })
+        })
+        .collect()
 }
 
 pub async fn run(ctx: &Ctx, a: IngestArgs) -> Result<i32, Error> {
@@ -181,6 +215,7 @@ pub async fn run(ctx: &Ctx, a: IngestArgs) -> Result<i32, Error> {
         code: a.code.then_some(true),
         commits: a.no_commits.then_some(false),
         once: a.once,
+        github: None,
     };
     if a.name.is_some() && a.paths.len() > 1 {
         return Err(Error::invalid("--name names one root: give one path with it"));
@@ -191,7 +226,8 @@ pub async fn run(ctx: &Ctx, a: IngestArgs) -> Result<i32, Error> {
         // A path as the daemon knows it: whole. (A remote daemon's paths are its own, and so
         // are a linked machine's.)
         let here = ctx.remote.is_none() && a.machine.is_none();
-        let path = if path.is_relative() && !path.starts_with("~") && here {
+        let owner = account(&path).map(str::to_owned);
+        let path = if path.is_relative() && !path.starts_with("~") && here && owner.is_none() {
             std::env::current_dir().map_err(|e| Error::internal(e.to_string()))?.join(path)
         } else {
             path
@@ -201,7 +237,15 @@ pub async fn run(ctx: &Ctx, a: IngestArgs) -> Result<i32, Error> {
             name: a.name.clone(),
             project: a.project.clone(),
             profile: a.profile.clone(),
-            options: options.clone(),
+            options: RootOptions {
+                github: owner.as_ref().map(|o| ptyro_core::kb::RootGithub {
+                    owner: o.clone(),
+                    only: a.only.clone(),
+                    except: a.except.clone(),
+                    ..Default::default()
+                }),
+                ..options.clone()
+            },
         };
         let req = Request::KbIngest { spec, machine: a.machine.clone() };
         let (root, plan) = match ask(ctx, &c, req).await? {
@@ -220,12 +264,49 @@ pub async fn run(ctx: &Ctx, a: IngestArgs) -> Result<i32, Error> {
             let line = format!("{} ({}): {}", root.root.name, root.root.path, plan.line());
             eprintln!("{}", printable(&line));
         }
-        let all = settled(ctx, &c, std::slice::from_ref(&root.root.id), &a.machine).await?;
-        let Some(now) = all.into_iter().find(|r| r.root.id == root.root.id) else {
+        let mut all = settled(ctx, &c, std::slice::from_ref(&root.root.id), &a.machine).await?;
+        // An account: then its repositories, each cloned and read.
+        if let Some(owner) = &owner {
+            let ids: Vec<String> =
+                repos_of(&all, owner).iter().map(|r| r.root.id.clone()).collect();
+            if !ids.is_empty() {
+                all = settled(ctx, &c, &ids, &a.machine).await?;
+            }
+        }
+        let Some(now) = all.iter().find(|r| r.root.id == root.root.id).cloned() else {
             let name = printable(&root.root.name);
             return Err(Error::new(ErrorCode::NotFound, format!("{name} is gone")));
         };
         let name = printable(&now.root.name);
+        if let Some(owner) = &owner {
+            let repos = repos_of(&all, owner);
+            if a.json {
+                out.push(json!({ "root": now, "plan": plan, "repositories": repos }));
+                continue;
+            }
+            if let (RootState::Error, Some(e)) = (&now.root.state, &now.root.error) {
+                eprintln!("{name} could not be listed: {}", printable(e));
+                code = 1;
+                continue;
+            }
+            println!("read {name}: {}", plural(repos.len() as u64, "repository", "repositories"));
+            for r in &repos {
+                let rn = printable(&r.root.name);
+                match (&r.root.state, &r.root.error) {
+                    (RootState::Error | RootState::Missing, e) => {
+                        let why = e.as_deref().map(printable);
+                        println!("  {rn}: {}", why.as_deref().unwrap_or("it could not be cloned"));
+                        code = 1;
+                    }
+                    (_, Some(e)) => println!("  {rn}: {} ({})", holds(r), printable(e)),
+                    _ => println!("  {rn}: {}", holds(r)),
+                }
+            }
+            if let Some(note) = &now.root.error {
+                eprintln!("  {}", printable(note));
+            }
+            continue;
+        }
         if a.json {
             out.push(json!({ "root": now, "plan": plan }));
             continue;

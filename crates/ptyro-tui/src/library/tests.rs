@@ -1503,8 +1503,8 @@ fn the_ingest_form_shows_every_option_and_asks_for_what_was_filled_in() {
     let Some(Overlay::Picker { palette, purpose: Purpose::KbIngest }) = &app.overlay else {
         panic!("the path picker")
     };
-    let labels: Vec<&str> = (0..3).map(|i| palette.item(i).label.as_str()).collect();
-    assert_eq!(labels, ["+ a path…", "here", "found-repo"]);
+    let labels: Vec<&str> = (0..4).map(|i| palette.item(i).label.as_str()).collect();
+    assert_eq!(labels, ["+ a path…", "+ a GitHub account…", "here", "found-repo"]);
     app.picked(Target::Path("/src/found-repo".into()), Purpose::KbIngest);
     let Some(Overlay::Form(form)) = &app.overlay else { panic!("the ingest form") };
     let keys: Vec<&str> = form.fields.iter().map(|f| f.key.as_str()).collect();
@@ -1569,6 +1569,7 @@ fn the_ingest_form_shows_every_option_and_asks_for_what_was_filled_in() {
                 code: Some(true),
                 commits: Some(false),
                 once: true,
+                github: None,
             },
         }
     );
@@ -1804,4 +1805,154 @@ fn after_an_ingest_the_palette_acts_on_no_hidden_row() {
     asked(app);
     run(app, "kb.forget");
     assert!(matches!(&app.overlay, Some(Overlay::Prompt { kind: PromptKind::KbForget, .. })));
+}
+
+// ── KB6.2, KB6.3: a GitHub account, and a repository cloned as a project ───────────────────
+
+/// A repository of `owner`'s account, as Sources lists it.
+fn repo_root(id: &str, owner: &str, repo: &str) -> KbRootInfo {
+    let path = format!("/d/kb/repos/{owner}/{repo}");
+    root(
+        id,
+        &format!("{owner}/{repo}"),
+        "folder",
+        "ok",
+        json!({ "path": path, "options": {
+        "github": { "owner": owner, "repo": repo, "url": format!("https://github.com/{owner}/{repo}"),
+                    "branch": "main", "cloned": "0123456789abcdef" } } }),
+    )
+}
+
+#[test]
+fn an_accounts_repositories_are_listed_under_it_and_c_clones_one() {
+    let T { mut app, _home } = t();
+    let app = &mut app;
+    opened(app);
+    press(app, "3");
+    let n = lib(app).asked;
+    asked(app);
+    let account = root(
+        "A1",
+        "github.com/acme",
+        "account",
+        "ok",
+        json!({ "path": "/d/kb/repos/acme", "options": { "github": { "owner": "acme", "only": ["api"] } } }),
+    );
+    let roots = vec![
+        repo_root("R9", "acme", "api"),
+        root("R1", "feeder", "project", "ok", json!({})),
+        account,
+        repo_root("R8", "other", "lone"),
+    ];
+    reply(app, Pending::KbRows(n), Reply::KbRoots { roots });
+    let order: Vec<&str> = lib(app).sources.iter().map(|r| r.root.name.as_str()).collect();
+    assert_eq!(order, ["feeder", "github.com/acme", "acme/api", "other/lone"]);
+    let shown = screen(app);
+    assert!(shown.contains("account"), "{shown}");
+    assert!(shown.contains("  repo"), "{shown}");
+    // The account's details say what it takes.
+    press(app, "j");
+    assert!(screen(app).contains("only api"), "{}", screen(app));
+    // `c` on the account is the shell switch, as everywhere else; on a repository, its clone.
+    press(app, "j");
+    assert!(screen(app).contains("c clone it as a project"), "{}", screen(app));
+    press(app, "c");
+    assert!(matches!(asked(app).as_slice(), [Pending::ClonePlan(r)] if r == "acme/api"));
+    // The plan answered: the form, every option, where it goes and as whom shown.
+    app.profiles.push(
+        serde_json::from_value(json!({
+            "name": "work", "label": "Work", "defined": true, "isolate": false, "dirs": {}, "vars": [],
+        }))
+        .unwrap(),
+    );
+    reply(
+        app,
+        Pending::ClonePlan("acme/api".into()),
+        Reply::ClonePlan {
+            into: "/home/me/src".into(),
+            path: Some("/home/me/src/api".into()),
+            pin: Some("work".into()),
+        },
+    );
+    let Some(Overlay::Form(form)) = &app.overlay else { panic!("the clone form") };
+    let keys: Vec<&str> = form.fields.iter().map(|f| f.key.as_str()).collect();
+    assert_eq!(keys, ["repo", "into", "workspace", "pin"]);
+    assert_eq!((form.get("repo"), form.get("pin")), ("acme/api".into(), "work".into()));
+    assert_eq!(form.make, crate::form::Make::ProjectClone);
+    assert!(screen(app).contains("/home/me/src"), "{}", screen(app));
+    // ⏎ takes the defaults: it clones.
+    press(app, "<Enter>");
+    assert!(app.overlay.is_none());
+    assert!(matches!(asked(app).as_slice(), [Pending::ProjectAdded(None)]));
+    assert_eq!(toast(app), "cloning acme/api…");
+}
+
+#[test]
+fn the_account_form_has_every_option_and_says_whats_wrong() {
+    let T { mut app, _home } = t();
+    let app = &mut app;
+    app.picked(Target::GithubAccount, Purpose::KbIngest);
+    let Some(Overlay::Form(form)) = &app.overlay else { panic!("the account form") };
+    let keys: Vec<&str> = form.fields.iter().map(|f| f.key.as_str()).collect();
+    assert_eq!(keys, ["owner", "only", "except", "profile", "comments", "code", "commits"]);
+    assert_eq!(form.make, crate::form::Make::KbAccount);
+    // No account: the form stays, and says why.
+    press(app, "<Enter>");
+    assert!(matches!(app.overlay, Some(Overlay::Form(_))), "the form stays");
+    asked(app);
+    press(app, "acme/x<Enter>");
+    let Some(Overlay::Form(form)) = &app.overlay else { panic!("the form stays") };
+    assert!(
+        form.error.as_deref().is_some_and(|e| e.contains("isn't a GitHub account")),
+        "{form:?}"
+    );
+    // An account: read.
+    for _ in 0.."acme/x".len() {
+        press(app, "<BS>");
+    }
+    press(app, "gh:acme<Enter>");
+    assert!(app.overlay.is_none(), "the form is done");
+    assert!(matches!(asked(app).as_slice(), [Pending::KbIngested(None)]));
+}
+
+#[test]
+fn a_library_row_read_from_an_accounts_clone_clones_its_repository() {
+    assert_eq!(
+        sources::repo_of_uri("file:///d/kb/repos/acme/api/docs/x.md"),
+        Some("acme/api".into())
+    );
+    assert_eq!(sources::repo_of_uri("file:///d/kb/repos/acme/.api.part-1/x.md"), None);
+    assert_eq!(sources::repo_of_uri("file:///d/kb/repos/acme"), None);
+    assert_eq!(sources::repo_of_uri("file:///src/app/README.md"), None);
+    assert_eq!(sources::repo_of_uri("session://x"), None);
+
+    let T { mut app, _home } = t();
+    let app = &mut app;
+    opened(app);
+    let mut h = hit("k:ab12", 0, "README.md", "the zqheron");
+    h.uri = "file:///d/kb/repos/acme/api/README.md".into();
+    let other = hit("k:cd34", 0, "notes.md", "the zqheron");
+    searched(app, "zqheron", vec![h, other], None);
+    assert!(screen(app).contains("c clone its repository"), "{}", screen(app));
+    press(app, "c");
+    assert!(matches!(asked(app).as_slice(), [Pending::ClonePlan(r)] if r == "acme/api"));
+    // A hit from anywhere else: says what `c` is for.
+    press(app, "j");
+    asked(app);
+    press(app, "c");
+    assert!(asked(app).is_empty());
+    assert!(toast(app).contains("GitHub repository"), "{}", toast(app));
+    // "+ clone a repository…" when adding a project: the plan, then the form, empty.
+    app.picked(Target::CloneRepo, Purpose::AddProject(None));
+    assert!(matches!(asked(app).as_slice(), [Pending::ClonePlan(r)] if r.is_empty()));
+    reply(
+        app,
+        Pending::ClonePlan(String::new()),
+        Reply::ClonePlan { into: "/home/me/src".into(), path: None, pin: None },
+    );
+    let Some(Overlay::Form(form)) = &app.overlay else { panic!("the clone form") };
+    assert_eq!((form.get("repo"), form.sel), (String::new(), 0));
+    // No repository: the form stays.
+    press(app, "<Enter>");
+    assert!(matches!(app.overlay, Some(Overlay::Form(_))));
 }
