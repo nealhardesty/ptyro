@@ -646,6 +646,11 @@ fn profiles_are_made_by_the_profile_commands() {
     t.p.sec = t.p.sections.iter().position(|s| s.id == "profiles").unwrap();
     t.p.focus = Pane::Items;
     t.p.cursor = t.p.first_selectable(0);
+    // The built-in profile is there with an empty config, and can't be removed or renamed.
+    assert_eq!(t.selected().as_deref(), Some("profiles.default"));
+    assert!(t.press("d").is_empty() && t.note().contains("built in"), "{}", t.note());
+    assert!(t.press("R").is_empty() && t.note().contains("renamed"), "{}", t.note());
+    t.press("<Down>");
     assert_eq!(t.selected().as_deref(), Some("+profiles"));
     assert_eq!(t.press("<Enter>"), [Action::Run("profile.new")]);
 }

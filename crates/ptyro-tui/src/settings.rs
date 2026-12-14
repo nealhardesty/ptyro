@@ -1409,6 +1409,11 @@ impl Panel {
     }
 
     fn ask_remove(&mut self, path: &'static str, name: &str) -> Vec<Action> {
+        if path == "profiles" && name == settings::BUILTIN_PROFILE {
+            self.note =
+                Some(("the default profile is built in: it can't be removed".into(), false));
+            return vec![];
+        }
         if path == "profiles" {
             return vec![Action::Run("profile.remove")];
         }
@@ -1432,6 +1437,11 @@ impl Panel {
     }
 
     fn ask_rename(&mut self, path: &'static str, from: &str) -> Vec<Action> {
+        if path == "profiles" && from == settings::BUILTIN_PROFILE {
+            self.note =
+                Some(("the default profile is built in: it can't be renamed".into(), false));
+            return vec![];
+        }
         if path == "profiles" {
             return vec![Action::Run("profile.rename")];
         }
@@ -2632,10 +2642,12 @@ fn detail_lines<'a>(app: &App, p: &Panel, row: &Row, w: usize, d: &mut Vec<Line<
                 format!("{} {name}", col.noun),
                 fg(app, t.accent).add_modifier(Modifier::BOLD),
             )));
-            d.push(Line::from(Span::styled(
-                "⏎ opens its settings · d removes it · R renames it",
-                dim,
-            )));
+            let keys = if *path == "profiles" && name == settings::BUILTIN_PROFILE {
+                "⏎ opens its settings · built in: what sessions use when nothing picks another"
+            } else {
+                "⏎ opens its settings · d removes it · R renames it"
+            };
+            d.push(Line::from(Span::styled(keys, dim)));
         }
         Row::Binding { path, name, .. } => {
             d.push(Line::from(Span::styled(

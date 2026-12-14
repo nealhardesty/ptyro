@@ -757,15 +757,17 @@ function build(rest) {
         const fields = fieldsOf(view, path, name);
         if (!fields.length)
             return [h("p", { class: "empty" }, `There is no ${c.noun} ${name}.`)];
-        const actionsBar = c.path === "profiles"
-            ? bar(h("a", { class: "button", href: `#/profile/${enc(name)}` }, "Rename or remove (profile page)"))
-            : bar(c.layout !== "array" ? h("button", { title: tip("settings.rename"), onclick: () => form(`Rename ${name}`, [{ key: "to", label: "New name", value: name, required: true, slug: "name", hint: NAME_HINT }], "Rename", async (v) => {
-                    let why = "";
-                    if (!(await changeHeld(scope, { t: "rename", path, from: name, to: String(v.to) }, `${name} is now ${v.to}`, { at: (m) => { why = m; } })))
-                        throw new Error(why);
-                    go(`#/settings/${path}/${enc(String(v.to))}`);
-                }) }, "Rename") : null, h("button", { class: "deny", title: tip("settings.remove"), onclick: () => confirm(`Remove ${c.noun} ${name}?`, `Everything set in it goes too.${path === "agents" && view.entries.some((x) => x.key === "agents.default" && x.value === name) ? " It is the default agent: claude comes back." : ""}`, "Remove", async () => { if (await changeHeld(scope, { t: "remove", path, name }, `removed ${c.noun} ${name}`))
-                    go(`#/settings/${c.section}`); }) }, "Remove"));
+        const actionsBar = c.path === "profiles" && name === "default"
+            ? h("p", { class: "intro" }, "Built in: what sessions use when nothing picks another profile. It can't be renamed or removed.")
+            : c.path === "profiles"
+                ? bar(h("a", { class: "button", href: `#/profile/${enc(name)}` }, "Rename or remove (profile page)"))
+                : bar(c.layout !== "array" ? h("button", { title: tip("settings.rename"), onclick: () => form(`Rename ${name}`, [{ key: "to", label: "New name", value: name, required: true, slug: "name", hint: NAME_HINT }], "Rename", async (v) => {
+                        let why = "";
+                        if (!(await changeHeld(scope, { t: "rename", path, from: name, to: String(v.to) }, `${name} is now ${v.to}`, { at: (m) => { why = m; } })))
+                            throw new Error(why);
+                        go(`#/settings/${path}/${enc(String(v.to))}`);
+                    }) }, "Rename") : null, h("button", { class: "deny", title: tip("settings.remove"), onclick: () => confirm(`Remove ${c.noun} ${name}?`, `Everything set in it goes too.${path === "agents" && view.entries.some((x) => x.key === "agents.default" && x.value === name) ? " It is the default agent: claude comes back." : ""}`, "Remove", async () => { if (await changeHeld(scope, { t: "remove", path, name }, `removed ${c.noun} ${name}`))
+                        go(`#/settings/${c.section}`); }) }, "Remove"));
         return [actionsBar, ...cards(fields, view, scope)];
     }
     function searchBody() {
