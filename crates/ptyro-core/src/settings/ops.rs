@@ -654,7 +654,7 @@ pub fn view(layer: &Layer, lk: &Lookups) -> View {
                         }
                     }
                 }
-                members.push((col.path.to_owned(), names));
+                members.push((col.path.to_owned(), super::with_builtin(col.path, names)));
             }
         }
     }

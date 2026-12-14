@@ -3277,7 +3277,9 @@ or containers (backlog: sandbox per profile).
   - `token` → `CLAUDE_CODE_OAUTH_TOKEN` (claude), `GH_TOKEN` (gh).
 
   `git = { name, email, ssh_key, config }`. `[profiles.default]` may exist, to set `isolate =
-  false` or give `default` real settings.
+  false` or give `default` real settings. The configuration panel (TUI and web) always lists
+  `default` first in Profiles, whether or not the table exists; its first change writes it
+  (2026-12-14). It can't be renamed or removed.
 - **Managed dirs.** A named profile without a dir for an agent (or `gh`) gets
   `<data>/profiles/<name>/<agent>`, created `0700` at spawn.
 - **Guards** apply only when the profile came from an explicit choice, the workspace, or

@@ -205,6 +205,10 @@ claude = "~/.claude"
 match  = { remotes = ["github.com:you/*"] }
 ```
 
+The built-in `default` profile sets nothing until you give it settings. The configuration panel
+(`C` in the TUI, Settings → Profiles in the web) always lists it first; your first change writes
+`[profiles.default]`. It can't be renamed or removed.
+
 How a session's profile is chosen (the first rule that applies):
 
 1. an explicit choice (`--profile`, or `--agent claude@work`);

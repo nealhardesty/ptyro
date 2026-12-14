@@ -1830,6 +1830,7 @@ pub fn entries(scope: Scope, root: &Value, files: &[(Origin, &str)]) -> Vec<Entr
             Some(Value::Array(a)) => (0..a.len()).map(|i| i.to_string()).collect(),
             _ => Vec::new(),
         };
+        let names = with_builtin(col.path, names);
         for name in names {
             for st in fields_of(col) {
                 push(concrete(st, col, &name), st, Some((col.path.to_owned(), name.clone())));
@@ -1837,6 +1838,19 @@ pub fn entries(scope: Scope, root: &Value, files: &[(Origin, &str)]) -> Vec<Entr
         }
     }
     out
+}
+
+/// The profile every session falls back to is always there to edit, written to the file at its
+/// first change (SPEC §10.10): first in Profiles, whether or not `[profiles.default]` exists.
+pub const BUILTIN_PROFILE: &str = "default";
+
+/// `names` of the collection at `path`, with the built-in profile first for Profiles.
+pub fn with_builtin(path: &str, mut names: Vec<String>) -> Vec<String> {
+    if path == "profiles" {
+        names.retain(|n| n != BUILTIN_PROFILE);
+        names.insert(0, BUILTIN_PROFILE.to_owned());
+    }
+    names
 }
 
 /// The bindings or prompts of a map collection, as `(name, value)`.

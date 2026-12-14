@@ -1032,3 +1032,32 @@ fn a_linked_worktrees_local_file_is_excluded_in_the_main_repository() {
     let exclude = std::fs::read_to_string(main.join("info/exclude")).unwrap();
     assert!(exclude.contains("/.ptyro.local.toml"), "{exclude}");
 }
+
+#[test]
+fn the_default_profile_is_listed_before_it_is_written_and_a_change_writes_it() {
+    let lk = Lookups::default();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    std::fs::write(&path, "[profiles.work]\nlabel = \"work\"\n").unwrap();
+    let user = Layer::User(path.clone());
+    let names = |v: &View| v.members.iter().find(|(p, _)| p == "profiles").unwrap().1.clone();
+    let v = view(&user, &lk);
+    assert_eq!(names(&v), ["default", "work"], "built in, first");
+    assert!(
+        v.entries.iter().any(|e| e.key == "profiles.default.git.email"),
+        "its fields are there"
+    );
+    apply(
+        &user,
+        &Op::Set { key: "profiles.default.git.email".into(), value: "me@example.com".into() },
+        &lk,
+        &none,
+    )
+    .unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("[profiles.default"), "{text}");
+    let v = view(&user, &lk);
+    assert_eq!(names(&v), ["default", "work"], "once, still first");
+    let e = v.entries.iter().find(|e| e.key == "profiles.default.git.email").unwrap();
+    assert_eq!(e.shown(), "me@example.com");
+}

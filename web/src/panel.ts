@@ -662,7 +662,9 @@ function build(rest: string): Page {
     if (!view) return [h("p", { class: "empty" }, st.loading ? "Loading…" : "Nothing loaded.")];
     const fields = fieldsOf(view, path, name);
     if (!fields.length) return [h("p", { class: "empty" }, `There is no ${c.noun} ${name}.`)];
-    const actionsBar = c.path === "profiles"
+    const actionsBar = c.path === "profiles" && name === "default"
+      ? h("p", { class: "intro" }, "Built in: what sessions use when nothing picks another profile. It can't be renamed or removed.")
+      : c.path === "profiles"
       ? bar(h("a", { class: "button", href: `#/profile/${enc(name)}` }, "Rename or remove (profile page)"))
       : bar(
         c.layout !== "array" ? h("button", { title: tip("settings.rename"), onclick: () => form(`Rename ${name}`, [{ key: "to", label: "New name", value: name, required: true, slug: "name", hint: NAME_HINT }], "Rename", async (v) => {
