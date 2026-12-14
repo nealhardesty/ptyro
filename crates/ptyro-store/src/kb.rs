@@ -242,6 +242,9 @@ pub struct KbStatus {
     pub roots: u64,
     /// Tombstones.
     pub forgotten: u64,
+    /// Items by profile (`None`: of no profile), and of those how many are of the last 24
+    /// hours by their own time (the end of a session, else its start, else when it was read).
+    pub profiles: Vec<(Option<String>, u64, u64)>,
 }
 
 /// `ptyro doctor`'s look at `kb.db`.
@@ -1302,6 +1305,23 @@ fn status(db: &Connection, path: &Path) -> Result<KbStatus> {
         .filter_map(|(k, n, c)| Some((ItemKind::parse(&k)?, n as u64, c.unwrap_or(0) as u64)))
         .collect()
     };
+    let profiles = {
+        let day = (ptyro_core::now_ms() as i64).saturating_sub(86_400_000);
+        let mut st = db.prepare(
+            "SELECT profile, count(*),
+                    sum(coalesce(ended_at, started_at, ingested_at) >= ?1)
+             FROM item WHERE forgotten_at IS NULL GROUP BY profile ORDER BY profile",
+        )?;
+        st.query_map([day], |r| {
+            Ok((
+                r.get::<_, Option<String>>(0)?,
+                r.get::<_, i64>(1)? as u64,
+                r.get::<_, Option<i64>>(2)?.unwrap_or(0) as u64,
+            ))
+        })?
+        .filter_map(|r| r.ok())
+        .collect()
+    };
     let count =
         |sql: &str| -> Result<u64> { Ok(db.query_row(sql, [], |r| r.get::<_, i64>(0))? as u64) };
     let wal = {
@@ -1316,6 +1336,7 @@ fn status(db: &Connection, path: &Path) -> Result<KbStatus> {
         vectors: count("SELECT count(*) FROM chunk_vec")?,
         roots: count("SELECT count(*) FROM root")?,
         forgotten: count("SELECT count(*) FROM item WHERE forgotten_at IS NOT NULL")?,
+        profiles,
     })
 }
 

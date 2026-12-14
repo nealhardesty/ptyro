@@ -187,6 +187,7 @@ async fn search(
         profile: None,
         session: None,
         worktree: None,
+        by_profile: false,
     };
     match c.request(req).await? {
         Reply::KbHits { hits, left_out, .. } => Ok((hits, left_out)),
@@ -289,6 +290,7 @@ async fn a_search_finds_another_machines_sessions_reads_them_there_and_keeps_the
         limit: None,
         machine: Some("laptop2".into()),
         writer: None,
+        profile: None,
     };
     let Reply::KbItems { items } = here.request(recent).await.unwrap() else { panic!() };
     assert_eq!(items.len(), 2, "{items:#?}");
@@ -393,7 +395,10 @@ async fn a_search_finds_another_machines_sessions_reads_them_there_and_keeps_the
     assert_eq!((hits[0].kind, hits[0].machine.as_deref()), (HitKind::Doc, Some("laptop2")));
     let said = near.out(&["kb", "sync", "handbook", "--machine", "laptop2"]);
     assert!(said.contains("handbook: 1 file"), "{said}");
-    let e = here.request(Request::KbRoots { machine: Some("laptop9".into()) }).await.unwrap_err();
+    let e = here
+        .request(Request::KbRoots { machine: Some("laptop9".into()), profile: None })
+        .await
+        .unwrap_err();
     assert_eq!(e.code, ErrorCode::NotFound, "{e:?}");
     // Its machine asks first, in its words; then it is gone there.
     let ask = |confirmed| Request::KbRemove {

@@ -724,6 +724,13 @@ happened in, resuming it if it sleeps; `y` copies its address, `Y` its text; `d`
 project's menu (`.`) have `kb.history`: the Library with only that one's. It follows what is
 kept as it happens. Switched off, it says so, and `⏎` switches it on.
 
+**Whose view, at a glance.** Under the Library's title is a strip: a tab for each profile and
+`∗ everything`. A profile's tab shows exactly what that profile's agents can find; everything
+is every profile's at once, each row naming whose it is. It opens on the profile of where you
+are (`◆`). `[` / `]` step through it, `0` is everything, `p` picks (on the web: the buttons,
+kept in the address as `?as=work`). While you type, each tab says how many hits it would show.
+`ptyro recall --as work` (and `kb recent`, `kb notes`, `kb ls`) does the same from the shell.
+
 **On the web it is More → Library**, made for a phone: the search box, the same filters as
 picks, the history by day (**Older…** brings more); a tap opens the reader, which shows the
 piece with what was said around it, then **All of it**, with a box to find in it, **Its

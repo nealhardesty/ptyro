@@ -82,7 +82,17 @@ async fn roots(
     c: &ptyro_client::Client,
     machine: &Option<String>,
 ) -> Result<Vec<KbRootInfo>, Error> {
-    match ask(ctx, c, Request::KbRoots { machine: machine.clone() }).await? {
+    roots_as(ctx, c, machine, None).await
+}
+
+/// The roots that profile's agents see read (`None`: every root).
+async fn roots_as(
+    ctx: &Ctx,
+    c: &ptyro_client::Client,
+    machine: &Option<String>,
+    profile: Option<String>,
+) -> Result<Vec<KbRootInfo>, Error> {
+    match ask(ctx, c, Request::KbRoots { machine: machine.clone(), profile }).await? {
         Reply::KbRoots { roots } => Ok(roots),
         r => Err(unexpected(r)),
     }
@@ -332,9 +342,15 @@ async fn history(ctx: &Ctx, a: IngestArgs) -> Result<i32, Error> {
 }
 
 /// `ptyro kb ls`.
-pub async fn list(ctx: &Ctx, machine: Option<String>, json: bool) -> Result<i32, Error> {
+pub async fn list(
+    ctx: &Ctx,
+    machine: Option<String>,
+    as_: Option<String>,
+    json: bool,
+) -> Result<i32, Error> {
     let c = ctx.connect(true).await?;
-    let all = roots(ctx, &c, &machine).await?;
+    let profile = crate::kb::lens(&c, as_, json).await?;
+    let all = roots_as(ctx, &c, &machine, profile).await?;
     if json {
         println!("{}", serde_json::to_string_pretty(&all).unwrap_or_default());
         return Ok(0);

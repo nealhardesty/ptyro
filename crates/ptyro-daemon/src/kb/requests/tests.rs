@@ -102,6 +102,7 @@ fn recent_all() -> Request {
         limit: None,
         machine: None,
         writer: None,
+        profile: None,
     }
 }
 
@@ -119,6 +120,7 @@ pub(crate) fn search(query: &str) -> Request {
         profile: None,
         session: None,
         worktree: None,
+        by_profile: false,
     }
 }
 
@@ -212,6 +214,7 @@ async fn the_requests_search_read_and_list_with_names_and_addresses() {
         limit,
         machine: None,
         writer: None,
+        profile: None,
     };
     let Reply::KbItems { items } = ask(&d, recent(None, Some(1))).await.unwrap() else { panic!() };
     assert_eq!(items.len(), 1);
@@ -265,6 +268,7 @@ async fn the_history_of_a_session_or_a_worktree_and_the_news_of_a_change() {
         limit: None,
         machine: None,
         writer: None,
+        profile: None,
     };
     let c2 = "ptyro-session://claude/c2";
     assert_eq!(uris(ask(&d, of(Some(c2), None, None)).await.unwrap()), ["session://claude/c2"]);
@@ -513,4 +517,75 @@ async fn retention_deletes_old_sessions_and_nothing_else() {
     // No tombstone: a session that is carried on is kept again.
     d.kb_ingest(session("session://claude/old", "an old quokka session", now)).await.unwrap();
     assert_eq!(uris(&d, "quokka").await.len(), 3);
+}
+
+/// KB6.1, the Library's lens: `profile` on a search and on the history shows only that
+/// profile's and what is no profile's; a search asked `by_profile` counts its hits by whose they
+/// are, whatever the lens; the status counts by profile, with what is of the last day.
+#[tokio::test]
+async fn a_lens_shows_that_profiles_and_no_ones_and_counts_by_profile() {
+    let t = tempfile::tempdir().unwrap();
+    let d = daemon(&t, "");
+    let now = ptyro_core::now_ms();
+    d.kb_ingest(session("session://claude/w1", "the hopper jams at work", now)).await.unwrap();
+    let mut home = session("session://claude/h1", "the hopper jams at home", now - 3 * DAY);
+    home.stamp.profile = Some("home".into());
+    d.kb_ingest(home).await.unwrap();
+    d.kb_ingest(doc("file:///r/hopper.md")).await.unwrap();
+
+    let as_ = |profile: Option<&str>, mut req: Request| {
+        match &mut req {
+            Request::KbSearch { profile: p, by_profile, .. } => {
+                (*p, *by_profile) = (profile.map(str::to_owned), true);
+            }
+            Request::KbRecent { profile: p, .. } => *p = profile.map(str::to_owned),
+            _ => unreachable!(),
+        }
+        req
+    };
+    let mut seen = |r: Reply| match r {
+        Reply::KbHits { hits, .. } => {
+            let mut u: Vec<String> = hits.into_iter().map(|h| h.uri).collect();
+            u.sort();
+            u
+        }
+        Reply::KbItems { items } => {
+            let mut u: Vec<String> = items.into_iter().map(|i| i.item.uri).collect();
+            u.sort();
+            u
+        }
+        r => panic!("{r:?}"),
+    };
+    let ask_ = |req| ask(&d, req);
+    // Searched as work: work's and nobody's; as home: home's and nobody's; everything: all.
+    let work = seen(ask_(as_(Some("work"), search("hopper"))).await.unwrap());
+    assert_eq!(work, ["file:///r/hopper.md", "session://claude/w1"]);
+    let home = seen(ask_(as_(Some("home"), search("hopper"))).await.unwrap());
+    assert_eq!(home, ["file:///r/hopper.md", "session://claude/h1"]);
+    assert_eq!(seen(ask_(as_(None, search("hopper"))).await.unwrap()).len(), 3);
+    // The history the same way.
+    let work = seen(ask_(as_(Some("work"), recent_all())).await.unwrap());
+    assert_eq!(work, ["file:///r/hopper.md", "session://claude/w1"]);
+    assert_eq!(seen(ask_(as_(None, recent_all())).await.unwrap()).len(), 3);
+
+    // The counts are of every hit, whatever the lens: they are what each tab would show.
+    let Reply::KbHits { by_profile, .. } = ask_(as_(Some("work"), search("hopper"))).await.unwrap()
+    else {
+        panic!()
+    };
+    let of =
+        |p: Option<&str>| by_profile.iter().find(|c| c.profile.as_deref() == p).map(|c| c.items);
+    assert_eq!((of(None), of(Some("home")), of(Some("work"))), (Some(1), Some(1), Some(1)));
+    // Unasked, none (the CLI and the agents' tool don't pay for them).
+    let Reply::KbHits { by_profile, .. } = ask_(search("hopper")).await.unwrap() else { panic!() };
+    assert!(by_profile.is_empty());
+
+    // The status: items by profile, and what of them is of the last 24 hours.
+    let Reply::KbStatus { status } = ask_(Request::KbStatus).await.unwrap() else { panic!() };
+    let of = |p: Option<&str>| status.profiles.iter().find(|c| c.profile.as_deref() == p).cloned();
+    let work = of(Some("work")).unwrap();
+    assert_eq!((work.items, work.today), (1, 1));
+    let home = of(Some("home")).unwrap();
+    assert_eq!((home.items, home.today), (1, 0), "three days old");
+    assert_eq!(of(None).unwrap().items, 1);
 }

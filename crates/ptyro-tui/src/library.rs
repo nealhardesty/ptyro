@@ -21,14 +21,16 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use ptyro_core::input::{KeyCode, KeyEvent, Mods};
 use ptyro_core::kb::card::minute;
-use ptyro_core::kb::search::{HitKind, KbHit, KbListed, KbStatusInfo, MARK_OFF, MARK_ON, pieces};
+use ptyro_core::kb::search::{
+    HitKind, KbHit, KbListed, KbProfileCount, KbStatusInfo, MARK_OFF, MARK_ON, pieces,
+};
 use ptyro_core::kb::{ChunkKind, ItemKind, KbChunk, KbRootInfo, Writer};
 use ptyro_core::session::ProcessState;
 use ptyro_core::{ErrorCode, now_ms};
 use ptyro_protocol::{Reply, Request};
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::{Modifier, Style};
+use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Wrap};
 
@@ -51,6 +53,7 @@ const PAGE: usize = 10;
 pub(crate) const ACTIONS: &[&str] = &[
     "kb.search",
     "kb.recent",
+    "kb.lens",
     "kb.notes",
     "kb.note",
     "kb.show",
@@ -100,6 +103,14 @@ pub struct Library {
     pub left_out: Vec<String>,
     /// A row's history: only what was kept of this session or worktree.
     pub of: Option<Of>,
+    /// The lens (SPEC §25.10, KB6.1): what this profile's agents see (its items and those of
+    /// no profile). `None`: everything, every profile's, which is you.
+    pub lens: Option<String>,
+    /// The profile of where you are (the selected row's session's, else its project's pin,
+    /// else the workspace's): `◆` on the strip, and the lens the Library opens on.
+    pub here: Option<String>,
+    /// How many of a search's best 100 hits each profile has (`KbHits.by_profile`).
+    pub counts: Vec<ptyro_core::kb::search::KbProfileCount>,
     /// The filter `Tab` is on (`None`: the list has the keys).
     pub chip: Option<Filter>,
     pub rows: Rows,
@@ -177,6 +188,8 @@ pub enum Filter {
     /// Who wrote it: you, or an agent.
     Wrote,
     Machine,
+    /// The lens: never a chip of the filters' row, but picked the same way (`p`).
+    Profile,
 }
 
 impl Filter {
@@ -241,6 +254,9 @@ impl Library {
             machine: None,
             left_out: Vec::new(),
             of: None,
+            lens: None,
+            here: None,
+            counts: Vec::new(),
             chip: None,
             rows: Rows::History(Vec::new()),
             sources: Vec::new(),
@@ -259,6 +275,20 @@ impl Library {
             meaning_asked: false,
             drawn: RefCell::new(Vec::new()),
         }
+    }
+
+    /// The strip's profiles, in order: where you are first, then the others as they are
+    /// defined, then any profile only `kb.db` still names. (Everything comes after them.)
+    pub fn lenses(&self, defined: &[String]) -> Vec<String> {
+        let mut out: Vec<String> = self.here.iter().cloned().collect();
+        let held =
+            self.status.iter().flat_map(|s| s.profiles.iter().filter_map(|c| c.profile.clone()));
+        for p in defined.iter().cloned().chain(held) {
+            if !out.contains(&p) {
+                out.push(p);
+            }
+        }
+        out
     }
 
     /// The query is one to search for (else the list is the history).
@@ -317,11 +347,12 @@ impl Library {
     /// the filters. `here`: the project you are in, whose hits rank higher.
     fn request(&self, here: Option<String>) -> Request {
         let project = self.project.as_ref().map(|(id, _)| id.clone());
+        let profile = self.lens.clone();
         if self.tab == Tab::Notes {
-            return Request::KbNotes { project, writer: self.wrote };
+            return Request::KbNotes { project, writer: self.wrote, profile };
         }
         if self.tab == Tab::Sources {
-            return Request::KbRoots { machine: self.far() };
+            return Request::KbRoots { machine: self.far(), profile };
         }
         // A row's history: that session's or worktree's alone, listed or searched.
         let (session, worktree) = match &self.of {
@@ -348,9 +379,11 @@ impl Library {
                 // Every linked machine that is up searches its own too, unless one is picked.
                 machines: self.machine.is_none(),
                 machine: self.machine.clone(),
-                profile: None,
+                profile,
                 session,
                 worktree,
+                // Each tab of the strip says how many hits that profile has.
+                by_profile: true,
             };
         }
         let kinds = self.kind.map(|k| k.stored().0).into_iter().collect();
@@ -368,6 +401,7 @@ impl Library {
             limit: Some(ptyro_core::kb::search::MAX_LIMIT),
             machine: self.machine.clone().filter(|m| m != "here"),
             writer: self.wrote,
+            profile,
         }
     }
 
@@ -525,8 +559,12 @@ impl App {
     fn show_library(&mut self, f: impl FnOnce(&mut Library)) {
         let fresh = self.library().is_none();
         if fresh {
+            // It opens on the profile of where you are (SPEC §25.10).
+            let here = self.library_here();
             self.close_over();
-            self.over = Some(Over::Library(Box::new(Library::new())));
+            let mut l = Library::new();
+            (l.here, l.lens) = (Some(here.clone()), Some(here));
+            self.over = Some(Over::Library(Box::new(l)));
             self.request(Pending::KbStatus, Request::KbStatus);
         }
         self.over_takes_keys();
@@ -562,6 +600,11 @@ impl App {
                     l.query.clear();
                 });
                 self.library_ask();
+            }
+            // The lens: the Library shown, then which profile's view to take.
+            "kb.lens" => {
+                self.show_library(|_| {});
+                self.library_pick(Filter::Profile);
             }
             "kb.notes" => self.library_tab(Tab::Notes),
             "kb.note" => self.open_note_form(),
@@ -688,10 +731,57 @@ impl App {
         self.show_library(|l| {
             (l.of, l.project, l.kind, l.since) = (of, project, None, None);
             (l.tab, l.wrote) = (Tab::Search, None);
+            // A row's history is all of it, whichever profile kept it: the row says what.
+            l.lens = None;
             (l.typing, l.reader, l.show_status, l.chip) = (false, None, false, None);
             l.query.clear();
         });
         self.library_ask();
+    }
+
+    /// The profile of where you are: the selected (or focused) session's, else its
+    /// project's pin, else the workspace's.
+    pub(crate) fn library_here(&self) -> String {
+        let session = match (self.focus, self.selected_row()) {
+            (Focus::Sidebar, Some(Row::Session(id) | Row::Quick(id))) => Some(id),
+            (Focus::Sidebar, _) => None,
+            _ => self.focused_session(),
+        };
+        if let Some(s) = session.and_then(|id| self.session(id)) {
+            return s.profile.clone();
+        }
+        let project = self.context().0;
+        if let Some(pin) = project.and_then(|p| self.project(&p)).and_then(|p| p.pin.clone()) {
+            return pin;
+        }
+        self.workspace_profile()
+    }
+
+    /// This machine's profiles, as they are defined.
+    pub(crate) fn library_profiles(&self) -> Vec<String> {
+        self.profiles.iter().filter(|p| p.machine.is_none()).map(|p| p.name.clone()).collect()
+    }
+
+    /// Look through `lens` (`None`: everything), and ask again.
+    fn library_lens(&mut self, lens: Option<String>) {
+        let Some(l) = self.library_mut() else { return };
+        if l.lens == lens {
+            return;
+        }
+        (l.lens, l.sel, l.loading) = (lens, 0, true);
+        self.library_ask();
+    }
+
+    /// `[` and `]`: the strip's next or previous tab, everything last, round.
+    fn library_lens_step(&mut self, forward: bool) {
+        let defined = self.library_profiles();
+        let Some(l) = self.library() else { return };
+        let mut tabs: Vec<Option<String>> = l.lenses(&defined).into_iter().map(Some).collect();
+        tabs.push(None);
+        let at = tabs.iter().position(|t| *t == l.lens).unwrap_or(0);
+        let n = tabs.len();
+        let next = if forward { (at + 1) % n } else { (at + n - 1) % n };
+        self.library_lens(tabs[next].clone());
     }
 
     /// Ask the daemon for what the list shows now: the search, or the history.
@@ -757,7 +847,8 @@ impl App {
                 }
                 l.rows = Rows::History(items);
             }
-            Ok(Reply::KbHits { hits, words_only, left_out }) => {
+            Ok(Reply::KbHits { hits, words_only, left_out, by_profile }) => {
+                l.counts = by_profile;
                 l.left_out = left_out;
                 l.words_only = words_only;
                 l.rows = Rows::Hits(hits);
@@ -816,6 +907,7 @@ impl App {
             limit,
             machine,
             writer,
+            profile,
             ..
         } = l.request(None)
         else {
@@ -833,6 +925,7 @@ impl App {
             limit,
             machine,
             writer,
+            profile,
         };
         self.request(Pending::KbOlder(asked), req);
     }
@@ -1103,9 +1196,29 @@ impl App {
                 rows.extend(self.machines.iter().map(|m| row(&m.name, m.state.label())));
                 ("Only this machine's", rows)
             }
+            Filter::Profile => {
+                let mut rows: Vec<Item> = l
+                    .lenses(&self.library_profiles())
+                    .iter()
+                    .map(|p| {
+                        let here =
+                            if l.here.as_deref() == Some(p) { "where you are · " } else { "" };
+                        row(
+                            p,
+                            &format!(
+                                "{here}what its agents see: its own, and what is no profile's"
+                            ),
+                        )
+                    })
+                    .collect();
+                rows.push(row("everything", "every profile's at once: you see all of it"));
+                ("Search as", rows)
+            }
         };
-        let any = if f == Filter::Machine { "every machine that is up" } else { "no filter" };
-        items.insert(0, row("any", any));
+        if f != Filter::Profile {
+            let any = if f == Filter::Machine { "every machine that is up" } else { "no filter" };
+            items.insert(0, row("any", any));
+        }
         self.overlay = Some(Overlay::Picker {
             palette: Palette::new(title, items),
             purpose: Purpose::Library(f),
@@ -1132,6 +1245,10 @@ impl App {
                 }
             }
             Filter::Machine => l.machine = Some(value.to_owned()).filter(|v| v != "any"),
+            Filter::Profile => {
+                let lens = Some(value.to_owned()).filter(|v| v != "everything");
+                return self.library_lens(lens);
+            }
         }
         l.sel = 0;
         self.library_ask();
@@ -1247,6 +1364,27 @@ impl App {
             }
             return;
         }
+        // The strip (SPEC §25.10): `[` `]` step, `0` everything, `p` picks (not on Sources,
+        // where `p` is a root's).
+        if l.chip.is_none() {
+            let lens = match ch {
+                Some('[') => Some(false),
+                Some(']') => Some(true),
+                _ => None,
+            };
+            if let Some(forward) = lens {
+                self.over = Some(Over::Library(l));
+                return self.library_lens_step(forward);
+            }
+            if ch == Some('0') {
+                self.over = Some(Over::Library(l));
+                return self.library_lens(None);
+            }
+            if ch == Some('p') && l.tab != Tab::Sources {
+                self.over = Some(Over::Library(l));
+                return self.library_pick(Filter::Profile);
+            }
+        }
         if l.tab == Tab::Sources && l.chip.is_none() {
             return self.sources_key(l, key);
         }
@@ -1271,6 +1409,7 @@ impl App {
                         Filter::Since => l.since = None,
                         Filter::Wrote => l.wrote = None,
                         Filter::Machine => l.machine = None,
+                        Filter::Profile => l.lens = None,
                     }
                     cleared = true;
                 }
@@ -1431,8 +1570,10 @@ pub(crate) fn draw(app: &App, f: &mut Frame<'_>, area: Rect, l: &Library) {
     if let Some(r) = &l.reader {
         return draw_reader(app, f, area, r);
     }
+    // The lens's colour: the title and the divider take it, so one look says whose it is.
+    let tint = l.lens.as_deref().and_then(|p| crate::ui::profile_color(app, p)).unwrap_or(t.accent);
     // The title, the tabs, and how much is kept.
-    let mut head = vec![Span::styled(" Library ", fg(app, t.accent).add_modifier(Modifier::BOLD))];
+    let mut head = vec![Span::styled(" Library ", fg(app, tint).add_modifier(Modifier::BOLD))];
     for (tab, label) in
         [(Tab::Search, " 1 Search "), (Tab::Notes, " 2 Notes "), (Tab::Sources, " 3 Sources ")]
     {
@@ -1460,6 +1601,9 @@ pub(crate) fn draw(app: &App, f: &mut Frame<'_>, area: Rect, l: &Library) {
     if l.off() || l.status.as_ref().is_some_and(|s| s.error.is_some()) {
         return draw_off(app, f, area, l);
     }
+    // What you are searching against: a tab a profile, and everything.
+    f.render_widget(Paragraph::new(strip(app, l)), Rect { y: area.y + 1, height: 1, ..area });
+    let area = Rect { y: area.y + 1, height: area.height.saturating_sub(1), ..area };
     // The search box; over the notes, where they are; over the sources, what they are.
     let box_line = if l.tab == Tab::Sources {
         sources::about(app, l)
@@ -1507,6 +1651,7 @@ pub(crate) fn draw(app: &App, f: &mut Frame<'_>, area: Rect, l: &Library) {
             Filter::Since => chip(*f, "since", l.since.map(str::to_owned)),
             Filter::Wrote => chip(*f, "wrote", l.wrote.map(|w| wrote_word(w).to_owned())),
             Filter::Machine => chip(*f, "machine", l.machine.clone()),
+            Filter::Profile => chip(*f, "as", l.lens.clone()),
         })
         .collect();
     if let Some(of) = &l.of {
@@ -1522,11 +1667,13 @@ pub(crate) fn draw(app: &App, f: &mut Frame<'_>, area: Rect, l: &Library) {
         sources::keys(app, l)
     } else if l.tab == Tab::Notes {
         let mut keys = vec!["n new note", "⏎ edit in your editor", "x delete", "/ search them"];
-        keys.extend(["Tab filters", "j/k move", "y address", "Y text", "1 Search", "3 Sources"]);
+        keys.extend(["Tab filters", "[ ] p as", "0 everything", "j/k move", "y address", "Y text"]);
+        keys.extend(["1 Search", "3 Sources"]);
         keys.push("Esc");
         keys.join(" · ")
     } else {
-        let mut keys = vec!["/ search", "Tab filters", "j/k move", "⏎ open", "r its session"];
+        let mut keys = vec!["/ search", "Tab filters", "[ ] p as", "0 everything", "j/k move"];
+        keys.extend(["⏎ open", "r its session"]);
         keys.extend(["y address", "Y text", "d forget", "n new note", "2 Notes", "3 Sources"]);
         keys.push(if l.show_status { "s the list" } else { "s status" });
         if l.of.is_some() {
@@ -1551,7 +1698,7 @@ pub(crate) fn draw(app: &App, f: &mut Frame<'_>, area: Rect, l: &Library) {
             Rect { x: left.right() + 2, width: body.width.saturating_sub(left.width + 2), ..body };
         for y in body.y..body.bottom() {
             f.render_widget(
-                Paragraph::new(Span::styled("│", fg(app, t.border))),
+                Paragraph::new(Span::styled("│", fg(app, tint))),
                 Rect { x: left.right(), y, width: 1, height: 1 },
             );
         }
@@ -1563,6 +1710,49 @@ pub(crate) fn draw(app: &App, f: &mut Frame<'_>, area: Rect, l: &Library) {
             draw_preview(app, f, right, l);
         }
     }
+}
+
+/// The strip: `◆` where you are, each profile in its colour, the lens reversed. While a
+/// search is typed each tab says how many of the best hits it would show; else how much of
+/// that profile's is of the last 24 hours.
+fn strip(app: &App, l: &Library) -> Line<'static> {
+    let t = &app.theme;
+    let dim = fg(app, t.dim);
+    let counting = l.searching() && l.tab == Tab::Search && !l.counts.is_empty();
+    let today = |p: &str| {
+        l.status
+            .iter()
+            .flat_map(|s| &s.profiles)
+            .find(|c| c.profile.as_deref() == Some(p))
+            .map_or(0, |c| c.today)
+    };
+    let mut out = vec![Span::styled(" as ", dim)];
+    let tab =
+        |out: &mut Vec<Span<'static>>, name: String, color: Color, on: bool, n: Option<String>| {
+            let mut st = fg(app, color);
+            if on {
+                st = st.add_modifier(Modifier::BOLD | Modifier::REVERSED);
+            }
+            out.push(Span::styled(format!(" {name} "), st));
+            if let Some(n) = n {
+                out.push(Span::styled(format!("{n} "), dim));
+            }
+            out.push(Span::raw(" "));
+        };
+    for p in l.lenses(&app.library_profiles()) {
+        let color = crate::ui::profile_color(app, &p).unwrap_or(t.text);
+        let mark = if l.here.as_deref() == Some(p.as_str()) { "◆ " } else { "" };
+        let n = if counting {
+            Some(KbProfileCount::seen_by(&l.counts, Some(&p)).to_string())
+        } else {
+            Some(today(&p)).filter(|n| *n > 0).map(|n| format!("+{n} today"))
+        };
+        let on = l.lens.as_deref() == Some(p.as_str());
+        tab(&mut out, format!("{mark}{p}"), color, on, n);
+    }
+    let n = counting.then(|| KbProfileCount::seen_by(&l.counts, None).to_string());
+    tab(&mut out, "∗ everything".into(), t.accent, l.lens.is_none(), n);
+    Line::from(out)
 }
 
 /// The keys, at the foot of the panel: on as many lines as they need where there is room
@@ -1761,6 +1951,9 @@ fn draw_rows(app: &App, f: &mut Frame<'_>, area: Rect, l: &Library, alone: bool)
                         .then(|| "you".to_owned())
                 });
                 let mut about: Vec<String> = [project, by].into_iter().flatten().collect();
+                if l.lens.is_none() {
+                    about.insert(0, whose(it.item.profile.as_deref()));
+                }
                 about.push(pieces(u64::from(it.item.chunks)));
                 out.push((Line::styled(format!("{INDENT}{}", about.join(" · ")), dim), Some(i)));
             }
@@ -1782,8 +1975,9 @@ fn draw_rows(app: &App, f: &mut Frame<'_>, area: Rect, l: &Library, alone: bool)
                 let what = h.title.clone().unwrap_or_else(|| h.addr.clone()).replace('\n', " ");
                 let when = crate::ui::ago(h.at_ms);
                 out.push((first(h.kind.as_str(), what, when, i == l.sel), Some(i)));
+                let whose = l.lens.is_none().then(|| whose(h.profile.as_deref()));
                 let about: Vec<String> =
-                    [h.machine.clone(), h.project_name.clone(), h.agent.clone()]
+                    [h.machine.clone(), whose, h.project_name.clone(), h.agent.clone()]
                         .into_iter()
                         .flatten()
                         .collect();
@@ -1831,6 +2025,14 @@ fn draw_rows(app: &App, f: &mut Frame<'_>, area: Rect, l: &Library, alone: bool)
         lines.push(line);
     }
     f.render_widget(Paragraph::new(lines), area);
+}
+
+/// Whose an item is, as a row in everything says it.
+fn whose(profile: Option<&str>) -> String {
+    match profile {
+        Some(p) => format!("@{p}"),
+        None => "@every profile".to_owned(),
+    }
 }
 
 /// The selected row's text: the piece that matched among its neighbours, the match

@@ -9,7 +9,7 @@
 //! process), never from the request.
 
 use ptyro_core::kb::search::{
-    KbCount, KbHit, KbListed, KbSearch, KbSkipped, KbStatusInfo, LIMIT, MAX_LIMIT,
+    KbCount, KbHit, KbListed, KbProfileCount, KbSearch, KbSkipped, KbStatusInfo, LIMIT, MAX_LIMIT,
 };
 use ptyro_core::kb::{ItemKind, KbItem};
 use ptyro_core::sync::MutexExt;
@@ -90,17 +90,23 @@ impl Daemon {
         req: Request,
         caller: crate::guard::Caller,
     ) -> Result<Reply, Error> {
-        let scope = self.kb_caller_scope(caller);
-        // Another machine asking for an agent of its own (§25.11): that profile's, by name.
-        // What the request says only narrows: a caller's own wall comes first.
+        // The caller's own wall: an agent's session's (§25.9); `None` for you.
+        let own = self.kb_caller_scope(caller);
+        // A profile named in the request: another machine asking for an agent of its own
+        // (§25.11), or the Library's lens (§25.10, 1.69), which shows what that profile's
+        // agents see. What the request says only narrows: a caller's own wall comes first.
         let asked = match &req {
             Request::KbSearch { profile: Some(p), .. }
-            | Request::KbRead { profile: Some(p), .. } => {
+            | Request::KbRead { profile: Some(p), .. }
+            | Request::KbRecent { profile: Some(p), .. }
+            | Request::KbNotes { profile: Some(p), .. }
+            | Request::KbRoots { profile: Some(p), .. } => {
                 Some(KbScope { profile: Some(p.clone()), ..KbScope::default() })
             }
             _ => None,
         };
-        let scope = scope.as_ref().or(asked.as_ref());
+        let agent = own.is_some();
+        let scope = own.as_ref().or(asked.as_ref());
         // A wall that is a workspace is one of this machine's: nothing is asked elsewhere.
         let walled = scope.is_some_and(|s| s.workspace.is_some());
         let stays = |m: &str| {
@@ -110,7 +116,7 @@ impl Daemon {
         };
         // Roots are managed on their own machine (§25.11): one that names a linked machine
         // is answered there.
-        let req = match self.kb_roots_far(req, scope.is_some()).await? {
+        let req = match self.kb_roots_far(req, agent).await? {
             Ok(reply) => return Ok(reply),
             Err(req) => req,
         };
@@ -128,6 +134,7 @@ impl Daemon {
                 profile: _,
                 session,
                 worktree,
+                by_profile,
             } => {
                 // Where to look: one machine by name (the option, or the query's `machine:`),
                 // every linked one too (`machines`), else here. A session or a worktree is
@@ -147,6 +154,7 @@ impl Daemon {
                 };
                 let alone = matches!(only, Some(Some(_)));
                 let (mut lists, mut words_only, mut missing) = (Vec::new(), None, None);
+                let mut counted = Vec::new();
                 if !alone {
                     // Where the caller is, as a project: a boost, so a place that is none is
                     // nothing.
@@ -162,6 +170,14 @@ impl Daemon {
                         session: session.clone(),
                         worktree: worktree.clone(),
                     };
+                    if by_profile {
+                        // Every profile's share of the best 100, whatever the lens: within
+                        // the caller's own wall alone.
+                        let all = KbSearch { limit: MAX_LIMIT, ..ask.clone() };
+                        if let Ok(found) = self.kb_search(all, own.as_ref()).await {
+                            counted = count_by_profile(&found.hits);
+                        }
+                    }
                     match self.kb_search(ask, scope).await {
                         Ok(mut found) => {
                             self.kb_named(&mut found.hits);
@@ -177,7 +193,12 @@ impl Daemon {
                 }
                 if far.is_empty() {
                     let hits = lists.pop().unwrap_or_default();
-                    return Ok(Reply::KbHits { hits, words_only, left_out: Vec::new() });
+                    return Ok(Reply::KbHits {
+                        hits,
+                        words_only,
+                        left_out: Vec::new(),
+                        by_profile: counted,
+                    });
                 }
                 // Each machine searches its own by its own settings. A project goes by its
                 // name (ids are each machine's own).
@@ -194,6 +215,7 @@ impl Daemon {
                     profile: scope.and_then(|s| s.profile.clone()),
                     session,
                     worktree,
+                    by_profile: false,
                 };
                 let (theirs, left_out) = self.kb_search_far(&far, &ask, alone).await?;
                 if let (Some(e), true) = (missing, theirs.is_empty()) {
@@ -207,7 +229,7 @@ impl Daemon {
                     hits.sort_by_key(|h| std::cmp::Reverse(h.at_ms));
                 }
                 hits.truncate(limit.map_or(LIMIT, |n| n.min(MAX_LIMIT)) as usize);
-                Ok(Reply::KbHits { hits, words_only, left_out })
+                Ok(Reply::KbHits { hits, words_only, left_out, by_profile: counted })
             }
             Request::KbRead { addr, before, after, profile: _ } => {
                 let (machine, addr) = self.kb_split(&addr);
@@ -250,11 +272,12 @@ impl Daemon {
                 limit,
                 machine,
                 writer,
+                profile: _,
             } => {
                 // A linked machine's history, asked for by name: you may, a model may not
                 // (its wall is its profile here, and a history has no profile to be given).
                 if let Some(m) = machine.map(|m| self.kb_machine(&m)).transpose()?.flatten() {
-                    if scope.is_some() {
+                    if agent {
                         return Err(Error::new(
                             ErrorCode::PermissionDenied,
                             format!("an agent's session lists this machine's history, not {m}'s"),
@@ -270,6 +293,8 @@ impl Daemon {
                         limit,
                         machine: None,
                         writer,
+                        // Your lens, asked of that machine's: what that profile sees there.
+                        profile: scope.and_then(|s| s.profile.clone()),
                     };
                     return match self.kb_far(&m, req).await? {
                         Reply::KbItems { mut items } => {
@@ -318,10 +343,11 @@ impl Daemon {
                 let mut status = self.kb_status().await;
                 // What other sessions were offered, and which sources (of any profile) were
                 // refused or are failing, is yours to see, not an agent's.
-                if scope.is_some() {
+                if agent {
                     status.offered.clear();
                     status.skipped.clear();
                     status.failing.clear();
+                    status.profiles.clear();
                 }
                 Ok(Reply::KbStatus { status })
             }
@@ -338,7 +364,7 @@ impl Daemon {
                 };
                 self.kb_note(ask, caller, scope).await
             }
-            Request::KbNotes { project, writer } => {
+            Request::KbNotes { project, writer, profile: _ } => {
                 let items = self.kb_notes(project, writer, scope).await?;
                 let db = self.kb_db()?;
                 Ok(Reply::KbItems { items: self.kb_listed(&db, items).await? })
@@ -351,13 +377,13 @@ impl Daemon {
                 let roots = self.kb_roots_sync(&roots).await?;
                 Ok(Reply::KbSynced { notes, changed, removed, roots })
             }
-            Request::KbRoots { machine: _ } => {
+            Request::KbRoots { machine: _, profile: _ } => {
                 Ok(Reply::KbRoots { roots: self.kb_roots(scope).await? })
             }
             // What is read, and what is dropped, is yours to say: an agent's session could
             // read another profile's folder in, or drop what you chose to keep.
             Request::KbIngest { .. } | Request::KbRemove { .. } | Request::KbHistory { .. }
-                if scope.is_some() =>
+                if agent =>
             {
                 Err(Error::new(
                     ErrorCode::PermissionDenied,
@@ -574,6 +600,11 @@ impl Daemon {
                     out.failing = super::roots::failing(&roots);
                 }
                 out.forgotten = s.forgotten;
+                out.profiles = s
+                    .profiles
+                    .into_iter()
+                    .map(|(profile, items, today)| KbProfileCount { profile, items, today })
+                    .collect();
             }
             Err(e) => out.error = Some(store_err(e).message),
         }
@@ -668,4 +699,18 @@ fn interleave_by<T>(lists: Vec<Vec<T>>, at: impl Fn(&T) -> u64) -> Vec<T> {
         round.sort_by_key(|h| std::cmp::Reverse(at(h)));
         out.extend(round);
     }
+}
+
+/// Hits counted by the profile they are stamped with (`KbHits.by_profile`), those of no
+/// profile first, then by name.
+fn count_by_profile(hits: &[KbHit]) -> Vec<KbProfileCount> {
+    let mut out: Vec<KbProfileCount> = Vec::new();
+    for h in hits {
+        match out.iter_mut().find(|c| c.profile == h.profile) {
+            Some(c) => c.items += 1,
+            None => out.push(KbProfileCount { profile: h.profile.clone(), items: 1, today: 0 }),
+        }
+    }
+    out.sort_by(|a, b| a.profile.cmp(&b.profile));
+    out
 }

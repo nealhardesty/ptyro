@@ -3,6 +3,7 @@
 // an address's parts, the daemon's question before it forgets, the notes (what their list
 // asks, how they are grouped, what a new one sends), and the sources: what is read, how each
 // root stands, what the ingest form and the agents' history ask, and what is kept of shells.
+import { indexed } from "./color.js";
 /// A search starts at this many characters (a shorter prefix matches everything), as the TUI's
 /// Library does; fewer is the history.
 export const MIN_QUERY = 3;
@@ -14,7 +15,51 @@ export const KINDS = {
 };
 /// How far back `since` may look: what the pick offers.
 export const SINCE = [["1d", "The last day"], ["7d", "The last week"], ["30d", "The last 30 days"], ["90d", "The last 90 days"], ["365d", "The last year"]];
-export const noFilters = () => ({ query: "", kind: "", project: "", since: "", wrote: "", machine: "", of: null });
+export const noFilters = () => ({ query: "", kind: "", project: "", since: "", wrote: "", machine: "", of: null, as: "" });
+// ── the lens (SPEC §25.10, KB6.1) ───────────────────────────────────────────────────────────
+/// The lens as a request carries it: none for everything.
+const lens = (as) => (as ? { profile: as } : {});
+/// The lens an address names (`#/library?as=work`, `as=all` for everything): the profile, ""
+/// for everything, or null when it names none (the Library then opens on where you are).
+export function lensOf(hash) {
+    const m = /[?&]as=([^&]*)/.exec(hash);
+    if (!m)
+        return null;
+    let v = m[1];
+    try {
+        v = decodeURIComponent(v);
+    }
+    catch { /* as typed */ }
+    return v === "all" ? "" : v;
+}
+/// An address with its lens: `#/library/notes?as=work`, `?as=all` for everything.
+export const withLens = (hash, as) => `${hash.replace(/\?.*$/, "")}?as=${as ? encodeURIComponent(as) : "all"}`;
+/// The strip's profiles in order: where you are first, then the others as they are defined,
+/// then any profile only the knowledge base still names. (Everything comes after them.)
+export function lensTabs(here, defined, held) {
+    const out = here ? [here] : [];
+    for (const p of [...defined, ...held])
+        if (p && !out.includes(p))
+            out.push(p);
+    return out;
+}
+/// What `as`'s lens holds of `counts`: its own and those of no profile; "" (everything): all.
+export const seenBy = (counts, as) => counts.filter((c) => !as || !c.profile || c.profile === as).reduce((n, c) => n + c.items, 0);
+/// A profile's own items of the last 24 hours, from the status.
+export const todayOf = (counts, profile) => counts?.find((c) => c.profile === profile)?.today ?? 0;
+/// A profile's colour (`#rrggbb`, a 256-colour number, or a name) as CSS; "" when it has none.
+export function profileCss(color) {
+    const c = (color ?? "").trim();
+    if (!c || c === "default")
+        return "";
+    if (/^\d{1,3}$/.test(c))
+        return indexed(Number(c));
+    if (/^#[0-9a-fA-F]{6}$/.test(c) || /^[a-z]+$/i.test(c))
+        return c.toLowerCase();
+    return "";
+}
+/// Whose an item is, as a row in everything says it.
+export const whose = (profile) => (profile ? `@${profile}` : "@every profile");
 /// Who wrote it, as the pick offers it.
 export const WROTE = [["you", "You"], ["agent", "Your agents"]];
 /// `wrote`'s word as the writer a request names.
@@ -30,7 +75,8 @@ export function request(f, now, before) {
         // A search asks every linked machine that is up too, unless one is picked. Within a row's
         // history it asks for that session's or worktree's alone (the computer filters: what is
         // found is the row's, however much else holds the words).
-        return { t: "kb_search", query, project, kinds: f.kind ? [f.kind] : [], limit: 30, machines: !f.machine, ...(f.machine ? { machine: f.machine } : {}), ...(f.of ? { [f.of.t]: f.of.id } : {}) };
+        // Each tab of the lens's strip says how many of the hits that profile would see.
+        return { t: "kb_search", query, project, kinds: f.kind ? [f.kind] : [], limit: 30, machines: !f.machine, ...(f.machine ? { machine: f.machine } : {}), ...(f.of ? { [f.of.t]: f.of.id } : {}), ...lens(f.as), by_profile: true };
     }
     const far = f.machine && f.machine !== "here" ? { machine: f.machine } : {};
     return {
@@ -40,12 +86,13 @@ export function request(f, now, before) {
         ...(before ? { before_ms: before } : {}),
         ...far,
         ...writer(f.wrote),
+        ...lens(f.as),
     };
 }
 // ── notes (SPEC §25.6.4) ────────────────────────────────────────────────────────────────────
 /// What the notes' list asks: all of them, or a project's, or one writer's.
 export function notesRequest(f) {
-    return { t: "kb_notes", ...(f.project ? { project: f.project } : {}), ...writer(f.wrote) };
+    return { t: "kb_notes", ...(f.project ? { project: f.project } : {}), ...writer(f.wrote), ...lens(f.as ?? "") };
 }
 /// The notes under what they are about: the ones about no project first, then each project's by
 /// its name; within one, as they came (newest first).
@@ -188,7 +235,7 @@ export const bytes = (n) => (n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` :
 /// The machine a pick names, as a request carries it: none for this computer.
 const far = (machine) => (machine && machine !== "here" ? { machine } : {});
 /// What the Sources tab asks: this computer's roots, or a linked machine's.
-export const rootsRequest = (machine = "") => ({ t: "kb_roots", ...far(machine) });
+export const rootsRequest = (machine = "", as = "") => ({ t: "kb_roots", ...far(machine), ...lens(as) });
 /// Something of it is being read or removed: the list is asked for again until it is done.
 export const rootBusy = (r) => !!r.progress || !!r.removing;
 /// How a root stands, in a word or two. `since`: how long ago, in words (`2m`).

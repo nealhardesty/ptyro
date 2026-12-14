@@ -345,6 +345,16 @@ asks whether to load it as it is now or keep yours.
 
 The same, to look at.
 
+- **Whose view** (both): the strip under the title has a tab for each profile and `∗
+  everything`. A profile's tab shows what its agents may find (its own, and what is no
+  profile's: the wall above); everything is every profile's at once, merged into one list,
+  each row naming whose it is (`@work`). `◆` marks the profile of where you are, which the
+  Library opens on (a row's History opens on everything). While a search is typed each tab
+  says how many of the best hits it would show; otherwise how much of its own is new in the
+  last day. TUI: `[` / `]` step, `0` is everything, `p` picks (`kb.lens`). Web: the buttons,
+  kept in the address (`#/library?as=work`, `?as=all`). CLI: `--as PROFILE` on `recall`, `kb
+  recent`, `kb notes` and `kb ls` (`all`, the default from your terminal, is everything).
+
 - **TUI**: `Ctrl-Q L` (`L` in the sidebar). The history by day when nothing is typed; `/`
   searches as you type; `Tab` reaches the filters (kind, project, since, and the machine when
   others are linked, and who wrote it); `⏎` opens the reader (a note or a file: your editor,

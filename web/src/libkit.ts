@@ -4,6 +4,8 @@
 // asks, how they are grouped, what a new one sends), and the sources: what is read, how each
 // root stands, what the ingest form and the agents' history ask, and what is kept of shells.
 
+import { indexed } from "./color.js";
+
 /// A search starts at this many characters (a shorter prefix matches everything), as the TUI's
 /// Library does; fewer is the history.
 export const MIN_QUERY = 3;
@@ -20,10 +22,60 @@ export const SINCE: [string, string][] = [["1d", "The last day"], ["7d", "The la
 /// A row's history: only what was kept of this session or worktree.
 export interface Of { t: "session" | "worktree"; id: string; name: string }
 /// The search box and the filters. `machine`: "" every machine, "here" this computer, else a
-/// linked machine's name. `wrote`: "" anyone, "you", or "agent".
-export interface Filters { query: string; kind: string; project: string; since: string; wrote: string; machine: string; of: Of | null }
+/// linked machine's name. `wrote`: "" anyone, "you", or "agent". `as`: the lens (SPEC §25.10),
+/// the profile whose agents' view is shown; "" everything, every profile's.
+export interface Filters { query: string; kind: string; project: string; since: string; wrote: string; machine: string; of: Of | null; as: string }
 
-export const noFilters = (): Filters => ({ query: "", kind: "", project: "", since: "", wrote: "", machine: "", of: null });
+export const noFilters = (): Filters => ({ query: "", kind: "", project: "", since: "", wrote: "", machine: "", of: null, as: "" });
+
+// ── the lens (SPEC §25.10, KB6.1) ───────────────────────────────────────────────────────────
+
+/// The lens as a request carries it: none for everything.
+const lens = (as: string): { profile?: string } => (as ? { profile: as } : {});
+
+/// The lens an address names (`#/library?as=work`, `as=all` for everything): the profile, ""
+/// for everything, or null when it names none (the Library then opens on where you are).
+export function lensOf(hash: string): string | null {
+  const m = /[?&]as=([^&]*)/.exec(hash);
+  if (!m) return null;
+  let v = m[1];
+  try { v = decodeURIComponent(v); } catch { /* as typed */ }
+  return v === "all" ? "" : v;
+}
+
+/// An address with its lens: `#/library/notes?as=work`, `?as=all` for everything.
+export const withLens = (hash: string, as: string): string => `${hash.replace(/\?.*$/, "")}?as=${as ? encodeURIComponent(as) : "all"}`;
+
+/// The strip's profiles in order: where you are first, then the others as they are defined,
+/// then any profile only the knowledge base still names. (Everything comes after them.)
+export function lensTabs(here: string, defined: string[], held: (string | null | undefined)[]): string[] {
+  const out: string[] = here ? [here] : [];
+  for (const p of [...defined, ...held]) if (p && !out.includes(p)) out.push(p);
+  return out;
+}
+
+/// One profile's count, as a search's `by_profile` or the status's `profiles` gives it.
+export interface ProfileCount { profile?: string | null; items: number; today?: number }
+
+/// What `as`'s lens holds of `counts`: its own and those of no profile; "" (everything): all.
+export const seenBy = (counts: ProfileCount[], as: string): number =>
+  counts.filter((c) => !as || !c.profile || c.profile === as).reduce((n, c) => n + c.items, 0);
+
+/// A profile's own items of the last 24 hours, from the status.
+export const todayOf = (counts: ProfileCount[] | undefined, profile: string): number =>
+  counts?.find((c) => c.profile === profile)?.today ?? 0;
+
+/// A profile's colour (`#rrggbb`, a 256-colour number, or a name) as CSS; "" when it has none.
+export function profileCss(color: string | null | undefined): string {
+  const c = (color ?? "").trim();
+  if (!c || c === "default") return "";
+  if (/^\d{1,3}$/.test(c)) return indexed(Number(c));
+  if (/^#[0-9a-fA-F]{6}$/.test(c) || /^[a-z]+$/i.test(c)) return c.toLowerCase();
+  return "";
+}
+
+/// Whose an item is, as a row in everything says it.
+export const whose = (profile: string | null | undefined): string => (profile ? `@${profile}` : "@every profile");
 
 /// Who wrote it, as the pick offers it.
 export const WROTE: [string, string][] = [["you", "You"], ["agent", "Your agents"]];
@@ -42,7 +94,8 @@ export function request(f: Filters, now: number, before?: number): Record<string
     // A search asks every linked machine that is up too, unless one is picked. Within a row's
     // history it asks for that session's or worktree's alone (the computer filters: what is
     // found is the row's, however much else holds the words).
-    return { t: "kb_search", query, project, kinds: f.kind ? [f.kind] : [], limit: 30, machines: !f.machine, ...(f.machine ? { machine: f.machine } : {}), ...(f.of ? { [f.of.t]: f.of.id } : {}) };
+    // Each tab of the lens's strip says how many of the hits that profile would see.
+    return { t: "kb_search", query, project, kinds: f.kind ? [f.kind] : [], limit: 30, machines: !f.machine, ...(f.machine ? { machine: f.machine } : {}), ...(f.of ? { [f.of.t]: f.of.id } : {}), ...lens(f.as), by_profile: true };
   }
   const far = f.machine && f.machine !== "here" ? { machine: f.machine } : {};
   return {
@@ -52,14 +105,15 @@ export function request(f: Filters, now: number, before?: number): Record<string
     ...(before ? { before_ms: before } : {}),
     ...far,
     ...writer(f.wrote),
+    ...lens(f.as),
   };
 }
 
 // ── notes (SPEC §25.6.4) ────────────────────────────────────────────────────────────────────
 
 /// What the notes' list asks: all of them, or a project's, or one writer's.
-export function notesRequest(f: { project: string; wrote: string }): Record<string, unknown> {
-  return { t: "kb_notes", ...(f.project ? { project: f.project } : {}), ...writer(f.wrote) };
+export function notesRequest(f: { project: string; wrote: string; as?: string }): Record<string, unknown> {
+  return { t: "kb_notes", ...(f.project ? { project: f.project } : {}), ...writer(f.wrote), ...lens(f.as ?? "") };
 }
 
 /// The notes under what they are about: the ones about no project first, then each project's by
@@ -227,7 +281,7 @@ export interface Root {
 const far = (machine: string | undefined): { machine?: string } => (machine && machine !== "here" ? { machine } : {});
 
 /// What the Sources tab asks: this computer's roots, or a linked machine's.
-export const rootsRequest = (machine = ""): Record<string, unknown> => ({ t: "kb_roots", ...far(machine) });
+export const rootsRequest = (machine = "", as = ""): Record<string, unknown> => ({ t: "kb_roots", ...far(machine), ...lens(as) });
 
 /// Something of it is being read or removed: the list is asked for again until it is done.
 export const rootBusy = (r: Root): boolean => !!r.progress || !!r.removing;

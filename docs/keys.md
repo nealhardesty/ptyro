@@ -174,10 +174,21 @@ panel over the panes. With nothing typed it is **the history**, by day;
 type and it is **a search**. The selected row's text is beside the list (on a terminal too
 narrow for both, the list is alone and a hit shows more of its text).
 
+**The strip** under its title says what you are searching against: a tab for each profile,
+which shows what that profile's agents may find (its own, and what is no profile's), and
+`∗ everything`, every profile's at once. `◆` marks the profile of where you are (the selected
+session's, else its project's pin, else the workspace's), and the Library opens on it; a row's
+history (`kb.history`) opens on everything. The title and the divider take the lens's colour.
+While a search is typed each tab says how many of the best hits it would show; otherwise how
+much of its own is of the last 24 hours. In everything, each row names its profile (`@work`).
+
 | Key | Does |
 |---|---|
 | `/` (or `i`) | type in the search box: words (all must match), `"a phrase"`, `prefix*`, `-word`, `before:30d`, `agent:codex`, `machine:laptop2`, `by:meaning`. Hits come as you type, from 3 letters. `⏎` or `↓` goes to the hits, `Esc` empties the box (the history again), `C-u` clears it |
 | `j` / `k`, `↓` / `↑`, `PgDn` / `PgUp`, `g` / `G` | move (the wheel too; a click selects) |
+| `[` / `]` | the strip: the previous / next profile's view, everything after the last (on every tab) |
+| `0` | everything: every profile's at once (on every tab) |
+| `p` | pick a profile's view, or everything, from a list (`kb.lens`; on Search and Notes) |
 | `1` / `2` / `3` | the tabs: **Search** (this table); **Notes**: the notes by project; **Sources**: what is read. Each with its own keys below |
 | `n` | write a note: a form with its text (empty: your editor opens), title, the project it is about, whose agents may see it, tags |
 | `Tab` | the filters: kind, project, since, who wrote it (you, or an agent), and with linked machines the machine (`any`: a search asks every one that is up, and the history is this computer's; `here`: this computer only; or one of them). `←` / `→` (or `Tab`) move among them, `⏎` picks from a list, `Backspace` clears one, `Esc` goes back to the list |

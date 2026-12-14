@@ -416,6 +416,9 @@ pub struct KbStatusInfo {
     /// 1.62): the trace of what agents were given without asking. Empty for an agent that
     /// asks.
     pub offered: Vec<super::offer::KbOffer>,
+    /// Items by the profile they are stamped with, and how many of each are of the last 24
+    /// hours (1.69, the Library's lens: each tab's "new today"). Empty for an agent that asks.
+    pub profiles: Vec<KbProfileCount>,
 }
 
 impl KbStatusInfo {
@@ -518,6 +521,31 @@ pub struct KbCount {
     pub kind: ItemKind,
     pub items: u64,
     pub chunks: u64,
+}
+
+/// How much one profile's items hold (1.69, the Library's lens, SPEC §25.10): in a
+/// search's best 100 hits (`KbHits.by_profile`: `items` is hits, `today` 0), or in the
+/// whole knowledge base (`KbStatusInfo.profiles`: `today` is those of the last 24 hours).
+/// `profile: None`: the items of no profile, which every profile sees.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct KbProfileCount {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
+    pub items: u64,
+    pub today: u64,
+}
+
+impl KbProfileCount {
+    /// What `profile`'s lens holds of `counts`: its own and those of no profile; `None`
+    /// (everything): all of them.
+    pub fn seen_by(counts: &[Self], profile: Option<&str>) -> u64 {
+        counts
+            .iter()
+            .filter(|c| profile.is_none() || c.profile.is_none() || c.profile.as_deref() == profile)
+            .map(|c| c.items)
+            .sum()
+    }
 }
 
 /// A source that was not kept, and why.

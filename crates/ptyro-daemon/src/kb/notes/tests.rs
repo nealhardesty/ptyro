@@ -32,7 +32,7 @@ async fn noted(d: &Arc<Daemon>, req: Request) -> (KbListed, PathBuf) {
 }
 
 async fn notes(d: &Arc<Daemon>, project: Option<&str>, writer: Option<Writer>) -> Vec<String> {
-    let req = Request::KbNotes { project: project.map(str::to_owned), writer };
+    let req = Request::KbNotes { project: project.map(str::to_owned), writer, profile: None };
     match ask(d, req).await.unwrap() {
         Reply::KbItems { items } => items.into_iter().map(|i| i.item.uri).collect(),
         r => panic!("{r:?}"),
@@ -381,7 +381,7 @@ async fn a_note_called_v1_dot_dot_v2_is_a_note() {
         .unwrap();
     d.kb_notes_sync().await.unwrap();
     let Reply::KbItems { items } =
-        ask(&d, Request::KbNotes { project: None, writer: None }).await.unwrap()
+        ask(&d, Request::KbNotes { project: None, writer: None, profile: None }).await.unwrap()
     else {
         panic!()
     };

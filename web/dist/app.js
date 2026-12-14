@@ -128,7 +128,8 @@ function route() {
             return { view: "list" };
         }
     }
-    const v = location.hash.match(/^#\/([a-z]+)(?:\/(.*))?$/);
+    // (`?as=work`: what a view keeps in its address, the Library's lens; the view reads it.)
+    const v = location.hash.match(/^#\/([a-z]+)(?:\/([^?]*))?(?:\?[a-z]+=[^/]*)?$/);
     if (v && views.has(v[1]))
         return { view: v[1], id: v[2] ?? "" };
     return { view: "list" };

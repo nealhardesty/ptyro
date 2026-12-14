@@ -362,6 +362,10 @@ pub const ACTIONS: &[ActionSpec] = &[
     ),
     a("kb.recent", "The Library's history: what was kept, newest first, by day"),
     a(
+        "kb.lens",
+        "Search the Library as one profile's agents would (◆ where you are), or everything, every profile's at once ([ and ] step, 0 everything)",
+    ),
+    a(
         "kb.history",
         "What was kept of this session, worktree or project: the Library, with only that",
     ),

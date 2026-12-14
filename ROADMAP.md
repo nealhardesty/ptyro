@@ -4887,7 +4887,8 @@ request and a clone of a repository found there. SPEC §25.6.3, §25.6.6, §25.1
   several, is **held** (not indexed) until you place it. Projects already indexed follow the
   same rule; "every profile" stays a choice you make.
 
-- [ ] **KB6.1 The Library's profile lens** (owner's request) — M. A strip at the top of the
+- [x] **KB6.1 The Library's profile lens** (owner's request; built 2026-12-14, protocol 1.69,
+  SPEC §25.10 "The lens") — M. A strip at the top of the
   Library, one tab per profile and `∗ everything`:
   `◆ personal-cl-claude  default  commandlink  ∗ everything`. The current profile (the
   selected row's session, else its worktree's project's pin, else the workspace's profile)

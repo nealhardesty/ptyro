@@ -351,6 +351,11 @@ a.button { display: inline-block; padding: 7px 12px; border-radius: 8px; border:
 .kb-filters { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .kb-filters select { flex: 1 1 7em; min-width: 0; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: inherit; }
 .kb-filters .small.on { color: var(--accent); }
+/* The lens (SPEC §25.10): a tab a profile and everything, in one row that scrolls sideways on a phone. */
+.kb-lens { display: flex; gap: 6px; align-items: center; overflow-x: auto; white-space: nowrap; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.kb-lens::-webkit-scrollbar { display: none; }
+.kb-lens .small { flex: 0 0 auto; } .kb-lens .small.on { border-color: currentColor; font-weight: 600; box-shadow: inset 0 -2px 0 currentColor; }
+.kb-lens .small small { color: var(--muted); font-weight: normal; }
 /* Its tabs (Search, Notes), and a note being edited. */
 .kb-tabs { display: flex; gap: 6px; } .kb-tabs .small { flex: 1 1 0; } .kb-tabs .small.on { color: var(--accent); border-color: var(--accent); }
 textarea.kb-note { width: 100%; box-sizing: border-box; min-height: 45vh; padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; }

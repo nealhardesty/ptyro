@@ -18,7 +18,8 @@
 import { conn, host } from "./conn.js";
 import { data, can } from "./data.js";
 import { Cache, actions, ago, ask, badge, bar, confirm, enc, errText, facts, form, go, h, menu, pending, profileChoices, row, safeDecode, sheet, tipOf, ui, views } from "./kit.js";
-import { HISTORY_SINCE, PAGE, SINCE, TIERS, WROTE, byProject, bytes, clock, conversation, day, forgetAddr, found, historyRequest, historyText, ingestRequest, keepDraft, kindsOffered, lit, matched, noDraft, noFilters, noteDraft, noteRequest, notesRequest, planLine, plural, question, request, rootBad, rootBusy, rootHolds, rootReads, rootState, rootsRequest, offered, saveRequest, searching, shellsKept, snippetParts, split, tiersOf, when, wroteBy } from "./libkit.js";
+import { currentTab } from "./sessions.js";
+import { HISTORY_SINCE, PAGE, SINCE, TIERS, WROTE, byProject, lensOf, lensTabs, profileCss, seenBy, todayOf, whose, withLens, bytes, clock, conversation, day, forgetAddr, found, historyRequest, historyText, ingestRequest, keepDraft, kindsOffered, lit, matched, noDraft, noFilters, noteDraft, noteRequest, notesRequest, planLine, plural, question, request, rootBad, rootBusy, rootHolds, rootReads, rootState, rootsRequest, offered, saveRequest, searching, shellsKept, snippetParts, split, tiersOf, when, wroteBy } from "./libkit.js";
 const ACTIONS = {
     "kb.open": "The Library: everything ptyro kept of your work, searchable in one place (More → Library)",
     "kb.search": "Search what was kept: words (all must match), \"a phrase\", prefix*, -word, kind:session, project:NAME, since:7d, before:30d, agent:codex, machine:NAME, by:meaning. The filters under the box narrow it: kind, project, since, and which machine",
@@ -36,6 +37,7 @@ const ACTIONS = {
     "kb.ingest": "Read a folder or a file on the computer into the knowledge base, and keep reading it: its documents, its files' names, its source comments, its commits. The form has every option: its name, its project, whose agents may see it, which files, comments, code, commits, only now, and the machine",
     "kb.backfill": "Read what your agents kept before ptyro did: every conversation in Claude Code's and Codex's own folders that isn't kept yet. Whose, which profile's, how far back; it says how many first, and asks",
     "kb.remove": "Stop reading a folder or file, and drop what was kept of it (the files themselves aren't touched); the computer says what goes and asks first",
+    "kb.lens": "Search as one profile's agents would (◆ is where you are): what that profile's agents may find, its own and what is no profile's. Everything is every profile's at once, each row naming whose it is. While you search, each tab says how many of the best hits it would show",
 };
 const tip = actions(ACTIONS);
 const state = {
@@ -49,6 +51,8 @@ const state = {
     /// The reader: all of the item (not only the piece and its neighbours), what `find` looks for,
     /// which of the pieces that hold it is shown, and the piece last scrolled to.
     all: false, find: "", foundAt: 0, scrolled: "",
+    /// The lens was set: by the address, a tab of the strip, or opening on where you are.
+    lensSet: false,
 };
 /// How the knowledge base stands: asked for once the connection is open (a request made before
 /// that is refused at once), and again when it changes.
@@ -61,7 +65,7 @@ const lists = new Cache(async (key) => {
         const r = await conn.request(JSON.parse(key));
         if (r.t === "kb_items")
             return { t: "items", items: r.items };
-        return { t: "hits", hits: r.hits, wordsOnly: r.words_only ?? "", leftOut: r.left_out ?? [] };
+        return { t: "hits", hits: r.hits, wordsOnly: r.words_only ?? "", leftOut: r.left_out ?? [], counts: r.by_profile ?? [] };
     }
     catch (e) {
         const code = e.code ?? "";
@@ -77,6 +81,49 @@ const notes = new Cache(async (key) => (await conn.request(JSON.parse(key))).ite
 const files = new Cache(async (addr) => await conn.request({ t: "kb_note_read", addr }));
 const about = (...parts) => parts.filter(Boolean).join(" · ");
 const titleOf = (i) => (i.item.title ?? i.item.rel ?? i.item.uri).replace(/\n/g, " ");
+/// The page shown is `hash`, whatever lens its address names.
+const onPage = (hash) => location.hash.replace(/\?.*$/, "") === hash;
+const profs = new Cache(async () => ((await conn.request({ t: "profile_list" })).profiles ?? []));
+const defined = () => (profs.get("") ?? []).filter((p) => !p.machine);
+/// The profile of where you are: the sidebar's tab when it is one of this computer's
+/// profiles, else the first workspace's.
+function here() {
+    const t = currentTab();
+    if (t && !t.machine)
+        return t.profile;
+    const ws = [...data.workspaces.values()].filter((w) => !w.machine);
+    return (ws.find((w) => w.name === "main") ?? ws[0])?.profile ?? "default";
+}
+/// The lens from the address (`?as=`), else, the first time, where you are.
+function syncLens() {
+    const named = lensOf(location.hash);
+    if (named !== null)
+        [state.f.as, state.lensSet] = [named, true];
+    else if (!state.lensSet)
+        [state.f.as, state.lensSet] = [here(), true];
+}
+/// The strip: `◆` where you are, each profile in its colour, the lens pressed; while a search is
+/// typed each tab says how many of the best hits it would show, else what is new today.
+function strip(s, counts) {
+    profs.get("") ?? void pending(profs, "");
+    const now = here();
+    const tab = (as, label, color, n) => {
+        const on = state.f.as === as;
+        const b = h("button", { class: `small${on ? " on" : ""}`, "aria-pressed": String(on), title: tip("kb.lens"),
+            onclick: () => { state.f.as = as; go(withLens(location.hash, as)); } }, label, n ? h("small", {}, ` ${n}`) : null);
+        if (color)
+            b.style.color = color;
+        return b;
+    };
+    const names = lensTabs(now, defined().map((p) => p.name), (s.profiles ?? []).map((c) => c.profile));
+    const tabs = names.map((p) => {
+        const color = profileCss(defined().find((x) => x.name === p)?.color);
+        const today = todayOf(s.profiles, p);
+        const n = counts ? String(seenBy(counts, p)) : today ? `+${today} today` : "";
+        return tab(p, `${p === now ? "◆ " : ""}${p}`, color, n);
+    });
+    return h("div", { class: "kb-lens", role: "tablist", "aria-label": "Search as" }, h("span", { class: "sub" }, "as"), ...tabs, tab("", "∗ everything", "", counts ? String(seenBy(counts, "")) : ""));
+}
 /// Text with its matches as <mark>.
 function marks(parts) {
     return parts.map((p) => (p.on ? h("mark", {}, p.text) : document.createTextNode(p.text)));
@@ -123,7 +170,7 @@ function hitRows(r) {
         return [h("p", { class: "empty" }, "Nothing matches."), ...notes];
     return [...hits.map((x) => {
             const sub = h("span", { class: "snippet" }, x.how === "meaning" ? h("span", { title: "Found by meaning: none of the words is in it" }, "≈ ") : null, ...marks(snippetParts(x.snippet)));
-            const title = h("span", {}, badge(x.kind), " ", (x.title ?? x.addr).replace(/\n/g, " "), h("small", {}, ` ${about(x.machine, x.project_name, x.agent, `${ago(x.at_ms)} ago`)}`));
+            const title = h("span", {}, badge(x.kind), " ", (x.title ?? x.addr).replace(/\n/g, " "), h("small", {}, ` ${about(x.machine, state.f.as ? null : whose(x.profile), x.project_name, x.agent, `${ago(x.at_ms)} ago`)}`));
             return h("div", { title: tip("kb.show") }, row(title, sub, null, { onclick: () => open(x.addr, matched(x.snippet)), cls: "wrap" }));
         }), ...notes];
 }
@@ -145,7 +192,7 @@ function historyRows(items, s) {
             out.push(h("h3", { class: "day" }, d));
             last = d;
         }
-        out.push(h("div", { title: tip("kb.show") }, row(h("span", {}, badge(i.item.kind), " ", titleOf(i)), about(clock(at), i.project_name, i.item.kind === "note" ? wroteBy(i.item) : i.item.agent, plural(i.item.chunks, "piece")), null, { onclick: () => open(i.addr) })));
+        out.push(h("div", { title: tip("kb.show") }, row(h("span", {}, badge(i.item.kind), " ", titleOf(i)), about(clock(at), f.as ? null : whose(i.item.profile), i.project_name, i.item.kind === "note" ? wroteBy(i.item) : i.item.agent, plural(i.item.chunks, "piece")), null, { onclick: () => open(i.addr) })));
     }
     return out;
 }
@@ -236,6 +283,7 @@ function offBody(s) {
     return null;
 }
 function listView() {
+    syncLens();
     const wait = pending(home, "");
     const s = home.get("");
     let body;
@@ -245,8 +293,10 @@ function listView() {
         if (findBox.value.trim() !== state.typed && document.activeElement !== findBox)
             findBox.value = state.typed;
         const kept = s.kinds.length ? s.kinds.map((k) => plural(k.items, k.kind)).join(", ") : "nothing kept yet";
+        const r = lists.get(listKey());
         body = offBody(s) ?? [
             tabs("search"),
+            strip(s, searching(state.f.query) && r?.t === "hits" && r.counts.length ? r.counts : null),
             findBox,
             filters(s),
             h("p", { class: "sub" }, h("button", { class: "small", title: tip("kb.status"), onclick: () => showStatus(s) }, about(kept, bytes(s.bytes), s.queued ? `${s.queued} waiting to be read` : null))),
@@ -257,7 +307,7 @@ function listView() {
 }
 /// The tabs, under the header.
 function tabs(on) {
-    const tab = (id, label, hash, title) => h("button", { class: `small${on === id ? " on" : ""}`, title, "aria-pressed": String(on === id), onclick: () => go(hash) }, label);
+    const tab = (id, label, hash, title) => h("button", { class: `small${on === id ? " on" : ""}`, title, "aria-pressed": String(on === id), onclick: () => go(withLens(hash, state.f.as)) }, label);
     return h("div", { class: "kb-tabs" }, tab("search", "Search", "#/library", tip("kb.search")), tab("notes", "Notes", "#/library/notes", tip("kb.notes")), tab("sources", "Sources", "#/library/sources", tip("kb.sources")));
 }
 // ── sources (SPEC §25.10, KB3.7) ────────────────────────────────────────────────────────────
@@ -265,7 +315,7 @@ function tabs(on) {
 const roots = new Cache(async (key) => (await conn.request(JSON.parse(key))).roots);
 /// The linked machine whose roots the tab lists ("": this computer's).
 const onMachine = () => (state.f.machine && state.f.machine !== "here" ? state.f.machine : "");
-const rootsKey = () => JSON.stringify(rootsRequest(onMachine()));
+const rootsKey = () => JSON.stringify(rootsRequest(onMachine(), state.f.as));
 const far = () => (onMachine() ? { machine: onMachine() } : {});
 /// What is read changed: asked for again, wherever it shows.
 function sourcesChanged() {
@@ -281,7 +331,7 @@ function poll() {
         return;
     polling = window.setTimeout(() => {
         polling = 0;
-        if (location.hash !== "#/library/sources")
+        if (!onPage("#/library/sources"))
             return;
         roots.refresh(rootsKey());
         home.refresh("");
@@ -330,7 +380,7 @@ async function ingest() {
         // Shown where it was added.
         if (typeof v.machine === "string")
             state.f.machine = v.machine;
-        if (location.hash !== "#/library/sources")
+        if (!onPage("#/library/sources"))
             go("#/library/sources");
         sourcesChanged();
     });
@@ -431,6 +481,7 @@ function showRoot(x) {
     ]);
 }
 function sourcesView() {
+    syncLens();
     const wait = pending(home, "");
     const s = home.get("");
     let body;
@@ -450,6 +501,7 @@ function sourcesView() {
                 : list.map((x) => row(h("span", {}, badge(x.kind), " ", x.name, h("small", { class: rootBad(x) ? "err" : "" }, ` ${rootState(x, ago)}`)), h("span", {}, about(rootHolds(x), x.profile ? `profile ${x.profile}` : null, x.path), x.error ? h("span", { class: rootBad(x) ? "kb-root-err err" : "kb-root-err" }, x.error) : null), null, { onclick: () => showRoot(x), cls: "wrap" }));
         body = offBody(s) ?? [
             tabs("sources"),
+            strip(s, null),
             machines.length || onMachine() ? h("div", { class: "kb-filters", title: tip("kb.sources") }, pick("Machine", onMachine(), "This computer", machines.map((m) => [m, m]), (v) => { f.machine = v; })) : null,
             h("p", { class: "sub" }, onMachine() ? `What ${onMachine()} reads into its knowledge base. ` : "What is read: your projects by themselves, and the folders and files you add here. ", s.sessions ? "Agent sessions are kept as they happen. " : "Agent sessions are not kept. ", can("full") && !onMachine() ? h("button", { class: "small", title: tipOf("settings.set"), onclick: () => void keepSessions(!s.sessions) }, s.sessions ? "Stop keeping them" : "Keep them") : null),
             shells && !onMachine() ? h("p", { class: "sub kb-shells" }, `${shells.says} `, ...(can("full") ? shells.switches.map((w) => h("button", { class: "small", title: tipOf("settings.set"), onclick: () => keepShells(w) }, w.label)) : [])) : null,
@@ -490,7 +542,7 @@ async function newNote(project = "") {
         const r = await conn.request(noteRequest(v));
         ui.toast(`Noted: ${titleOf(r.item)}`);
         notesChanged();
-        if (location.hash !== "#/library/notes")
+        if (!onPage("#/library/notes"))
             go("#/library/notes");
         ui.render();
     });
@@ -503,6 +555,7 @@ async function syncNotes() {
     notesChanged();
 }
 function notesView() {
+    syncLens();
     const wait = pending(home, "");
     const s = home.get("");
     let body;
@@ -519,6 +572,7 @@ function notesView() {
                     ...group.map((i) => row(h("span", {}, badge("note"), " ", titleOf(i)), about(wroteBy(i.item), `${ago(when(i.item))} ago`), null, { href: `#/library/note/${enc(i.addr)}` }))]);
         body = offBody(s) ?? [
             tabs("notes"),
+            strip(s, null),
             h("div", { class: "kb-filters", title: tip("kb.notes") }, pick("Project", f.project, "Every project", localProjects(), (v) => { f.project = v; }), pick("Wrote", f.wrote, "Anyone wrote", WROTE, (v) => { f.wrote = v; })),
             bar(can("control") ? h("button", { class: "primary", title: tip("kb.note"), onclick: () => void newNote(f.project) }, "New note") : null, can("control") ? h("button", { class: "small", title: tip("kb.sync"), onclick: () => void syncNotes() }, "Read the folder again") : null),
             h("div", { class: "rows", title: tip("kb.notes") }, ...rows),
@@ -582,9 +636,10 @@ function noteView(addr) {
 /// `kb.history`: the Library with only what was kept of a session or a worktree (`of`), or of
 /// a project; `machine`: the linked machine it is on.
 export function historyOf(of, project = "", machine = "") {
-    [state.f, state.typed] = [{ ...noFilters(), of, project, machine }, ""];
+    // A row's history is all of it, whichever profile kept it: the row says what.
+    [state.f, state.typed, state.lensSet] = [{ ...noFilters(), of, project, machine }, "", true];
     findBox.value = "";
-    go("#/library");
+    go(withLens("#/library", ""));
     ui.render();
 }
 // ── the reader ──────────────────────────────────────────────────────────────────────────────
@@ -690,20 +745,20 @@ conn.listeners.add((msg) => {
     if (msg.t !== "event" || !location.hash.startsWith("#/library"))
         return;
     // (A pass over a root: the Sources tab shows how far it is.)
-    if (msg.event.t === "kb_progress" && location.hash === "#/library/sources") {
+    if (msg.event.t === "kb_progress" && onPage("#/library/sources")) {
         roots.refresh(rootsKey());
         return;
     }
     if (msg.event.t !== "kb_updated" && msg.event.t !== "config_reloaded")
         return;
     home.refresh("");
-    if (location.hash === "#/library/sources")
+    if (onPage("#/library/sources"))
         roots.refresh(rootsKey());
     lists.refresh(listKey());
     const m = /^#\/library\/k\/(.+)$/.exec(location.hash);
     if (m)
         docs.refresh(docKey(safeDecode(m[1])));
-    if (location.hash === "#/library/notes")
+    if (onPage("#/library/notes"))
         notes.refresh(JSON.stringify(notesRequest(state.f)));
     // A note open in the editor: its file is asked for again (the page follows it, or says it
     // changed under what was typed).

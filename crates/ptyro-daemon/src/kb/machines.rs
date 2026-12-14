@@ -82,7 +82,7 @@ impl Daemon {
         agent: bool,
     ) -> Result<Result<Reply, Request>, Error> {
         let named = match &mut req {
-            Request::KbRoots { machine }
+            Request::KbRoots { machine, .. }
             | Request::KbSync { machine, .. }
             | Request::KbIngest { machine, .. }
             | Request::KbRemove { machine, .. }

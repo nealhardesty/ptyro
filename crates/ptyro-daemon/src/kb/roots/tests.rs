@@ -59,7 +59,7 @@ async fn sync(d: &Arc<Daemon>, roots: &[&str]) -> u32 {
 }
 
 async fn roots(d: &Arc<Daemon>) -> Vec<KbRootInfo> {
-    match ask(d, Request::KbRoots { machine: None }).await.unwrap() {
+    match ask(d, Request::KbRoots { machine: None, profile: None }).await.unwrap() {
         Reply::KbRoots { roots } => roots,
         r => panic!("{r:?}"),
     }
@@ -288,9 +288,12 @@ async fn what_is_refused_and_one_file_alone() {
     assert!(e.message.contains("plan"), "{}", e.message);
     // (1.60) Asked of this machine by its word, it is this machine's; a machine that isn't
     // linked is said, with the ones there are.
-    let here = ask(&d, Request::KbRoots { machine: Some("here".into()) }).await.unwrap();
+    let here =
+        ask(&d, Request::KbRoots { machine: Some("here".into()), profile: None }).await.unwrap();
     assert!(matches!(here, Reply::KbRoots { roots } if roots.len() == 2), "this machine's own");
-    let e = ask(&d, Request::KbRoots { machine: Some("laptop9".into()) }).await.unwrap_err();
+    let e = ask(&d, Request::KbRoots { machine: Some("laptop9".into()), profile: None })
+        .await
+        .unwrap_err();
     assert_eq!(e.code, ErrorCode::NotFound);
     assert!(e.message.contains("no linked machine is called \"laptop9\""), "{}", e.message);
 }

@@ -1205,6 +1205,14 @@ How the wire stays compatible both ways, with nothing kept for the dead fields:
   v0.0.10 becomes "the scratchpad's editor" and still shows the old project file; quit it
   (`:q`) and the next `C-q ;` starts the global one.
 
+**[built 2026-12-14] Protocol 1.69** (additive; the Library's lens, KB6.1, §25.10, §25.14):
+`profile?` on `KbRecent`, `KbNotes` and `KbRoots` (as `KbSearch.profile`: only what that
+profile may see; it narrows, never widens), `KbSearch.by_profile` asking for `KbHits.by_profile`
+(the best 100 hits counted by their profile, `[KbProfileCount{profile?, items, today}]`), and
+`KbStatusInfo.profiles` (items by profile, with those of the last 24 hours). An older daemon
+ignores the fields and answers unfiltered, with no counts: the strip shows no numbers and the
+lens does not narrow. An older client sends none and sees what it saw.
+
 **[built 2026-12-11] Protocol 1.68** (additive): an agent's conversation as its scrollback
 (§5.4a). `ReadScrollback` gains `view` (`auto`, the default, | `terminal` | `conversation`), and
 `ScrollbackDoc` gains `source` (`terminal`, the default, | `conversation` | `stored`). An older
@@ -11514,19 +11522,19 @@ Every command has its TUI path and its web action in the same change (§1.3), it
 
 ```text
 ptyro recall <query…> [--project P] [--kind K,…] [--since D] [--before D] [--machine M|--here]
-                      [--words|--meaning] [-n N] [--json]
+                      [--words|--meaning] [--as PROFILE|all] [-n N] [--json]
 ptyro ingest <path>… [-n NAME] [-p P] [--profile PR] [--include GLOB]… [--exclude GLOB]…
                      [--code] [--no-comments] [--no-commits] [--once] [--machine M] [--json]   # built, KB3
 ptyro ingest --history [-a claude|codex|agy] [--profile PR] [--since AGE] [--dry-run] [--machine M] [--json]   # built, KB3.6
 ptyro kb [status] [--json]              # on or off, sizes, items by kind, vectors, each root's state, what was skipped, what was offered at prompts
-ptyro kb ls [--machine M] [--json]      # the roots: name, path, counts, last read, errors
+ptyro kb ls [--machine M] [--as PROFILE|all] [--json]   # the roots: name, path, counts, last read, errors
 ptyro kb show <ref> [--context N] [--open]      # a hit with its neighbours; --open: the source (editor, resume)
-ptyro kb recent [--kind K] [--project P] [-n N] # newest first, by day: the history
+ptyro kb recent [--kind K] [--project P] [--as PROFILE|all] [-n N] # newest first, by day: the history
 ptyro kb sync [<root>…] [--machine M]
 ptyro kb rm <root> [--machine M] [--yes]   # stop ingesting it and drop its items
 ptyro kb forget <ref…>|--query <q> [--yes]      # delete items and their text for good (§25.12)
 ptyro kb note [<text>|-] [--title T] [--project P] [--tag T]… [--edit]
-ptyro kb notes [--project P] [--json]
+ptyro kb notes [--project P] [--as PROFILE|all] [--json]
 ptyro new … [--private]                 # nothing of this session is kept (§25.7a); also `shells new --private`
 ```
 
@@ -11566,6 +11574,38 @@ ptyro new … [--private]                 # nothing of this session is kept (§2
 - `ingest` of a path that is already a root (or inside one) says so and syncs it. It prints what
   it will read before it reads (files by tier, commits) and then its progress.
 - `by:meaning` while meaning is off asks to switch it on.
+
+**The lens** (KB6.1, decided 2026-12-14 by the owner: "I need to know what I'm searching
+against immediately"; built 2026-12-14). `kb.db` is walled by profile (§25.9), so the Library
+says, on a line of its own, whose view it shows: a tab for each profile, which shows what that
+profile's agents may find (its items and those of no profile, the wall itself), and
+`∗ everything`, every profile's at once, which is you. **Everything is one search over every
+profile**, merged into one ranked list, each row naming whose it is (`@work`, `@every
+profile`).
+- `◆` marks the profile of where you are, and the Library opens on it: the TUI's selected (or
+  focused) session's profile, else its project's pin, else the workspace's; the web's, the
+  sidebar's tab when it is one of this computer's profiles, else the `main` workspace's. A
+  row's history (`kb.history`) opens on everything: the row says what.
+- While a search is typed each tab says how many of the best 100 hits it would show
+  (`KbHits.by_profile`, §25.14), so one look says where the answers are and one key goes
+  there; otherwise how much of the profile's own is of the last 24 hours
+  (`KbStatusInfo.profiles`).
+- Search, the history, Notes and Sources all follow it (`profile` on each request, 1.69).
+- **TUI:** the strip is the line under the title: ` as  ◆ personal  default  work  ∗
+  everything`, each tab in its profile's colour (`[profiles.X] color`), the lens's reversed.
+  The title and the divider take the lens's colour. `[` / `]` step through it on every tab
+  (everything after the last, round), `0` is everything, `p` picks from a list on Search and
+  Notes (on Sources `p` is a root's), and `kb.lens` (the palette) opens the Library on that
+  pick. *As built*: the strip is drawn while the knowledge base is on; the profiles are this
+  machine's as the config defines them, then any that only `kb.db` still names.
+- **Web:** a row of buttons over the filters on every tab, scrolling sideways on a phone,
+  each in its profile's colour, kept in the address (`#/library?as=work`, `?as=all` for
+  everything; no `as`: where you are). `kb.lens` is its action.
+- **CLI:** `--as PROFILE` on `recall`, `kb recent`, `kb notes` and `kb ls`; `all` (and no
+  flag, from your own terminal) is everything. On a terminal the first line, on stderr so a
+  pipe gets the hits alone, says what is searched (`as work: what its agents see (its own,
+  and what is no profile's)`); a name no profile here has is refused with the ones there
+  are. From inside an agent's session the wall comes first: `--as` only narrows it.
 
 **TUI: the Library** (`C-q L`, `kb.open`; in the palette and the help). A full-sized panel
 (§11.2i). *As built (KB1.8)*: the Search tab below, with three filters (kind, project, since),
@@ -11812,7 +11852,22 @@ exclude = []              # more paths never to ingest (globs)
 - Help text says what each switch stores: `shell = "output"` says that it keeps what your
   commands print, and `code` that it makes the index large.
 
-### 25.14 Protocol (additive; all of it is built, 1.54 to 1.63)
+### 25.14 Protocol (additive; all of it is built, 1.54 to 1.63, and 1.69)
+
+- **As built (KB6.1), protocol 1.69: the lens.** `KbRecent`, `KbNotes` and `KbRoots` take
+  `profile?`, as `KbSearch` and `KbRead` did (1.57): only what that profile's agents may see,
+  its items and those of no profile (`KbScope{profile}`); a root is shown when its files are.
+  The daemon makes the scope the caller's own wall when it has one (an agent's session), else
+  the profile asked for: a request only ever narrows. An agent's session still may not name
+  another machine; your lens may (it is passed on, so the machine shows what that profile sees
+  there). `KbSearch.by_profile` (off unless asked; the Library asks, the CLI and the agents'
+  tool don't) runs the same search again for its best 100 hits within the caller's own wall
+  and counts them by the profile they are stamped with: `KbHits.by_profile`,
+  `[KbProfileCount{profile?, items}]`, `profile: None` for those of no profile. This
+  machine's hits only. A tab's number is `KbProfileCount::seen_by`: its own and those of no
+  profile; everything's is all of them. `KbStatusInfo.profiles` is the same by profile over
+  the whole of `kb.db`, with `today` (an item's own time, its end, else its start, else when
+  it was read, in the last 24 hours); empty for an agent that asks.
 
 - `KbSearch{query, project?, kinds?, since?, before?, limit, machines, here}` → `KbHits{hits}`
   (`KbHit`, §25.8). An agent's tool call carries no profile: the daemon takes it from the

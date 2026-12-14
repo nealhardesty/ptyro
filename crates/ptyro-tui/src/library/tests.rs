@@ -201,7 +201,12 @@ fn searched(app: &mut App, query: &str, hits: Vec<KbHit>, words_only: Option<&st
     reply(
         app,
         Pending::KbRows(n),
-        Reply::KbHits { hits, words_only: words_only.map(str::to_owned), left_out: Vec::new() },
+        Reply::KbHits {
+            hits,
+            words_only: words_only.map(str::to_owned),
+            left_out: Vec::new(),
+            by_profile: Vec::new(),
+        },
     );
     press(app, "<Enter>");
     asked(app);
@@ -376,7 +381,7 @@ fn a_search_lists_hits_with_what_they_are_and_says_when_it_was_by_words_alone() 
     reply(
         app,
         Pending::KbRows(stale),
-        Reply::KbHits { hits: old, words_only: None, left_out: Vec::new() },
+        Reply::KbHits { hits: old, words_only: None, left_out: Vec::new(), by_profile: Vec::new() },
     );
     assert!(matches!(lib(app).rows, Rows::History(_)));
     let hits = vec![
@@ -392,7 +397,12 @@ fn a_search_lists_hits_with_what_they_are_and_says_when_it_was_by_words_alone() 
     reply(
         app,
         Pending::KbRows(n),
-        Reply::KbHits { hits, words_only: Some(why.into()), left_out: Vec::new() },
+        Reply::KbHits {
+            hits,
+            words_only: Some(why.into()),
+            left_out: Vec::new(),
+            by_profile: Vec::new(),
+        },
     );
     press(app, "<Enter>");
     assert!(!lib(app).typing);
@@ -1029,7 +1039,11 @@ fn with_a_linked_machine_the_search_asks_them_all_and_a_filter_picks_one() {
     ));
     let n = lib(app).asked;
     let left_out = vec!["laptop3 is offline since 10:02".to_owned()];
-    reply(app, Pending::KbRows(n), Reply::KbHits { hits: vec![far], words_only: None, left_out });
+    reply(
+        app,
+        Pending::KbRows(n),
+        Reply::KbHits { hits: vec![far], words_only: None, left_out, by_profile: Vec::new() },
+    );
     press(app, "<Enter>");
     let shown = screen(app);
     assert!(shown.contains("laptop2 · feeder · claude"), "{shown}");
@@ -1116,7 +1130,10 @@ fn the_notes_tab_lists_by_project_and_writes_edits_and_deletes() {
     asked(app);
     press(app, "2");
     assert_eq!(lib(app).tab, Tab::Notes);
-    assert_eq!(lib(app).request(None), Request::KbNotes { project: None, writer: None });
+    assert_eq!(
+        lib(app).request(None),
+        Request::KbNotes { project: None, writer: None, profile: Some("default".into()) }
+    );
     assert!(screen(app).contains("Looking…"));
     let n = lib(app).asked;
     // (As the daemon lists them, newest first: the panel puts them under what they are about.)
@@ -1157,7 +1174,11 @@ fn the_notes_tab_lists_by_project_and_writes_edits_and_deletes() {
     press(app, "<Tab><Enter>agent<Enter>");
     assert_eq!(
         lib(app).request(None),
-        Request::KbNotes { project: None, writer: Some(Writer::Agent) }
+        Request::KbNotes {
+            project: None,
+            writer: Some(Writer::Agent),
+            profile: Some("default".into())
+        }
     );
     press(app, "<BS><Tab>");
     assert_eq!((lib(app).wrote, lib(app).chip), (None, None));
@@ -1288,7 +1309,10 @@ fn sources(app: &mut App) {
     opened(app);
     press(app, "3");
     assert_eq!(lib(app).tab, Tab::Sources);
-    assert_eq!(lib(app).request(None), Request::KbRoots { machine: None });
+    assert_eq!(
+        lib(app).request(None),
+        Request::KbRoots { machine: None, profile: Some("default".into()) }
+    );
     let n = lib(app).asked;
     asked(app);
     let roots = vec![
@@ -1602,7 +1626,10 @@ fn the_ingest_form_shows_every_option_and_asks_for_what_was_filled_in() {
     assert!(screen(app).contains("machine: any"));
     press(app, "<Tab><Enter>");
     app.picked(Target::Path("laptop2".into()), Purpose::Library(Filter::Machine));
-    assert_eq!(lib(app).request(None), Request::KbRoots { machine: Some("laptop2".into()) });
+    assert_eq!(
+        lib(app).request(None),
+        Request::KbRoots { machine: Some("laptop2".into()), profile: Some("default".into()) }
+    );
     assert!(screen(app).contains("what laptop2 reads"), "{}", screen(app));
     // Its paths are its own: no picker of this computer's folders, and the machine chosen.
     app.overlay = None;
@@ -1804,4 +1831,185 @@ fn after_an_ingest_the_palette_acts_on_no_hidden_row() {
     asked(app);
     run(app, "kb.forget");
     assert!(matches!(&app.overlay, Some(Overlay::Prompt { kind: PromptKind::KbForget, .. })));
+}
+
+// ── the lens (SPEC §25.10, KB6.1) ───────────────────────────────────────────────────────────
+
+/// This machine's profiles: `default`, and `work` in magenta.
+fn two_profiles(app: &mut App) {
+    let p = |name: &str, color: Option<&str>| -> ptyro_core::model::ProfileInfo {
+        serde_json::from_value(json!({
+            "name": name, "label": name, "color": color, "defined": true, "isolate": false,
+            "dirs": {}, "vars": [],
+        }))
+        .unwrap()
+    };
+    app.profiles = vec![p("default", None), p("work", Some("magenta"))];
+}
+
+#[test]
+fn it_opens_on_the_profile_of_where_you_are_and_says_so() {
+    let mut t = t();
+    let app = &mut t.app;
+    two_profiles(app);
+    opened(app);
+    // No session and no pinned project: the workspace's profile, `default`.
+    assert_eq!(lib(app).here.as_deref(), Some("default"));
+    assert_eq!(lib(app).lens.as_deref(), Some("default"));
+    let shown = screen(app);
+    for want in [" as ", "◆ default", " work ", "∗ everything"] {
+        assert!(shown.contains(want), "{want:?} in\n{shown}");
+    }
+    // Every list is asked through the lens: the history, a search, the notes, the roots.
+    assert!(
+        matches!(lib(app).request(None), Request::KbRecent { profile: Some(p), .. } if p == "default")
+    );
+    lib_mut(app).query = "retry".into();
+    assert!(matches!(
+        lib(app).request(None),
+        Request::KbSearch { profile: Some(p), by_profile: true, .. } if p == "default"
+    ));
+    lib_mut(app).query.clear();
+    lib_mut(app).tab = Tab::Notes;
+    assert!(
+        matches!(lib(app).request(None), Request::KbNotes { profile: Some(p), .. } if p == "default")
+    );
+    lib_mut(app).tab = Tab::Sources;
+    assert!(
+        matches!(lib(app).request(None), Request::KbRoots { profile: Some(p), .. } if p == "default")
+    );
+}
+
+#[test]
+fn the_strip_steps_round_with_brackets_and_zero_is_everything() {
+    let mut t = t();
+    let app = &mut t.app;
+    two_profiles(app);
+    opened(app);
+    asked(app);
+    press(app, "]");
+    assert_eq!(lib(app).lens.as_deref(), Some("work"));
+    assert!(asked(app).iter().any(|p| matches!(p, Pending::KbRows(_))), "asked again");
+    press(app, "]");
+    assert_eq!(lib(app).lens, None, "everything after the last profile");
+    assert!(matches!(lib(app).request(None), Request::KbRecent { profile: None, .. }));
+    press(app, "]");
+    assert_eq!(lib(app).lens.as_deref(), Some("default"), "and round again");
+    press(app, "[");
+    assert_eq!(lib(app).lens, None);
+    press(app, "[[");
+    assert_eq!(lib(app).lens.as_deref(), Some("default"));
+    press(app, "0");
+    assert_eq!(lib(app).lens, None);
+    // The same on the Sources tab, whose own keys are otherwise its own.
+    press(app, "3");
+    press(app, "]");
+    assert_eq!(lib(app).tab, Tab::Sources);
+    assert_eq!(lib(app).lens.as_deref(), Some("default"));
+}
+
+#[test]
+fn p_picks_a_profile_or_everything_and_kb_lens_does_from_the_palette() {
+    let mut t = t();
+    let app = &mut t.app;
+    two_profiles(app);
+    opened(app);
+    press(app, "p");
+    let Some(Overlay::Picker { palette, purpose: Purpose::Library(Filter::Profile) }) =
+        &app.overlay
+    else {
+        panic!("a pick")
+    };
+    let offered: Vec<&str> = (0..3).map(|i| palette.item(i).label.as_str()).collect();
+    assert_eq!(offered, ["default", "work", "everything"]);
+    assert!(palette.item(0).detail.starts_with("where you are"), "{}", palette.item(0).detail);
+    press(app, "work<Enter>");
+    assert_eq!(lib(app).lens.as_deref(), Some("work"));
+    app.picked(Target::Path("everything".into()), Purpose::Library(Filter::Profile));
+    assert_eq!(lib(app).lens, None);
+    // From the palette, with the Library shut: it opens, and the pick is offered.
+    app.over = None;
+    app.overlay = None;
+    run(app, "kb.lens");
+    assert!(app.library().is_some());
+    assert!(matches!(
+        app.overlay,
+        Some(Overlay::Picker { purpose: Purpose::Library(Filter::Profile), .. })
+    ));
+}
+
+#[test]
+fn while_searching_each_tab_says_how_many_hits_it_would_show() {
+    let mut t = t();
+    let app = &mut t.app;
+    two_profiles(app);
+    opened(app);
+    press(app, "/retry");
+    let n = lib(app).asked;
+    let count = |profile: Option<&str>, items| ptyro_core::kb::search::KbProfileCount {
+        profile: profile.map(str::to_owned),
+        items,
+        today: 0,
+    };
+    let by_profile = vec![count(None, 4), count(Some("default"), 12), count(Some("work"), 3)];
+    let hits = vec![hit("7F3K", 1, "retry policy for the feeder", "add a retry")];
+    reply(
+        app,
+        Pending::KbRows(n),
+        Reply::KbHits { hits, words_only: None, left_out: Vec::new(), by_profile },
+    );
+    let shown = screen(app);
+    // Each lens's own and what is no profile's; everything is all of them.
+    for want in ["◆ default 16", "work 7", "∗ everything 19"] {
+        assert!(shown.contains(want), "{want:?} in\n{shown}");
+    }
+}
+
+#[test]
+fn in_everything_each_row_names_its_profile_and_a_rows_history_opens_there() {
+    let mut t = t();
+    let app = &mut t.app;
+    two_profiles(app);
+    opened(app);
+    press(app, "0");
+    let n = lib(app).asked;
+    let mut mine = listed("7F3K", "retry policy for the feeder", now_ms(), None);
+    mine.item.profile = Some("work".into());
+    let shared = listed("8G4M", "the hopper jams", now_ms(), None);
+    reply(app, Pending::KbRows(n), Reply::KbItems { items: vec![mine, shared] });
+    let shown = screen(app);
+    assert!(shown.contains("@work") && shown.contains("@every profile"), "{shown}");
+    // A profile's lens doesn't say it: every row is that profile's or everyone's.
+    press(app, "]");
+    let n = lib(app).asked;
+    let items = vec![listed("7F3K", "retry policy for the feeder", now_ms(), None)];
+    reply(app, Pending::KbRows(n), Reply::KbItems { items });
+    assert!(!screen(app).contains("@every profile"));
+    // A row's history is all of it, whichever profile kept it: the row says what.
+    press(app, "]");
+    assert_eq!(lib(app).lens.as_deref(), Some("default"));
+    app.projects = vec![
+        serde_json::from_value(
+            json!({"id": "p1", "slug": "feeder", "root": "/r/feeder", "created_ms": 0}),
+        )
+        .unwrap(),
+    ];
+    app.library_of(Some(Row::Project("p1".into())));
+    assert_eq!(lib(app).lens, None);
+}
+
+#[test]
+fn each_tab_says_what_of_its_own_is_new_today() {
+    let mut t = t();
+    let app = &mut t.app;
+    two_profiles(app);
+    opened(app);
+    let mut s = status(true);
+    s.profiles = vec![ptyro_core::kb::search::KbProfileCount {
+        profile: Some("work".into()),
+        items: 9,
+        today: 2,
+    }];
+    reply(app, Pending::KbStatus, Reply::KbStatus { status: s });
+    assert!(screen(app).contains("work +2 today"), "{}", screen(app));
 }

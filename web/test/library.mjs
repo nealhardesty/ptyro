@@ -3,7 +3,7 @@
 // are in a text, an address's parts, what forgetting names, and the daemon's question.
 //   node web/test/library.mjs
 import assert from "node:assert/strict";
-import { PAGE, SHELL_OUTPUT_ASK, TIERS, asksFirst, byProject, clock, conversation, day, forgetAddr, found, historyRequest, historyText, ingestRequest, keepDraft, kindsOffered, lit, matched, noDraft, noFilters, noteDraft, noteRequest, notesRequest, offered, planLine, question, request, rootBad, rootBusy, rootHolds, rootReads, rootState, rootsRequest, saveRequest, searching, shellsKept, snippetParts, split, tagsOf, tiersOf, when, wroteBy } from "../dist/libkit.js";
+import { PAGE, SHELL_OUTPUT_ASK, TIERS, asksFirst, byProject, lensOf, lensTabs, profileCss, seenBy, todayOf, whose, withLens, clock, conversation, day, forgetAddr, found, historyRequest, historyText, ingestRequest, keepDraft, kindsOffered, lit, matched, noDraft, noFilters, noteDraft, noteRequest, notesRequest, offered, planLine, question, request, rootBad, rootBusy, rootHolds, rootReads, rootState, rootsRequest, saveRequest, searching, shellsKept, snippetParts, split, tagsOf, tiersOf, when, wroteBy } from "../dist/libkit.js";
 
 const DAY = 86_400_000;
 const f = (o = {}) => ({ ...noFilters(), ...o });
@@ -27,14 +27,14 @@ assert.ok(!("machine" in request(f({ machine: "here" }), 0)));
 // A search: the box's words, `since:` in them, the kind and the project beside them; every
 // linked machine too unless one is picked; within a row's history, that row's alone.
 assert.deepEqual(request(f({ query: "  retry policy ", kind: "comment", project: "p1", since: "7d" }), 0),
-  { t: "kb_search", query: "retry policy since:7d", project: "p1", kinds: ["comment"], limit: 30, machines: true });
+  { t: "kb_search", query: "retry policy since:7d", project: "p1", kinds: ["comment"], limit: 30, machines: true, by_profile: true });
 assert.deepEqual(request(f({ query: "retry", machine: "laptop2" }), 0),
-  { t: "kb_search", query: "retry", project: null, kinds: [], limit: 30, machines: false, machine: "laptop2" });
+  { t: "kb_search", query: "retry", project: null, kinds: [], limit: 30, machines: false, machine: "laptop2", by_profile: true });
 assert.equal(request(f({ query: "retry", machine: "here" }), 0).machine, "here");
 // Review D3: the computer keeps a search within a row's history to that row (the page used to
 // filter what was found against the first page of the history, and said "Nothing matches").
 assert.deepEqual(request(f({ query: "retry", of: { t: "session", id: "s1", name: "x" } }), 0),
-  { t: "kb_search", query: "retry", project: null, kinds: [], limit: 30, machines: true, session: "s1" });
+  { t: "kb_search", query: "retry", project: null, kinds: [], limit: 30, machines: true, session: "s1", by_profile: true });
 assert.equal(request(f({ query: "retry", of: { t: "worktree", id: "w1", name: "x" } }), 0).worktree, "w1");
 assert.ok(!("session" in request(f({ query: "retry" }), 0)) && !("worktree" in request(f({ query: "retry" }), 0)));
 // Who wrote it: the history asks for that writer's; a search says it in the query's own word.
@@ -239,3 +239,40 @@ console.log("ok");
   assert.ok(asksFirst("kb.shell", "output", "commands") && asksFirst("kb.shell", "output", "off"));
   assert.ok(!asksFirst("kb.shell", "output", "output") && !asksFirst("kb.shell", "commands", "output") && !asksFirst("kb.sessions", "output", ""));
 }
+
+// ── the lens (SPEC §25.10, KB6.1) ───────────────────────────────────────────────────────────
+// A profile's lens is carried by every list: the search, the history, the notes, the roots;
+// everything ("") carries none.
+assert.equal(request(f({ query: "retry", as: "work" }), 0).profile, "work");
+assert.equal(request(f({ as: "work" }), 0).profile, "work");
+assert.equal(request(f({ as: "" }), 0).profile, undefined);
+assert.deepEqual(notesRequest(f({ as: "work" })), { t: "kb_notes", profile: "work" });
+assert.deepEqual(rootsRequest("", "work"), { t: "kb_roots", profile: "work" });
+assert.deepEqual(rootsRequest("laptop2", ""), { t: "kb_roots", machine: "laptop2" });
+// The address keeps it: `as=all` is everything, none means where you are.
+assert.equal(lensOf("#/library?as=work"), "work");
+assert.equal(lensOf("#/library/notes?as=all"), "");
+assert.equal(lensOf("#/library"), null);
+assert.equal(lensOf("#/library?as=a%20b"), "a b");
+assert.equal(withLens("#/library/notes?as=x", "work"), "#/library/notes?as=work");
+assert.equal(withLens("#/library", ""), "#/library?as=all");
+// The strip: where you are first, then the others as defined, then those only kept items name.
+assert.deepEqual(lensTabs("work", ["default", "work", "personal"], [null, "old", "default"]), ["work", "default", "personal", "old"]);
+assert.deepEqual(lensTabs("", ["default"], []), ["default"]);
+// A tab's count is what its lens would show: its own hits and those of no profile; everything
+// is all of them.
+const counts = [{ profile: null, items: 4 }, { profile: "default", items: 12 }, { profile: "work", items: 3 }];
+assert.equal(seenBy(counts, "work"), 7);
+assert.equal(seenBy(counts, "default"), 16);
+assert.equal(seenBy(counts, "commandlink"), 4);
+assert.equal(seenBy(counts, ""), 19);
+assert.equal(todayOf([{ profile: "work", items: 9, today: 2 }], "work"), 2);
+assert.equal(todayOf(undefined, "work"), 0);
+// Colours as a profile's config has them.
+assert.equal(profileCss("#AABBCC"), "#aabbcc");
+assert.equal(profileCss("magenta"), "magenta");
+assert.equal(profileCss("1"), "#ff7b72");
+assert.equal(profileCss("default"), "");
+assert.equal(profileCss("rgb(1,2,3)"), "");
+assert.equal(whose("work"), "@work");
+assert.equal(whose(null), "@every profile");
