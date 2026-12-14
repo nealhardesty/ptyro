@@ -2394,6 +2394,7 @@ mod tests {
             limit: None,
             machine: Some("laptop2".into()),
             writer: Some(Writer::User),
+            profile: Some("work".into()),
         });
         round_trip(Request::KbNote {
             text: "we chose X because Y".into(),
@@ -2751,6 +2752,11 @@ mod tests {
                         at_ms: 3,
                         project: Some("api".into()),
                     }],
+                }],
+                profiles: vec![ptyro_core::kb::search::KbProfileCount {
+                    profile: Some("work".into()),
+                    items: 9,
+                    today: 2,
                 }],
             },
         });

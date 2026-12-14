@@ -531,7 +531,15 @@ async fn a_lens_shows_that_profiles_and_no_ones_and_counts_by_profile() {
     let mut home = session("session://claude/h1", "the hopper jams at home", now - 3 * DAY);
     home.stamp.profile = Some("home".into());
     d.kb_ingest(home).await.unwrap();
-    d.kb_ingest(doc("file:///r/hopper.md")).await.unwrap();
+    // A document of nobody's: every profile sees it.
+    let manual = prepared(
+        ItemKind::File,
+        "file:///r/hopper.md",
+        "the hopper manual",
+        vec![Part::new(ChunkKind::Text, "how to clear the hopper when it jams", 1)],
+        Stamp::new(Writer::File, None),
+    );
+    d.kb_ingest(manual).await.unwrap();
 
     let as_ = |profile: Option<&str>, mut req: Request| {
         match &mut req {
@@ -543,7 +551,7 @@ async fn a_lens_shows_that_profiles_and_no_ones_and_counts_by_profile() {
         }
         req
     };
-    let mut seen = |r: Reply| match r {
+    let seen = |r: Reply| match r {
         Reply::KbHits { hits, .. } => {
             let mut u: Vec<String> = hits.into_iter().map(|h| h.uri).collect();
             u.sort();

@@ -277,7 +277,7 @@ fn nothing_typed_is_the_history_by_day_with_the_selected_one_beside_it() {
         "Task: make the feeder retry",
         "add a retry policy to the feeder",
         // (The keys, on as many lines as they need.)
-        "/ search · Tab filters · j/k move · ⏎ open · r its session · y address · Y text · d forget",
+        "/ search · Tab filters · [ ] p as · 0 everything · j/k move · ⏎ open · r its session",
         "s status · Esc",
     ] {
         assert!(shown.contains(want), "{want:?} in\n{shown}");
@@ -309,6 +309,7 @@ fn what_is_asked_follows_the_box_and_the_filters() {
             limit: Some(100),
             machine: None,
             writer: None,
+            profile: None,
         }
     );
     // Two letters are not a search yet.
@@ -347,6 +348,7 @@ fn what_is_asked_follows_the_box_and_the_filters() {
             profile: None,
             session: Some("s1".into()),
             worktree: None,
+            by_profile: true,
         }
     );
     l.of = Some(Of::Worktree("w1".into(), "feeder/fix".into()));
@@ -1986,7 +1988,6 @@ fn in_everything_each_row_names_its_profile_and_a_rows_history_opens_there() {
     reply(app, Pending::KbRows(n), Reply::KbItems { items });
     assert!(!screen(app).contains("@every profile"));
     // A row's history is all of it, whichever profile kept it: the row says what.
-    press(app, "]");
     assert_eq!(lib(app).lens.as_deref(), Some("default"));
     app.projects = vec![
         serde_json::from_value(
