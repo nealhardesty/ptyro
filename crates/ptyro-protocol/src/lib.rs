@@ -294,6 +294,8 @@ pub enum ScreenFormat {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+// Short-lived wire messages: boxing the big variant (a root's options) would buy nothing.
+#[allow(clippy::large_enum_variant)]
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum Request {
     Spawn {
