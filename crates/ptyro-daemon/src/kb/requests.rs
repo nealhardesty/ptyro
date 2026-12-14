@@ -344,12 +344,23 @@ impl Daemon {
                 Ok(Reply::KbItems { items: self.kb_listed(&db, items).await? })
             }
             Request::KbNoteRead { addr } => self.kb_note_read(&addr, scope).await,
-            Request::KbSync { roots, machine: _ } => {
+            Request::KbSync { confirm_removal: true, .. } | Request::KbPlace { .. }
+                if scope.is_some() =>
+            {
+                Err(Error::new(
+                    ErrorCode::PermissionDenied,
+                    "an agent's session doesn't say whose agents see a root, or confirm what is removed of one: the user does, with `ptyro kb place` and `ptyro kb sync --confirm-removal`",
+                ))
+            }
+            Request::KbSync { roots, machine: _, confirm_removal } => {
                 // Every root and the notes folder; or only the roots named.
                 let (notes, changed, removed) =
                     if roots.is_empty() { self.kb_notes_sync().await? } else { (0, 0, 0) };
-                let roots = self.kb_roots_sync(&roots).await?;
+                let roots = self.kb_roots_sync_confirming(&roots, confirm_removal).await?;
                 Ok(Reply::KbSynced { notes, changed, removed, roots })
+            }
+            Request::KbPlace { root, profile, machine: _ } => {
+                self.kb_place_root(&root, &profile).await
             }
             Request::KbRoots { machine: _ } => {
                 Ok(Reply::KbRoots { roots: self.kb_roots(scope).await? })

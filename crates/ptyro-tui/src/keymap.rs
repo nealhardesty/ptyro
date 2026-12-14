@@ -406,6 +406,14 @@ pub const ACTIONS: &[ActionSpec] = &[
         "kb.remove",
         "Stop reading the folder or file selected in the Library's Sources, and drop what was kept of it (your files aren't touched); asks first",
     ),
+    a(
+        "kb.place",
+        "Say whose agents see the project or folder selected in the Library's Sources: a profile, every profile, or the profiles' rules again (one they don't place is held, seen by no agent)",
+    ),
+    a(
+        "kb.confirm",
+        "Remove what a read kept of the project or folder selected in the Library's Sources because so much of it was gone at once",
+    ),
     a("nav.collapse", "Sidebar: fold the selected workspace, project or worktree"),
     a("nav.expand", "Sidebar: unfold the selected workspace, project or worktree"),
 ];

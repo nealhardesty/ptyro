@@ -1805,3 +1805,100 @@ fn after_an_ingest_the_palette_acts_on_no_hidden_row() {
     run(app, "kb.forget");
     assert!(matches!(&app.overlay, Some(Overlay::Prompt { kind: PromptKind::KbForget, .. })));
 }
+
+/// KB6.5, KB6.7: held roots come first, under "Place them" and their owner; `P` says whose a
+/// root is (one, or every held one of its owner); `p` removes what a read kept for you.
+#[test]
+fn the_sources_tab_places_held_roots_and_confirms_a_removal_that_waits() {
+    let mut t = t();
+    let app = &mut t.app;
+    app.profiles = ["work", "home"]
+        .map(|p| {
+            serde_json::from_value(json!({
+                "name": p, "label": p, "defined": true, "isolate": false, "dirs": {}, "vars": [],
+            }))
+            .unwrap()
+        })
+        .to_vec();
+    opened(app);
+    press(app, "3");
+    let n = lib(app).asked;
+    asked(app);
+    let held = |id: &str, name: &str| {
+        let facts = json!({ "held": "no profile's rules (`match`) take it", "owner": "github.com/acme" });
+        root(id, name, "project", "ok", json!({ "options": { "facts": facts } }))
+    };
+    let roots = vec![
+        root("R1", "feeder", "project", "ok", json!({ "seen_by": "work" })),
+        held("R3", "wow8"),
+        held("R4", "gizmo"),
+        root("R5", "notes", "folder", "ok", json!({ "seen_by": "all", "options": { "facts": { "waiting": 65 } } })),
+    ];
+    reply(app, Pending::KbRows(n), Reply::KbRoots { roots });
+    let names: Vec<&str> = lib(app).sources.iter().map(|r| r.root.name.as_str()).collect();
+    assert_eq!(names, ["wow8", "gizmo", "feeder", "notes"], "the held ones first");
+    let shown = screen(app);
+    for want in [
+        "Place them: 2 held, seen by no agent until you say whose (P)",
+        "github.com/acme",
+        "project  wow8 ",
+        "held",
+        "profile work · /src/feeder",
+        "65 to remove: p",
+        "seen by",
+        "no agent: held, no profile's rules (`match`) take it",
+        "P says whose it is: a profile, or every profile",
+        "P whose it is",
+    ] {
+        assert!(shown.contains(want), "{want:?} in\n{shown}");
+    }
+    // `P`: the profiles, every profile, the rules; and each for both of acme's.
+    press(app, "P");
+    let Some(Overlay::Picker { palette, purpose: Purpose::KbPlace { root, group, machine } }) =
+        &app.overlay
+    else {
+        panic!("a pick")
+    };
+    assert_eq!((root.as_str(), machine), ("R3", &None));
+    assert_eq!(group, &["R3", "R4"]);
+    let offered: Vec<&str> =
+        (0..palette.filtered.len()).map(|i| palette.item(i).label.as_str()).collect();
+    assert_eq!(
+        offered,
+        [
+            "work",
+            "home",
+            "all",
+            "auto",
+            "work · all 2 held of github.com/acme",
+            "home · all 2 held of github.com/acme",
+            "all · all 2 held of github.com/acme",
+        ]
+    );
+    press(app, "<Enter>");
+    let placed = |app: &mut App| -> usize {
+        asked(app).iter().filter(|p| matches!(p, Pending::KbPlaced)).count()
+    };
+    assert_eq!(placed(app), 1, "the one");
+    app.sources_placed_pick("R3".into(), vec!["R3".into(), "R4".into()], None, "group:home");
+    assert_eq!(placed(app), 2, "both of acme's");
+    let mut done = lib(app).sources[0].clone();
+    done.root.options.facts = Default::default();
+    done.seen_by = Some("home".into());
+    reply(app, Pending::KbPlaced, Reply::KbPlaced { root: done });
+    assert_eq!(toast(app), "wow8: profile home's agents");
+    // `P` on a project pinned to a profile says so.
+    lib_mut(app).sources[2].root.profile = Some("work".into());
+    lib_mut(app).sel = 2;
+    press(app, "P");
+    assert!(app.overlay.is_none());
+    assert_eq!(toast(app), "feeder is pinned to profile work: that says whose it is");
+    // `p`: on a root with nothing waiting, said; on the one that waits, asked.
+    press(app, "p");
+    assert_eq!(toast(app), "nothing of feeder waits to be removed");
+    lib_mut(app).sel = 3;
+    asked(app);
+    press(app, "p");
+    let req = asked(app);
+    assert!(req.iter().any(|p| matches!(p, Pending::KbSynced)), "{req:?}");
+}

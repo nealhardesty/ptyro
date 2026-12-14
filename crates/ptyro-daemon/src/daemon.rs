@@ -1159,6 +1159,7 @@ impl Daemon {
             | Request::KbRoots { .. }
             | Request::KbIngest { .. }
             | Request::KbRemove { .. }
+            | Request::KbPlace { .. }
             | Request::KbHistory { .. }) => self.handle_kb(req, caller).await,
             req @ (Request::CheckpointList { .. }
             | Request::CheckpointDiff { .. }

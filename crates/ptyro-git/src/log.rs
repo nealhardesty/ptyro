@@ -1,6 +1,7 @@
 //! What the knowledge base reads of a repository (SPEC §25.6.3): which files a checkout
 //! holds, and its main branch's commits.
 
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use crate::{Git, Result};
@@ -75,6 +76,53 @@ impl Git {
         }
         Ok(parse_log(&self.run(dir, &args)?))
     }
+}
+
+impl Git {
+    /// When each file under `dir` was last changed by a commit of what is checked out: its
+    /// path inside `dir` (with `/`) → the commit's time, from the newest `max` commits that
+    /// changed something there (SPEC §25.6.3, KB6.6). A file none of them touched is not in
+    /// it. Empty for a repository with no commit.
+    pub fn file_dates(&self, dir: &Path, max: usize) -> HashMap<String, u64> {
+        let n = format!("-n{max}");
+        let format = format!("--format={RECORD}%ct");
+        let args = [
+            "-c",
+            "core.quotePath=false",
+            "log",
+            "--no-merges",
+            "--relative",
+            "--name-only",
+            n.as_str(),
+            format.as_str(),
+            "HEAD",
+            "--",
+            ".",
+        ];
+        let Ok(out) = self.run(dir, &args) else { return HashMap::new() };
+        parse_dates(&out)
+    }
+
+    /// The files under `dir` whose text is not what the checked-out commit has: changed,
+    /// staged or not (paths inside `dir`). Empty where nothing is committed.
+    pub fn changed_files(&self, dir: &Path) -> HashSet<String> {
+        let args = ["-c", "core.quotePath=false", "diff", "--name-only", "--relative", "-z", "HEAD"];
+        let Ok(out) = self.run(dir, &args) else { return HashSet::new() };
+        out.split('\0').filter(|p| !p.is_empty()).map(str::to_owned).collect()
+    }
+}
+
+/// [`Git::file_dates`]' output: newest first, so a path's first commit is its last change.
+pub fn parse_dates(out: &str) -> HashMap<String, u64> {
+    let mut dates = HashMap::new();
+    for record in out.split(RECORD) {
+        let mut lines = crate::lines(record);
+        let Some(at) = lines.next().and_then(|l| l.trim().parse::<u64>().ok()) else { continue };
+        for f in lines.map(str::trim).filter(|f| !f.is_empty()) {
+            dates.entry(f.to_owned()).or_insert(at.saturating_mul(1000));
+        }
+    }
+    dates
 }
 
 /// `git log`'s output in [`Git::log`]'s format. Whatever the text, it gives commits or

@@ -7,18 +7,26 @@
 //! the agents kept before ptyro did, `t` switches the keeping of agent sessions, `c` that of
 //! shell commands and `o` that of what they print (`kb.shell`).
 //!
+//! **Whose a root is** (KB6.5): a root the profiles' rules don't place is held, seen by no
+//! agent. Held roots are listed first, under "Place them", by who owns their remote; `P` says
+//! whose agents see the selected root (a profile, every profile, or the rules again), and for
+//! a held one, of every held root of its owner at once. **A removal that waits** (KB6.7): `p`
+//! confirms it.
+//!
 //! With machines linked, the machine filter says whose roots are listed and acted on: roots
 //! are each machine's own (SPEC §25.11).
 
 use std::time::{Duration, Instant};
 
-use ptyro_core::kb::{KbPlan, KbRootInfo, RootKind, RootOptions, RootSpec, RootState};
+use ptyro_core::kb::{KbPlan, KbRootInfo, PLACE_ALL, RootKind, RootOptions, RootSpec, RootState};
 
 use super::*;
 use crate::form::{Field, Form, Make};
 
 /// How often the tab asks again while something is being read or removed.
 const POLL: Duration = Duration::from_secs(1);
+/// A pick's value that places every held root of the owner, not the one alone.
+const GROUP: &str = "group:";
 
 impl Library {
     /// The selected root.
@@ -38,12 +46,33 @@ impl Library {
     }
 }
 
+/// Held roots first, by who owns their remote (the "Place them" part), then the rest as the
+/// daemon lists them.
+pub(super) fn order(roots: &mut [KbRootInfo]) {
+    roots.sort_by_key(|r| match r.held() {
+        Some(_) => (0, r.root.options.facts.owner.clone().unwrap_or_default()),
+        None => (1, String::new()),
+    });
+}
+
+/// Whose agents see what a root holds, in words.
+fn seen(r: &KbRootInfo) -> String {
+    // (A daemon from before KB6 says no `seen_by`: the root's own profile, else every one.)
+    match (r.seen_by.as_deref().or(r.root.profile.as_deref()), r.held()) {
+        (_, Some(why)) => format!("no agent: held, {why}"),
+        (Some(PLACE_ALL) | None, _) => "every profile's agents".to_owned(),
+        (Some(p), _) => format!("profile {p}'s agents"),
+    }
+}
+
 /// How a root stands, in a word or two.
 fn state_of(r: &KbRootInfo) -> String {
     match (r.removing, r.progress, r.root.state) {
         (true, ..) => "being removed".to_owned(),
         (_, Some((done, of)), _) if of > 0 => format!("reading {done} of {of}"),
         (_, Some(_), _) => "waiting to be read".to_owned(),
+        (.., RootState::Ok) if r.held().is_some() => "held".to_owned(),
+        (.., RootState::Ok) if r.waiting() > 0 => format!("{} to remove: p", r.waiting()),
         (.., RootState::Missing) => "missing".to_owned(),
         (.., RootState::Error) => "failing".to_owned(),
         (.., RootState::Syncing) => "being read".to_owned(),
@@ -123,6 +152,12 @@ pub(super) fn shells(l: &Library) -> Option<&'static str> {
 /// The keys, for the foot of the panel.
 pub(super) fn keys(app: &App, l: &Library) -> String {
     let mut keys = vec!["i read a folder", "s look again", "S at all of them", "x stop reading it"];
+    if l.root().is_some_and(|r| r.root.profile.is_none()) {
+        keys.push("P whose it is");
+    }
+    if l.root().is_some_and(|r| r.waiting() > 0) {
+        keys.push("p remove what waits");
+    }
     keys.extend(["b agents' history", "t keep sessions", "c shell commands", "o their output"]);
     keys.extend(["j/k move", "y path"]);
     if !app.machines.is_empty() {
@@ -162,7 +197,23 @@ pub(super) fn draw_rows(app: &App, f: &mut Frame<'_>, area: Rect, l: &Library) {
             dim,
         );
     }
+    let held = l.sources.iter().filter(|r| r.held().is_some()).count();
+    let mut owner: Option<Option<String>> = None;
     for (i, r) in l.sources.iter().enumerate() {
+        // "Place them": the held ones first, under who owns them; then the rest.
+        if held > 0 && i == 0 {
+            let st = fg(app, t.blocked).add_modifier(Modifier::BOLD);
+            say(&mut out, &format!("Place them: {held} held, seen by no agent until you say whose (P)"), st);
+        }
+        if r.held().is_some() {
+            let o = r.root.options.facts.owner.clone();
+            if owner.as_ref() != Some(&o) {
+                say(&mut out, &format!("  {}", o.as_deref().unwrap_or("no remote")), dim);
+                owner = Some(o);
+            }
+        } else if held > 0 && i == held {
+            out.push((Line::raw(""), None));
+        }
         if i == l.sel {
             sel_line = out.len();
         }
@@ -174,16 +225,28 @@ pub(super) fn draw_rows(app: &App, f: &mut Frame<'_>, area: Rect, l: &Library) {
             st = st.add_modifier(Modifier::REVERSED);
         }
         let bad = matches!(r.root.state, RootState::Missing | RootState::Error);
+        let warn = r.held().is_some() || r.waiting() > 0;
+        let state_st = if bad {
+            fg(app, t.error)
+        } else if warn {
+            fg(app, t.blocked)
+        } else {
+            dim
+        };
         out.push((
             Line::from(vec![
                 Span::styled(format!(" {:<8}", r.root.kind.as_str()), fg(app, t.accent)),
                 Span::styled(format!(" {name} "), st),
-                Span::styled(format!(" {state}"), if bad { fg(app, t.error) } else { dim }),
+                Span::styled(format!(" {state}"), state_st),
             ]),
             Some(i),
         ));
         let mut about = vec![holds(r)];
-        about.extend(r.root.profile.as_ref().map(|p| format!("profile {p}")));
+        about.extend(
+            (r.seen_by.as_ref().or(r.root.profile.as_ref()))
+                .filter(|p| *p != PLACE_ALL)
+                .map(|p| format!("profile {p}")),
+        );
         about.push(r.root.path.clone());
         for line in wrapped(&about.join(" · "), width.saturating_sub(INDENT.len() + 1)) {
             out.push((Line::styled(format!("{INDENT}{line}"), dim), Some(i)));
@@ -238,8 +301,10 @@ pub(super) fn draw_root(app: &App, f: &mut Frame<'_>, area: Rect, l: &Library) {
     if let Some(p) = &r.project_name {
         lines.push(fact("project", p.clone()));
     }
-    let seen = r.root.profile.clone().unwrap_or_else(|| "every profile's agents".to_owned());
-    lines.push(fact("seen by", seen));
+    lines.push(fact("seen by", seen(r)));
+    if let Some(o) = &r.root.options.facts.owner {
+        lines.push(fact("owner", o.clone()));
+    }
     let own = tiers(&r.root.options);
     let reads = if own.is_empty() {
         "what your settings say (Knowledge: comments, code, commits)".to_owned()
@@ -264,6 +329,20 @@ pub(super) fn draw_root(app: &App, f: &mut Frame<'_>, area: Rect, l: &Library) {
         _ => "x stops reading it and drops what was kept of it (your files aren't touched)",
     };
     lines.push(Line::styled(format!("s looks at it again now · {stop}"), dim));
+    if r.root.profile.is_none() {
+        let what = if r.held().is_some() {
+            "P says whose it is: a profile, or every profile"
+        } else {
+            "P says whose it is instead"
+        };
+        lines.push(Line::styled(what.to_owned(), dim));
+    }
+    if r.waiting() > 0 {
+        lines.push(Line::styled(
+            format!("p removes the {} file(s) that went, which it kept for you", r.waiting()),
+            fg(app, t.blocked),
+        ));
+    }
     f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), area);
 }
 
@@ -337,7 +416,7 @@ impl App {
                 _,
                 Some(
                     c @ ('1' | '2' | '/' | 'i' | 'a' | 's' | 'S' | 'x' | 'd' | 'b' | 't' | 'c'
-                    | 'o' | 'y'),
+                    | 'o' | 'y' | 'P' | 'p'),
                 ),
             ) => act = Some(c),
             _ => {}
@@ -356,6 +435,8 @@ impl App {
             Some('t') => self.sessions_switch(),
             Some('c') => self.shells_switch(false),
             Some('o') => self.shells_switch(true),
+            Some('P') => self.library_action("kb.place"),
+            Some('p') => self.library_action("kb.confirm"),
             Some('y') => {
                 if let Some(p) = path {
                     crate::osc52(&p);
@@ -407,7 +488,117 @@ impl App {
             (false, Some(r)) => vec![r.root.id.clone()],
             (false, None) => return self.toast("nothing is read yet: i reads a folder"),
         };
-        self.request(Pending::KbSynced, Request::KbSync { roots, machine });
+        self.request(Pending::KbSynced, Request::KbSync { roots, machine, confirm_removal: false });
+    }
+
+    /// `P`, `kb.place`: whose agents see the selected root (KB6.5). The pick offers each
+    /// profile, every profile and the rules again; for a held root whose owner has other held
+    /// roots, each profile for all of them too.
+    pub(super) fn sources_place(&mut self) {
+        let shown = self.library().is_some_and(|l| l.tab == Tab::Sources);
+        let Some(l) = self.library() else { return };
+        let Some(r) = l.root().cloned() else {
+            if !shown {
+                self.library_tab(Tab::Sources);
+            }
+            return self.toast("select what to place here, then P");
+        };
+        if let Some(own) = &r.root.profile {
+            let how = match r.root.kind {
+                RootKind::Project => "pinned to",
+                _ => "read for",
+            };
+            return self.toast(format!("{} is {how} profile {own}: that says whose it is", r.root.name));
+        }
+        let owner = r.root.options.facts.owner.clone();
+        let group: Vec<String> = match (&owner, r.held()) {
+            (Some(o), Some(_)) => l
+                .sources
+                .iter()
+                .filter(|x| x.held().is_some() && x.root.options.facts.owner.as_ref() == Some(o))
+                .map(|x| x.root.id.clone())
+                .collect(),
+            _ => Vec::new(),
+        };
+        let machine = l.far();
+        let item = |label: String, detail: String, value: String| Item {
+            label,
+            detail,
+            key: None,
+            target: Target::Path(value.into()),
+        };
+        let mut items: Vec<Item> = self
+            .profiles
+            .iter()
+            .map(|p| item(p.name.clone(), p.label.clone(), p.name.clone()))
+            .collect();
+        items.push(item(PLACE_ALL.into(), "every profile's agents".into(), PLACE_ALL.into()));
+        items.push(item(
+            "auto".into(),
+            "the profiles' rules (`match`): held while none, or several, take it".into(),
+            "auto".into(),
+        ));
+        if group.len() > 1 {
+            let o = owner.unwrap_or_default();
+            for p in &self.profiles {
+                items.push(item(
+                    format!("{} · all {} held of {o}", p.name, group.len()),
+                    p.label.clone(),
+                    format!("{GROUP}{}", p.name),
+                ));
+            }
+            items.push(item(
+                format!("{PLACE_ALL} · all {} held of {o}", group.len()),
+                "every profile's agents".into(),
+                format!("{GROUP}{PLACE_ALL}"),
+            ));
+        }
+        let title = format!("Whose agents see {}? ({})", r.root.name, seen(&r));
+        self.overlay = Some(Overlay::Picker {
+            palette: Palette::new(title, items),
+            purpose: Purpose::KbPlace { root: r.root.id.clone(), group, machine },
+        });
+    }
+
+    /// A profile was picked for a root (or `group:` and one for every held root of its owner).
+    pub(crate) fn sources_placed_pick(
+        &mut self,
+        root: String,
+        group: Vec<String>,
+        machine: Option<String>,
+        value: &str,
+    ) {
+        let (roots, profile) = match value.strip_prefix(GROUP) {
+            Some(p) => (group, p.to_owned()),
+            None => (vec![root], value.to_owned()),
+        };
+        for root in roots {
+            let req = Request::KbPlace { root, profile: profile.clone(), machine: machine.clone() };
+            self.request(Pending::KbPlaced, req);
+        }
+    }
+
+    /// A root was placed: said, and the list asked for again.
+    pub(crate) fn sources_placed(&mut self, r: &KbRootInfo) {
+        self.toast(format!("{}: {}", r.root.name, seen(r)));
+        self.library_news();
+    }
+
+    /// `p`: remove what a pass kept of the selected root for you to confirm (KB6.7).
+    pub(super) fn sources_confirm(&mut self) {
+        let shown = self.library().is_some_and(|l| l.tab == Tab::Sources);
+        let Some(l) = self.library() else { return };
+        let Some(r) = l.root() else {
+            if !shown {
+                self.library_tab(Tab::Sources);
+            }
+            return self.toast("select what waits to be removed here, then p");
+        };
+        if r.waiting() == 0 {
+            return self.toast(format!("nothing of {} waits to be removed", r.root.name));
+        }
+        let (roots, machine) = (vec![r.root.id.clone()], l.far());
+        self.request(Pending::KbSynced, Request::KbSync { roots, machine, confirm_removal: true });
     }
 
     /// `x`, `kb.remove`: stop reading the selected root. The daemon says what goes, and asks.

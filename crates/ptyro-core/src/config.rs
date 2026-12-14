@@ -739,6 +739,9 @@ pub struct Kb {
     pub code: bool,
     /// Commit messages are read.
     pub commits: bool,
+    /// A repository's checkout is read only while it is on its default branch (KB6.4): on
+    /// another one, what was read on the default branch is kept.
+    pub default_branch_only: bool,
     /// How often every project and folder is looked at again (`1h`).
     pub sync_every: String,
     /// What is kept of your shells (§25.6.5): `off` nothing, `commands` the command lines you
@@ -769,6 +772,7 @@ impl Default for Kb {
             comments: true,
             code: false,
             commits: true,
+            default_branch_only: true,
             sync_every: "1h".into(),
             shell: "commands".into(),
             shell_skip: KB_SHELL_SKIP.iter().map(|w| (*w).to_owned()).collect(),

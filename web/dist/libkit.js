@@ -185,6 +185,34 @@ export function found(chunks, text) {
 export const conversation = (uri) => uri.slice(uri.lastIndexOf("/") + 1);
 export const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 export const bytes = (n) => (n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+/// Why a root is held, seen by no agent (KB6.5): `""` when it isn't.
+export const rootHeld = (r) => r.options?.facts?.held ?? "";
+/// How many of its items a read kept for you to confirm their removal (KB6.7).
+export const rootWaiting = (r) => r.options?.facts?.waiting ?? 0;
+/// Whose agents see what a root holds, in words.
+export function rootSeen(r) {
+    const held = rootHeld(r);
+    if (held)
+        return `no agent: held, ${held}`;
+    if (!r.seen_by || r.seen_by === "all")
+        return "every profile's agents";
+    return `profile ${r.seen_by}'s agents`;
+}
+/// The Sources list as it is shown: the held roots first, by who owns their remote ("Place
+/// them"), then the rest as the computer lists them.
+export function placeGroups(roots) {
+    const by = new Map();
+    for (const r of roots.filter((x) => rootHeld(x))) {
+        const o = r.options?.facts?.owner ?? "";
+        by.set(o, [...(by.get(o) ?? []), r]);
+    }
+    const held = [...by.entries()].sort(([a], [b]) => (a || "\uffff").localeCompare(b || "\uffff"));
+    return { held, rest: roots.filter((x) => !rootHeld(x)) };
+}
+/// `kb place ROOT PROFILE` (`all`: every profile's; `auto`: the profiles' rules again).
+export const placeRequest = (root, profile, machine = "") => ({ t: "kb_place", root, profile, ...far(machine) });
+/// `kb sync ROOT --confirm-removal`: what a read kept for you is removed.
+export const confirmRequest = (root, machine = "") => ({ t: "kb_sync", roots: [root], confirm_removal: true, ...far(machine) });
 /// The machine a pick names, as a request carries it: none for this computer.
 const far = (machine) => (machine && machine !== "here" ? { machine } : {});
 /// What the Sources tab asks: this computer's roots, or a linked machine's.
@@ -203,6 +231,10 @@ export function rootState(r, since) {
         return "failing";
     if (r.state === "syncing")
         return "being read";
+    if (rootHeld(r))
+        return "held";
+    if (rootWaiting(r))
+        return `${rootWaiting(r)} to remove`;
     return r.synced_ms ? `read ${since(r.synced_ms)} ago` : "not read yet";
 }
 /// It is missing or could not be read.

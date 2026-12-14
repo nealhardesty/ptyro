@@ -219,9 +219,51 @@ export const bytes = (n: number): string => (n >= 1 << 20 ? `${(n / (1 << 20)).t
 export interface Root {
   id: string; name: string; kind: string; path: string; state: string; error?: string | null;
   project_name?: string | null; profile?: string | null; added_ms?: number | null; synced_ms?: number | null;
-  options?: { include?: string[]; exclude?: string[]; comments?: boolean | null; code?: boolean | null; commits?: boolean | null; once?: boolean };
+  options?: {
+    include?: string[]; exclude?: string[]; comments?: boolean | null; code?: boolean | null; commits?: boolean | null; once?: boolean;
+    /// Whose agents see it, as you placed it (KB6.5): a profile, or `all`.
+    place?: string | null;
+    /// What the reads found: why it is held, who owns its remote, what waits to be removed.
+    facts?: { held?: string | null; owner?: string | null; waiting?: number; off_branch?: [string, string] | null; branch_read_ms?: number | null };
+  };
   files: number; commits: number; chunks: number; progress?: [number, number] | null; removing?: boolean;
+  /// Whose agents see what it holds: a profile, `all`, or none while it is held.
+  seen_by?: string | null;
 }
+
+/// Why a root is held, seen by no agent (KB6.5): `""` when it isn't.
+export const rootHeld = (r: Root): string => r.options?.facts?.held ?? "";
+
+/// How many of its items a read kept for you to confirm their removal (KB6.7).
+export const rootWaiting = (r: Root): number => r.options?.facts?.waiting ?? 0;
+
+/// Whose agents see what a root holds, in words.
+export function rootSeen(r: Root): string {
+  const held = rootHeld(r);
+  if (held) return `no agent: held, ${held}`;
+  // (A daemon from before KB6 says no `seen_by`: the root's own profile, else every one.)
+  const p = r.seen_by ?? r.profile;
+  if (!p || p === "all") return "every profile's agents";
+  return `profile ${p}'s agents`;
+}
+
+/// The Sources list as it is shown: the held roots first, by who owns their remote ("Place
+/// them"), then the rest as the computer lists them.
+export function placeGroups(roots: Root[]): { held: [string, Root[]][]; rest: Root[] } {
+  const by = new Map<string, Root[]>();
+  for (const r of roots.filter((x) => rootHeld(x))) {
+    const o = r.options?.facts?.owner ?? "";
+    by.set(o, [...(by.get(o) ?? []), r]);
+  }
+  const held = [...by.entries()].sort(([a], [b]) => (a || "\uffff").localeCompare(b || "\uffff"));
+  return { held, rest: roots.filter((x) => !rootHeld(x)) };
+}
+
+/// `kb place ROOT PROFILE` (`all`: every profile's; `auto`: the profiles' rules again).
+export const placeRequest = (root: string, profile: string, machine = ""): Record<string, unknown> => ({ t: "kb_place", root, profile, ...far(machine) });
+
+/// `kb sync ROOT --confirm-removal`: what a read kept for you is removed.
+export const confirmRequest = (root: string, machine = ""): Record<string, unknown> => ({ t: "kb_sync", roots: [root], confirm_removal: true, ...far(machine) });
 
 /// The machine a pick names, as a request carries it: none for this computer.
 const far = (machine: string | undefined): { machine?: string } => (machine && machine !== "here" ? { machine } : {});
@@ -239,6 +281,8 @@ export function rootState(r: Root, since: (ms: number) => string): string {
   if (r.state === "missing") return "missing";
   if (r.state === "error") return "failing";
   if (r.state === "syncing") return "being read";
+  if (rootHeld(r)) return "held";
+  if (rootWaiting(r)) return `${rootWaiting(r)} to remove`;
   return r.synced_ms ? `read ${since(r.synced_ms)} ago` : "not read yet";
 }
 

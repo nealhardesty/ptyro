@@ -50,7 +50,7 @@ async fn ingest(d: &Arc<Daemon>, spec: RootSpec) -> (KbRootInfo, KbPlan) {
 
 async fn sync(d: &Arc<Daemon>, roots: &[&str]) -> u32 {
     let roots = roots.iter().map(|r| (*r).to_owned()).collect();
-    let n = match ask(d, Request::KbSync { roots, machine: None }).await.unwrap() {
+    let n = match ask(d, Request::KbSync { roots, machine: None, confirm_removal: false }).await.unwrap() {
         Reply::KbSynced { roots, .. } => roots,
         r => panic!("{r:?}"),
     };
@@ -284,7 +284,7 @@ async fn what_is_refused_and_one_file_alone() {
     assert_eq!(sync(&d, &[]).await, 1, "only the plan");
     assert_eq!(sync(&d, &["Other.md"]).await, 1);
     let e =
-        ask(&d, Request::KbSync { roots: vec!["nope".into()], machine: None }).await.unwrap_err();
+        ask(&d, Request::KbSync { roots: vec!["nope".into()], machine: None, confirm_removal: false }).await.unwrap_err();
     assert!(e.message.contains("plan"), "{}", e.message);
     // (1.60) Asked of this machine by its word, it is this machine's; a machine that isn't
     // linked is said, with the ones there are.
@@ -638,8 +638,10 @@ async fn the_innermost_root_owns_a_file_and_a_project_kept_out_is_in_no_root() {
         Some((root.name, it.profile, it.id))
     };
 
-    // The folder around it, read for every profile, before the project is a root.
+    // The folder around it, read for every profile, before the project is a root. (With
+    // two profiles and no rule that takes it, it would be held: you place it, KB6.5.)
     ingest(&d, spec(&work)).await;
+    place(&d, "work", "all").await;
     assert_eq!(files(&d).await, ["acme/README.md", "acme/src/lib.rs", "notes.md"]);
     let (name, profile, _) = whose(&acme.join("README.md")).await.unwrap();
     assert_eq!((name.as_str(), profile), ("work", None));
@@ -765,4 +767,302 @@ fn a_failing_roots_line_names_it_in_one_word() {
             "own: locked (`ptyro doctor` says more)",
         ]
     );
+}
+
+// ── KB6: dated by the last commit, the default branch, placed or held, a removal that waits ──
+
+/// git with its dates set: what a commit made then.
+fn git_at(dir: &Path, when: &str, args: &[&str]) {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
+        .args(["-c", "init.defaultBranch=main", "-c", "commit.gpgsign=false"])
+        .args(args)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_AUTHOR_DATE", when)
+        .env("GIT_COMMITTER_DATE", when)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+}
+
+/// A repository on `main` with one commit of `files`, made at `when`.
+fn repo(dir: &Path, when: &str, files: &[(&str, &str)]) {
+    std::fs::create_dir_all(dir).unwrap();
+    git(dir, &["init", "-q"]);
+    for (rel, text) in files {
+        put(dir, rel, text);
+    }
+    git_at(dir, when, &["add", "."]);
+    git_at(dir, when, &["commit", "-q", "-m", "first"]);
+}
+
+async fn place(d: &Arc<Daemon>, root: &str, profile: &str) -> KbRootInfo {
+    let req = Request::KbPlace { root: root.into(), profile: profile.into(), machine: None };
+    let placed = match ask(d, req).await.unwrap() {
+        Reply::KbPlaced { root } => root,
+        r => panic!("{r:?}"),
+    };
+    d.kb_idle().await;
+    placed
+}
+
+/// What a search as `profile`'s agents see it finds (the wall of §25.9).
+async fn found_as(d: &Arc<Daemon>, profile: &str, query: &str) -> Vec<String> {
+    let mut req = search(query);
+    if let Request::KbSearch { profile: p, .. } = &mut req {
+        *p = Some(profile.to_owned());
+    }
+    match ask(d, req).await.unwrap() {
+        Reply::KbHits { hits, .. } => hits.into_iter().filter_map(|h| h.title).collect(),
+        r => panic!("{r:?}"),
+    }
+}
+
+async fn root_named(d: &Arc<Daemon>, name: &str) -> KbRootInfo {
+    roots(d).await.into_iter().find(|r| r.root.name == name).unwrap()
+}
+
+const DAY: u64 = 86_400_000;
+
+/// KB6.6: a file is dated by the last commit that changed it, so `since:` finds what changed
+/// this week and not what was checked out this week; a change not committed takes its time.
+#[tokio::test]
+async fn files_are_dated_by_their_last_commit() {
+    let t = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let d = daemon(&t, "[kb]\nprojects = false\ncommits = false\n");
+    let dir = canon(&home).join("repo");
+    repo(
+        &dir,
+        "2020-01-02T00:00:00Z",
+        &[("old.md", "# Old\n\nthe dodo's map\n"), ("new.md", "# New\n\nthe quokka's map\n")],
+    );
+    put(&dir, "new.md", "# New\n\nthe quokka's map, again\n");
+    let week_ago = format!("{} +0000", (now_ms() - 2 * DAY) / 1000);
+    git_at(&dir, &week_ago, &["commit", "-q", "-am", "again"]);
+    ingest(&d, spec(&dir)).await;
+    let at = async |rel: &str| item(&d, &dir.join(rel)).await.unwrap().0.ended_ms.unwrap();
+    assert_eq!(at("old.md").await, 1_577_923_200_000);
+    let new = at("new.md").await;
+    assert!(new.abs_diff(now_ms() - 2 * DAY) < 5_000, "{new}");
+    // `since:7d` finds the one that changed this week, though both were read now.
+    assert_eq!(found(&d, "map since:7d").await, ["new.md"]);
+    assert_eq!(found(&d, "map before:30d").await, ["old.md"]);
+    // A change that isn't committed: its own time. Committed later: its commit's.
+    put_later(&dir, "old.md", "# Old\n\nthe dodo's map, redrawn\n");
+    sync(&d, &[]).await;
+    assert!(at("old.md").await > now_ms() - DAY);
+    git_at(&dir, "2021-03-04T00:00:00Z", &["commit", "-q", "-am", "redrawn"]);
+    sync(&d, &[]).await;
+    assert_eq!(at("old.md").await, 1_614_816_000_000);
+}
+
+/// KB6.4: a checkout on another branch keeps what was read on its default one, and says so;
+/// back on it, it is read again. One never read on its default branch has its paths only.
+#[tokio::test]
+async fn a_checkout_is_read_on_its_default_branch_only() {
+    let t = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let d = daemon(&t, "[kb]\nprojects = false\ncommits = false\n");
+    let dir = canon(&home).join("repo");
+    repo(&dir, "2024-01-01T00:00:00Z", &[("README.md", "# Repo\n\nthe capybara's den\n")]);
+    ingest(&d, spec(&dir)).await;
+    assert_eq!(found(&d, "capybara").await, ["README.md"]);
+
+    git(&dir, &["checkout", "-q", "-b", "feat/x"]);
+    put_later(&dir, "README.md", "# Repo\n\nthe ocelot's den\n");
+    put(&dir, "lynx.md", "# Lynx\n\nhalf done\n");
+    git(&dir, &["add", "."]);
+    git(&dir, &["commit", "-q", "-m", "wip"]);
+    sync(&d, &[]).await;
+    assert_eq!(found(&d, "capybara").await, ["README.md"], "kept as of main");
+    assert!(found(&d, "ocelot").await.is_empty());
+    assert_eq!(files(&d).await, ["README.md"]);
+    let r = root_named(&d, "repo").await;
+    let note = r.root.error.clone().unwrap_or_default();
+    assert!(note.starts_with("on feat/x: kept as of main, "), "{note}");
+    assert_eq!(r.root.options.facts.off_branch, Some(("feat/x".into(), "main".into())));
+
+    // Back on main: read again, and nothing said.
+    git(&dir, &["checkout", "-q", "main"]);
+    put_later(&dir, "README.md", "# Repo\n\nthe capybara's den, swept\n");
+    sync(&d, &[]).await;
+    assert_eq!(found(&d, "swept").await, ["README.md"]);
+    let r = root_named(&d, "repo").await;
+    assert_eq!((r.root.error.as_deref(), r.root.options.facts.off_branch.clone()), (None, None));
+
+    // Switched off, a branch is read as it is.
+    git(&dir, &["checkout", "-q", "feat/x"]);
+    super::super::search::tests::set_config(
+        &d,
+        "[kb]\nprojects = false\ncommits = false\ndefault_branch_only = false\n",
+    );
+    sync(&d, &[]).await;
+    assert_eq!(found(&d, "lynx").await, ["lynx.md"]);
+    git(&dir, &["checkout", "-q", "main"]);
+
+    // Never read on its default branch: the names of its files, not their text.
+    let other = canon(&home).join("other");
+    repo(&other, "2024-01-01T00:00:00Z", &[("Guide.md", "# Guide\n\nthe tapir's path\n")]);
+    git(&other, &["checkout", "-q", "-b", "side"]);
+    super::super::search::tests::set_config(&d, "[kb]\nprojects = false\ncommits = false\n");
+    ingest(&d, spec(&other)).await;
+    assert!(found(&d, "tapir").await.is_empty());
+    assert_eq!(found(&d, "guide").await, ["Guide.md"]);
+    let note = root_named(&d, "other").await.root.error.unwrap_or_default();
+    assert_eq!(note, "on side: only its files' names are read until it is on main");
+    git(&other, &["checkout", "-q", "main"]);
+    sync(&d, &["other"]).await;
+    assert_eq!(found(&d, "tapir").await, ["Guide.md"]);
+}
+
+/// KB6.5: with more than one profile, a root of nobody's pin takes the profile whose rules
+/// match it; one that none or several match is held: in no agent's search, seen unwalled,
+/// marked. Your choice outlives a pass, and `auto` gives it back to the rules.
+#[tokio::test]
+async fn a_root_is_placed_by_the_rules_or_held() {
+    let t = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let base = canon(&home);
+    let config = format!(
+        "[kb]\nprojects = false\ncommits = false\n\
+         [profiles.work]\nmatch = {{ paths = [\"{0}/work/**\"] }}\n\
+         [profiles.club]\nmatch = {{ paths = [\"{0}/shared/**\"] }}\n\
+         [profiles.home]\nmatch = {{ paths = [\"{0}/shared/**\"] }}\n",
+        base.display()
+    );
+    let d = daemon(&t, &config);
+    put(&base.join("work/acme"), "README.md", "# Acme\n\nthe wombat invoice\n");
+    put(&base.join("loose"), "README.md", "# Loose\n\nthe numbat diary\n");
+    put(&base.join("shared/club"), "README.md", "# Club\n\nthe bilby rota\n");
+    for dir in ["work/acme", "loose", "shared/club"] {
+        ingest(&d, spec(&base.join(dir))).await;
+    }
+    // One rule: that profile's. None: held. Two: held, naming both.
+    let acme = root_named(&d, "acme").await;
+    assert_eq!((acme.seen_by.as_deref(), acme.held()), (Some("work"), None));
+    let loose = root_named(&d, "loose").await;
+    assert_eq!(loose.seen_by, None);
+    assert_eq!(loose.held(), Some("no profile's rules (`match`) take it"));
+    assert!(loose.root.error.as_deref().unwrap().starts_with("held: no profile's rules"));
+    let club = root_named(&d, "club").await;
+    assert!(club.held().unwrap().contains("club, home"), "{:?}", club.held());
+
+    // An agent of `work` finds its own and nothing held; you find all three.
+    assert_eq!(found_as(&d, "work", "wombat").await, ["README.md"]);
+    assert!(found_as(&d, "work", "numbat").await.is_empty());
+    assert!(found_as(&d, "home", "bilby").await.is_empty());
+    assert_eq!(found(&d, "numbat").await, ["README.md"]);
+    let (it, _) = item(&d, &base.join("loose/README.md")).await.unwrap();
+    assert_eq!(it.profile.as_deref(), Some(HELD));
+    // A held root is not in a profile's list of roots either.
+    let walled = d.kb_roots(Some(&KbScope { profile: Some("work".into()), ..KbScope::default() }));
+    let names: Vec<String> = walled.await.unwrap().into_iter().map(|r| r.root.name).collect();
+    assert_eq!(names, ["acme"]);
+
+    // Placed by you: at once, nothing read again, and it outlives a pass.
+    let before = it.id.clone();
+    let placed = place(&d, "loose", "home").await;
+    assert_eq!((placed.seen_by.as_deref(), placed.held()), (Some("home"), None));
+    assert_eq!(found_as(&d, "home", "numbat").await, ["README.md"]);
+    sync(&d, &[]).await;
+    let (it, _) = item(&d, &base.join("loose/README.md")).await.unwrap();
+    assert_eq!((it.profile.as_deref(), it.id), (Some("home"), before));
+    assert_eq!(root_named(&d, "loose").await.root.error, None);
+    // Every profile's.
+    place(&d, "club", "all").await;
+    assert_eq!(found_as(&d, "work", "bilby").await, ["README.md"]);
+    assert_eq!(root_named(&d, "club").await.seen_by.as_deref(), Some(PLACE_ALL));
+    // Back to the rules: held again.
+    place(&d, "club", "auto").await;
+    assert!(found_as(&d, "work", "bilby").await.is_empty());
+    // A profile that isn't one is refused with the ones there are.
+    let req = Request::KbPlace { root: "club".into(), profile: "nope".into(), machine: None };
+    let e = ask(&d, req).await.unwrap_err();
+    assert!(e.message.contains("work") && e.message.contains("`all`"), "{}", e.message);
+    // A root that isn't one is said.
+    let e = d.kb_place_root("missing", "all").await.unwrap_err();
+    assert!(e.message.contains("missing"), "{}", e.message);
+
+    // With one profile there is nobody to keep it from.
+    let t2 = tempfile::tempdir().unwrap();
+    let d2 = daemon(&t2, "[kb]\nprojects = false\n");
+    ingest(&d2, spec(&base.join("loose"))).await;
+    let r = root_named(&d2, "loose").await;
+    assert_eq!((r.seen_by.as_deref(), r.held()), (Some(PLACE_ALL), None));
+}
+
+/// The owner of a remote, which "Place them" groups held roots by.
+#[test]
+fn a_remotes_owner() {
+    for (url, owner) in [
+        ("git@github.com:acme/app.git", Some("github.com/acme")),
+        ("https://github.com/acme/app", Some("github.com/acme")),
+        ("https://user@GitHub.com/acme/app.git", Some("github.com/acme")),
+        ("ssh://git@gitlab.example.com:2222/team/app", Some("gitlab.example.com/team")),
+        ("/srv/git/app.git", None),
+        ("../app", None),
+        ("https://github.com/acme", None),
+    ] {
+        assert_eq!(remote_owner(url).as_deref(), owner, "{url}");
+    }
+}
+
+/// KB6.7: a pass that would remove more than 50 items of a root, and more than a quarter
+/// of it, keeps them until you confirm; a smaller removal doesn't wait.
+#[tokio::test]
+async fn a_large_removal_waits_for_you() {
+    let t = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let d = daemon(&t, "[kb]\nprojects = false\n");
+    let dir = canon(&home).join("notes");
+    for i in 0..80 {
+        put(&dir, &format!("n{i:02}.md"), &format!("# Note {i}\n\nthe kakapo count {i}\n"));
+    }
+    ingest(&d, spec(&dir)).await;
+    assert_eq!(files(&d).await.len(), 80);
+    // A few go: at once.
+    for i in 0..10 {
+        std::fs::remove_file(dir.join(format!("n{i:02}.md"))).unwrap();
+    }
+    sync(&d, &[]).await;
+    assert_eq!(files(&d).await.len(), 70);
+    assert_eq!(root_named(&d, "notes").await.waiting(), 0);
+    // Most go: kept, and said.
+    for i in 10..75 {
+        std::fs::remove_file(dir.join(format!("n{i:02}.md"))).unwrap();
+    }
+    sync(&d, &[]).await;
+    assert_eq!(files(&d).await.len(), 70);
+    let r = root_named(&d, "notes").await;
+    assert_eq!(r.waiting(), 65);
+    assert_eq!(
+        r.root.error.as_deref(),
+        Some("waiting to remove 65 files: `ptyro kb sync notes --confirm-removal`")
+    );
+    // Another pass waits still; a new file is read meanwhile.
+    put(&dir, "fresh.md", "# Fresh\n\nthe takahe\n");
+    sync(&d, &[]).await;
+    assert_eq!(files(&d).await.len(), 71);
+    assert_eq!(found(&d, "takahe").await, ["fresh.md"]);
+    // Confirmed: gone, and nothing waits.
+    let req = Request::KbSync { roots: vec!["notes".into()], machine: None, confirm_removal: true };
+    ask(&d, req).await.unwrap();
+    d.kb_idle().await;
+    assert_eq!(files(&d).await.len(), 6);
+    let r = root_named(&d, "notes").await;
+    assert_eq!((r.waiting(), r.root.error.as_deref()), (0, None));
+    assert!(!r.root.options.facts.confirmed, "spent");
+    // Nothing waits: a confirmation says so.
+    let req = Request::KbSync { roots: vec!["notes".into()], machine: None, confirm_removal: true };
+    let e = ask(&d, req).await.unwrap_err();
+    assert!(e.message.contains("nothing of notes waits"), "{}", e.message);
+    // A folder that is gone is still missing, its items kept.
+    std::fs::remove_dir_all(&dir).unwrap();
+    sync(&d, &[]).await;
+    let r = root_named(&d, "notes").await;
+    assert_eq!((r.root.state, r.files), (RootState::Missing, 6));
 }

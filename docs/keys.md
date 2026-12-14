@@ -202,13 +202,19 @@ in your editor, `x` deletes it (the daemon asks first: its file goes), `/` searc
 **The Sources tab** (`3`, `kb.sources`) lists what is read into the knowledge base: every
 project (by itself, for as long as ptyro has it) and every folder or file you gave, each with
 what it holds, when it was last read, what went wrong, and how far a read of it is (it follows
-the read as it happens). The selected one is beside the list in full.
+the read as it happens). The selected one is beside the list in full. **Place them**, first
+when there is any: the projects and folders that no profile's rules (`match`) place, or that
+several do, under who owns their remote. They are held: no agent sees them until you say whose
+they are (`P`). A repository on another branch than its default one says so, and keeps what
+was read on the default branch (`kb.default_branch_only`).
 
 | Key | Does |
 |---|---|
 | `i` | read a folder or a file (`kb.ingest`): where it is (a path to type, here, or a repository found on this computer), then a form with every option `ptyro ingest` takes: name, project, whose agents may see it, only and not (globs), comments, code, commits, only now, and the machine when one is linked |
 | `s` (or `⏎`) / `S` | look at the selected one again now / at all of them, and the notes folder (`kb.sync`) |
 | `x` | stop reading it and drop what was kept of it (`kb.remove`): the daemon says what goes and asks. Your files aren't touched. A project's own root stays for as long as the project does |
+| `P` | whose agents see it (`kb.place`): a profile, every profile (`all`), or the profiles' rules again (`auto`); on a held one, also "all N held of its owner" at once. A project pinned to a profile, or a folder read for one, says so instead |
+| `p` | remove what a read kept because so much of it was gone at once (`kb.confirm`; the row says "N to remove: p") |
 | `b` | read what your agents kept before ptyro did (`kb.backfill`): whose, which profile's, how far back, or only count; it counts first and asks |
 | `t` | keep agent sessions as they happen, or stop (`kb.sessions`) |
 | `c` | keep the commands you run in your shells, or stop (`kb.shell`: `commands` or `off`) |
@@ -223,7 +229,8 @@ gone to (`r`) and forgotten there; a machine that didn't answer is named under t
 
 **Switched off** (`[kb] enabled = false`), the Library says so and `⏎` switches it on. The
 actions (`kb.open`, `kb.search`, `kb.recent`, `kb.history`, `kb.show`, `kb.forget`, `kb.status`,
-`kb.enable`, `kb.notes`, `kb.note`, `kb.sync`, `kb.sources`, `kb.ingest`, `kb.backfill`, `kb.remove`) are in the palette, and `Ctrl-Q .` in the Library lists them. `kb.show` and
+`kb.enable`, `kb.notes`, `kb.note`, `kb.sync`, `kb.sources`, `kb.ingest`, `kb.backfill`, `kb.remove`,
+`kb.place`, `kb.confirm`) are in the palette, and `Ctrl-Q .` in the Library lists them. `kb.show` and
 `kb.forget` from the palette, with nothing selected, ask for an address. The keys inside the
 Library are fixed; `Ctrl-Q L` itself is rebound like any other (`L = "kb.open"` in `[keys]`).
 

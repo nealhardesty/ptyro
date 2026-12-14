@@ -160,7 +160,14 @@ What is made of a file:
 
 And of a repository, **its commits** (`[kb] commits`, `--no-commits`): the message and the
 names of the files each changed, the newest 5,000 of its main branch at first, then the new
-ones.
+ones. A file of a repository is dated by its last commit (one you haven't committed yet, by
+its own time), so `since:7d` and the history place a document on the day it changed.
+
+**Only on its default branch** (`[kb] default_branch_only`, on). A repository is read while
+its checkout is on `main` (or `master`, or whatever its remote calls its default branch).
+Unpushed commits are fine. Switched to `feat/x`, it is not read: what was read on `main`
+stays, and the root says "on feat/x: kept as of main, 2h ago". Back on `main`, it is read
+again. One first seen on another branch has only its files' names read until then.
 
 **Which files.** In a git repository, what git tracks and what it would add: nothing that
 `.gitignore` ignores. Elsewhere, everything but hidden folders and `node_modules`, `target`,
@@ -176,9 +183,26 @@ found), and on `ptyro kb sync`. Only files whose time or size changed are read. 
 gone, or renamed, leaves. A folder that is gone is `missing`: what was read of it stays until
 it is back or you remove it. `--once` reads now and never again.
 
-**Whose it is.** A folder belongs to every profile unless you say `--profile work`; a project
-to the profile it is pinned to, else to every profile. An agent of another profile never
-finds it.
+**A large removal waits for you.** When a look would remove more than 50 files of a root,
+and more than a quarter of it, at once (a drive not mounted right, a checkout in the middle
+of something), it keeps them and says "waiting to remove N files". `ptyro kb sync NAME
+--confirm-removal` (`p` in the Sources tab; Remove the N that went… on the web) removes them.
+
+**Whose it is.** A project belongs to the profile it is pinned to; a folder, to the one you
+say with `--profile work`. Otherwise **the profiles' rules place it**: the profile whose
+`match` takes its remote and its path (as a session started there would) is its owner. With
+only one profile, it is every profile's. When no profile's rules take it, or several do, it
+is **held**: you see it, no agent finds it, until you say whose it is:
+
+```sh
+ptyro kb place wow8 work      # profile work's agents see it
+ptyro kb place wow8 all       # every profile's agents do
+ptyro kb place wow8 auto      # the rules again
+```
+
+The Sources tab (TUI and web) lists the held ones first, under **Place them**, by who owns
+their remote (`github.com/acme`), so one choice can place all of an owner's (`P` in the TUI;
+Place all N… on the web). An agent of another profile never finds what is another's.
 
 **A repository's own say**, in its `.ptyro.toml`:
 
@@ -483,6 +507,7 @@ Settings → Knowledge in the TUI and on the web; `[kb]` in the config.
 | `code` | on: source code is read too, found by its words. It makes `kb.db` several times larger |
 | `commits` | off: commit messages are not read |
 | `sync_every` | how often every project and folder is looked at again (`1h`) |
+| `default_branch_only` | off: a repository is read on whatever branch its checkout is on |
 | `[agents.NAME] kb` | off: nothing of this agent's sessions, and no tools for it |
 | `[knowledge] enabled` in a repository's `.ptyro.toml` | off: nothing of this project. A repository can keep itself out, never in |
 | `[knowledge] comments`, `commits`, `include`, `exclude` there | narrow what is read of this project; `code = true` reads its code too |

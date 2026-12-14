@@ -215,6 +215,26 @@ pub enum KbCmd {
         /// A linked machine's instead of this computer's
         #[arg(long, value_name = "MACHINE", add = ArgValueCandidates::new(complete::machines))]
         machine: Option<String>,
+        /// Remove what a read kept because so much of it was gone at once (`kb ls` says
+        /// "waiting to remove"): of the roots named, or of every one that waits
+        #[arg(long)]
+        confirm_removal: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Say whose agents see a project or folder that has no profile of its own: a profile, or
+    /// `all` for every profile's (`auto`: the profiles' `match` rules again). One that the
+    /// rules can't place is held, seen by no agent, until you do
+    Place {
+        /// Its name from `ptyro kb ls`, or its path
+        #[arg(value_name = "ROOT")]
+        root: String,
+        /// A profile, `all`, or `auto`
+        #[arg(value_name = "PROFILE", add = ArgValueCandidates::new(complete::profiles))]
+        profile: String,
+        /// A linked machine's instead of this computer's
+        #[arg(long, value_name = "MACHINE", add = ArgValueCandidates::new(complete::machines))]
+        machine: Option<String>,
         #[arg(long)]
         json: bool,
     },
@@ -452,8 +472,11 @@ pub async fn run(ctx: &Ctx, cmd: Option<KbCmd>, json: bool) -> Result<i32, Error
         }
         KbCmd::Notes { project, wrote: who, json } => notes(ctx, project, who, json).await,
         KbCmd::Ls { machine, json } => crate::ingest::list(ctx, machine, json).await,
-        KbCmd::Sync { roots, machine, json } => {
-            crate::ingest::sync(ctx, roots, machine, json).await
+        KbCmd::Sync { roots, machine, confirm_removal, json } => {
+            crate::ingest::sync(ctx, roots, machine, confirm_removal, json).await
+        }
+        KbCmd::Place { root, profile, machine, json } => {
+            crate::ingest::place(ctx, root, profile, machine, json).await
         }
         KbCmd::Rm { root, machine, yes, json } => {
             crate::ingest::remove(ctx, root, machine, yes, json).await

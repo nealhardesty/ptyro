@@ -352,11 +352,17 @@ pub async fn list(ctx: &Ctx, machine: Option<String>, json: bool) -> Result<i32,
             (true, _) => "removing".to_owned(),
             (_, Some((done, of))) if of > 0 => format!("{done}/{of}"),
             (_, Some(_)) => "waiting".to_owned(),
+            _ if r.held().is_some() => "held".to_owned(),
             _ => r.root.state.to_string(),
         };
         let mut about = vec![holds(r)];
         about.extend(r.root.synced_ms.map(|t| format!("read {} ago", ago(t))));
-        about.extend(r.root.profile.as_ref().map(|p| format!("profile {p}")));
+        about.extend(
+            r.seen_by
+                .as_ref()
+                .filter(|p| *p != ptyro_core::kb::PLACE_ALL)
+                .map(|p| format!("profile {p}")),
+        );
         about.push(r.root.path.clone());
         println!(
             "{:wide$}  {:7}  {:8}  {}",
@@ -377,11 +383,12 @@ pub async fn sync(
     ctx: &Ctx,
     named: Vec<String>,
     machine: Option<String>,
+    confirm_removal: bool,
     json: bool,
 ) -> Result<i32, Error> {
     let c = ctx.connect(true).await?;
     let all_of_it = named.is_empty();
-    let req = Request::KbSync { roots: named.clone(), machine: machine.clone() };
+    let req = Request::KbSync { roots: named.clone(), machine: machine.clone(), confirm_removal };
     let (notes, changed, removed, n) = match ask(ctx, &c, req).await? {
         Reply::KbSynced { notes, changed, removed, roots } => (notes, changed, removed, roots),
         r => return Err(unexpected(r)),
@@ -424,6 +431,38 @@ pub async fn sync(
             }
             _ => println!("{name}: {}", holds(r)),
         }
+    }
+    Ok(0)
+}
+
+/// `ptyro kb place ROOT PROFILE|all|auto`.
+pub async fn place(
+    ctx: &Ctx,
+    root: String,
+    profile: String,
+    machine: Option<String>,
+    json: bool,
+) -> Result<i32, Error> {
+    let c = ctx.connect(true).await?;
+    let req = Request::KbPlace { root, profile, machine };
+    let r = match ask(ctx, &c, req).await? {
+        Reply::KbPlaced { root } => root,
+        r => return Err(unexpected(r)),
+    };
+    if json {
+        println!("{}", serde_json::to_string_pretty(&r).unwrap_or_default());
+        return Ok(0);
+    }
+    let name = printable(&r.root.name);
+    match (&r.seen_by, r.held()) {
+        (Some(p), _) if p == ptyro_core::kb::PLACE_ALL => {
+            println!("{name}: every profile's agents see it")
+        }
+        (Some(p), _) => println!("{name}: profile {}'s agents see it", printable(p)),
+        (None, why) => println!(
+            "{name}: held, seen by no agent: {}",
+            printable(why.unwrap_or("no profile's rules take it"))
+        ),
     }
     Ok(0)
 }

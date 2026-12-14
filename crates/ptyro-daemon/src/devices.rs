@@ -127,6 +127,8 @@ fn is_always(decision: &str) -> bool {
 pub fn needed(req: &Request) -> Scope {
     use Request::*;
     match req {
+        // Removing what a pass kept for you, and whose agents see a root (KB6.5, KB6.7).
+        KbSync { confirm_removal: true, .. } | KbPlace { .. } => Scope::Full,
         // The knowledge base (SPEC §25.11): a lost `read` token leaks it, as it leaks screens;
         // forgetting needs `full`.
         KbSearch { .. }

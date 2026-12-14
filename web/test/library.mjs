@@ -3,7 +3,7 @@
 // are in a text, an address's parts, what forgetting names, and the daemon's question.
 //   node web/test/library.mjs
 import assert from "node:assert/strict";
-import { PAGE, SHELL_OUTPUT_ASK, TIERS, asksFirst, byProject, clock, conversation, day, forgetAddr, found, historyRequest, historyText, ingestRequest, keepDraft, kindsOffered, lit, matched, noDraft, noFilters, noteDraft, noteRequest, notesRequest, offered, planLine, question, request, rootBad, rootBusy, rootHolds, rootReads, rootState, rootsRequest, saveRequest, searching, shellsKept, snippetParts, split, tagsOf, tiersOf, when, wroteBy } from "../dist/libkit.js";
+import { PAGE, SHELL_OUTPUT_ASK, TIERS, asksFirst, byProject, clock, conversation, day, forgetAddr, found, historyRequest, historyText, ingestRequest, keepDraft, kindsOffered, lit, matched, noDraft, noFilters, noteDraft, noteRequest, notesRequest, offered, planLine, question, request, rootBad, rootBusy, rootHeld, rootHolds, rootReads, rootSeen, rootState, rootWaiting, rootsRequest, placeGroups, placeRequest, confirmRequest, saveRequest, searching, shellsKept, snippetParts, split, tagsOf, tiersOf, when, wroteBy } from "../dist/libkit.js";
 
 const DAY = 86_400_000;
 const f = (o = {}) => ({ ...noFilters(), ...o });
@@ -131,6 +131,30 @@ assert.deepEqual(rootsRequest("laptop2"), { t: "kb_roots", machine: "laptop2" })
   assert.equal(rootReads(root()), "");
   assert.equal(rootReads(root({ options: { include: ["*.md"], exclude: ["drafts", "old"], comments: false, code: true, once: true } })),
     "no comments · code · only *.md · not drafts, old · read once");
+  // Held, and waiting (KB6.5, KB6.7): said where a read isn't under way.
+  const held = (o = {}, owner = "github.com/acme") => root({ seen_by: null, options: { facts: { held: "no profile's rules (`match`) take it", owner } }, synced_ms: 5, ...o });
+  assert.equal(rootState(held(), since), "held");
+  assert.equal(rootState(held({ progress: [1, 4] }), since), "reading 1 of 4");
+  assert.equal(rootHeld(held()), "no profile's rules (`match`) take it");
+  assert.equal(rootHeld(root()), "");
+  assert.equal(rootSeen(held()), "no agent: held, no profile's rules (`match`) take it");
+  assert.equal(rootSeen(root({ seen_by: "work" })), "profile work's agents");
+  assert.equal(rootSeen(root({ seen_by: "all" })), "every profile's agents");
+  assert.equal(rootSeen(root()), "every profile's agents");
+  assert.equal(rootSeen(root({ profile: "home" })), "profile home's agents", "a daemon from before KB6");
+  const waits = root({ synced_ms: 5, options: { facts: { waiting: 65 } } });
+  assert.equal(rootWaiting(waits), 65);
+  assert.equal(rootWaiting(root()), 0);
+  assert.equal(rootState(waits, since), "65 to remove");
+  // "Place them": the held ones by owner (no remote last), then the rest as listed.
+  const g = placeGroups([root({ name: "a" }), held({ name: "b" }, ""), held({ name: "c" }, "github.com/zed"), held({ name: "d" }), root({ name: "e" })]);
+  assert.deepEqual(g.held.map(([o, rs]) => [o, rs.map((r) => r.name)]), [["github.com/acme", ["d"]], ["github.com/zed", ["c"]], ["", ["b"]]]);
+  assert.deepEqual(g.rest.map((r) => r.name), ["a", "e"]);
+  assert.deepEqual(placeGroups([]), { held: [], rest: [] });
+  assert.deepEqual(placeRequest("R1", "work"), { t: "kb_place", root: "R1", profile: "work" });
+  assert.deepEqual(placeRequest("R1", "all", "laptop2"), { t: "kb_place", root: "R1", profile: "all", machine: "laptop2" });
+  assert.deepEqual(confirmRequest("R1"), { t: "kb_sync", roots: ["R1"], confirm_removal: true });
+  assert.deepEqual(confirmRequest("R1", "here"), { t: "kb_sync", roots: ["R1"], confirm_removal: true });
 }
 // What is kept of your shells: the commands first; what they print only where the commands
 // are kept, and only after it was said what that stores.
