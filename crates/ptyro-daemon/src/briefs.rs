@@ -584,7 +584,7 @@ impl Daemon {
         if cfg.home.briefs == BriefMode::Off {
             return Err("briefs disabled".into());
         }
-        let (profile, adapter, agent_name, header) = {
+        let (profile, adapter, agent_name, header, has_work) = {
             let m = s.meta.locked();
             if m.kind != SessionKind::Agent || m.place.private || m.place.unrecorded {
                 return Err("session ineligible for briefs".into());
@@ -592,7 +592,11 @@ impl Daemon {
             let adapter = m.adapter.clone().unwrap_or_else(|| "claude".into());
             let agent = m.place.agent.clone().unwrap_or_else(|| adapter.clone());
             let header = self.brief_metadata_header(&s, &m);
-            (m.place.profile.clone(), adapter, agent, header)
+            let has_work = m.first_prompt.is_some()
+                || m.last_reply.is_some()
+                || !m.steps.is_empty()
+                || !m.children.is_empty();
+            (m.place.profile.clone(), adapter, agent, header, has_work)
         };
 
         // Strictly profile-isolated env (session's own profile only!).
@@ -610,6 +614,11 @@ impl Daemon {
             }
             None => String::new(),
         };
+        // Nothing said or done yet (e.g. blocked on the folder-trust prompt before the first
+        // message): a model would only invent a goal, and that would be kept in `kb.db`.
+        if !has_work && transcript_text.trim().is_empty() {
+            return Err("nothing to summarize yet".into());
+        }
         let redacted_transcript = redactor.redact(&transcript_text).text;
         let budgeted = budget_head_tail(&redacted_transcript, HEAD_BYTES, TAIL_BYTES);
         let redacted_header = redactor.redact(&header).text;
@@ -998,6 +1007,33 @@ mod tests {
         );
         assert_eq!(s.meta.locked().brief_quota_high, Some(85));
         let _ = priv_s.kill(Some(9)).await;
+        let _ = s.kill(Some(9)).await;
+    }
+
+    #[tokio::test]
+    async fn no_brief_for_a_session_with_nothing_said_or_done() {
+        // A session blocked on the folder-trust prompt before its first message: no transcript
+        // turns, no prompt, no reply, no checklist. The model is never called, no brief is kept.
+        let dir = tempfile::tempdir().unwrap();
+        let d = test_daemon(dir.path(), Config::default());
+        let s = spawn_dummy_agent(&d, false);
+        let marker = dir.path().join("model-called");
+        let cmd = format!(
+            r#"touch '{}'; cat >/dev/null; printf '{{"goal":"Unknown: session transcript is empty","summary":"No work yet."}}'"#,
+            marker.display()
+        );
+        *d.briefs.test_cmd.locked() = Some(cmd);
+
+        assert!(d.maybe_queue_brief(&s, BriefTrigger::Blocked));
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while d.briefs.queued.locked().contains(&s.id) || s.meta.locked().brief_refreshing {
+            assert!(tokio::time::Instant::now() < deadline, "brief job did not finish in time");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(s.meta.locked().brief.is_none(), "no brief made from nothing");
+        assert!(!marker.exists(), "the model must not be called");
+
+        let _ = d.shutdown.send(true);
         let _ = s.kill(Some(9)).await;
     }
 

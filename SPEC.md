@@ -12447,7 +12447,9 @@ fast-model summarizer over the user's own installed agent CLI:
   3. Human returns after ≥20 min away (only for sessions with activity since departure).
   4. Explicit manual refresh (`Request::HomeRefreshBrief`, TUI `S`, Web button, CLI `--refresh`).
 - **Guardrails:** Strictly uses the **session's own profile** (never crosses work/personal);
-  skips `private` sessions (§25.7a); pauses auto-triggers when the profile's 5h usage meter ≥
+  skips `private` sessions (§25.7a); skips a session with nothing said or done yet (no turn in
+  its transcript, no first prompt, reply, checklist or subagent: one blocked on the folder-trust
+  prompt), so no model call invents a goal that `kb.db` would keep (fixed 2026-12-14); pauses auto-triggers when the profile's 5h usage meter ≥
   `home.brief_quota_limit` (default `85%`); any persisted brief snapshot enters `kb.db` solely
   through the KB single ingest function (§25.5), never `ptyro.db`.
 
