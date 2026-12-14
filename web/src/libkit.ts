@@ -273,8 +273,74 @@ export const bytes = (n: number): string => (n >= 1 << 20 ? `${(n / (1 << 20)).t
 export interface Root {
   id: string; name: string; kind: string; path: string; state: string; error?: string | null;
   project_name?: string | null; profile?: string | null; added_ms?: number | null; synced_ms?: number | null;
-  options?: { include?: string[]; exclude?: string[]; comments?: boolean | null; code?: boolean | null; commits?: boolean | null; once?: boolean };
+  options?: { include?: string[]; exclude?: string[]; comments?: boolean | null; code?: boolean | null; commits?: boolean | null; once?: boolean; github?: RootGithub | null };
   files: number; commits: number; chunks: number; progress?: [number, number] | null; removing?: boolean;
+}
+
+/// A GitHub account's root, or one of its repositories' (SPEC §25.6.6).
+export interface RootGithub { owner: string; repo?: string | null; only?: string[]; except?: string[]; listed_ms?: number | null; url?: string | null; branch?: string | null; cloned?: string | null; failure?: string | null }
+
+/// The repository a root is a clone of (`acme/app`): a GitHub account's repository.
+export const repoOf = (r: Root): string | null => {
+  const g = r.options?.github;
+  return g?.repo ? `${g.owner}/${g.repo}` : null;
+};
+
+/// The repository (`owner/repo`) whose clone holds the file at `uri`: an account's clones are
+/// in ptyro's data folder, `kb/repos/<owner>/<repo>/…`.
+export function repoOfUri(uri: string): string | null {
+  if (!uri.startsWith("file://")) return null;
+  const at = uri.indexOf("/kb/repos/");
+  if (at < 0) return null;
+  const [owner, repo, ...rest] = uri.slice(at + "/kb/repos/".length).split("/");
+  return owner && repo && !repo.startsWith(".") && rest.length ? `${owner}/${repo}` : null;
+}
+
+/// The roots as Sources lists them: each GitHub account's repositories under it, the rest as
+/// the computer gave them.
+export function arrangeRoots(roots: Root[]): Root[] {
+  const owner = (r: Root): string | null => r.options?.github?.owner.toLowerCase() ?? null;
+  const repos = roots.filter((r) => r.kind !== "account" && repoOf(r));
+  const out: Root[] = [];
+  for (const r of roots.filter((r) => !repos.includes(r))) {
+    out.push(r);
+    if (r.kind === "account") out.push(...repos.filter((x) => owner(x) === owner(r)));
+  }
+  return [...out, ...repos.filter((r) => !out.includes(r))];
+}
+
+/// What an account takes, in words.
+export function accountTakes(g: RootGithub): string {
+  const only = g.only ?? [], except = g.except ?? [];
+  if (only.length && except.length) return `Only ${only.join(", ")}, not ${except.join(", ")}`;
+  if (only.length) return `Only ${only.join(", ")}`;
+  if (except.length) return `All but ${except.join(", ")}`;
+  return "Every repository (not archived ones or forks)";
+}
+
+/// `kb_ingest` of a GitHub account, from the form's values: what `ptyro ingest gh:OWNER` takes.
+/// `Error`: what is wrong with the owner.
+export function accountRequest(v: Record<string, unknown>, start: Tiers | null = null): object {
+  const text = (k: string): string => (typeof v[k] === "string" ? (v[k] as string).trim() : "");
+  const owner = text("owner").replace(/^gh:/, "").replace(/^@/, "");
+  if (!/^[A-Za-z0-9-]+$/.test(owner)) throw new Error(`"${owner}" isn't a GitHub account's name (like acme)`);
+  const list = (k: string): string[] => text(k).split(",").map((g) => g.trim()).filter(Boolean);
+  const machine = far(text("machine"));
+  const known = machine.machine ? null : start;
+  const options: Record<string, unknown> = { github: { owner, only: list("only"), except: list("except") } };
+  for (const k of ["comments", "code", "commits"] as const) {
+    if (typeof v[k] === "boolean" && v[k] !== known?.[k]) options[k] = v[k];
+  }
+  const spec: Record<string, unknown> = { path: `gh:${owner}`, options };
+  if (text("profile")) spec.profile = text("profile");
+  return { t: "kb_ingest", spec, ...machine };
+}
+
+/// `project_clone`, from the form's values: what `ptyro project clone` takes. `plan`: only
+/// where it would go.
+export function cloneRequest(v: Record<string, unknown>, plan = false): object {
+  const text = (k: string): string | null => (typeof v[k] === "string" && (v[k] as string).trim() ? (v[k] as string).trim() : null);
+  return { t: "project_clone", repo: text("repo") ?? "", into: text("into"), workspace: text("workspace"), pin: text("pin"), plan };
 }
 
 /// The machine a pick names, as a request carries it: none for this computer.

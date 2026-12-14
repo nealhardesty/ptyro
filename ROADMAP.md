@@ -4905,7 +4905,7 @@ request and a clone of a repository found there. SPEC §25.6.3, §25.6.6, §25.1
   CLI: `--as PROFILE` on `recall`, `kb recent`, `kb notes` and `kb ls`, whose output's first
   line says what it searched. Protocol: `profile` on `KbRecent`, `KbNotes` and `KbRoots`
   (`KbSearch` has it); `KbStatus` counts per profile.
-- [ ] **KB6.2 A GitHub account as a source** (R-KB-15) — M.
+- [x] **KB6.2 A GitHub account as a source** (R-KB-15) — M.
   `ptyro ingest gh:OWNER [--only a,b | --except a,b] [--profile P]`. ptyro lists OWNER's
   repositories with `gh` under the profile's own `gh` login (`GH_CONFIG_DIR`, §10.10),
   skipping archived ones and forks. Each repository is cloned with `--depth 1` into
@@ -4916,8 +4916,8 @@ request and a clone of a repository found there. SPEC §25.6.3, §25.6.6, §25.1
   says which kind of failure it had (network, sign-in, access, stalled). A repository that is
   also a project of yours is read from your checkout, never twice. Sources shows the account
   with its repositories under it. The ingest form in the TUI and on the web gains "a GitHub
-  account".
-- [ ] **KB6.3 Clone a repository as a project** (owner's request with KB6.2) — S.
+  account". Built 2026-12-14 (SPEC §25.6.6).
+- [x] **KB6.3 Clone a repository as a project** (owner's request with KB6.2) — S.
   `ptyro project clone OWNER/REPO|URL [--into DIR] [-w WORKSPACE] [--pin PROFILE]`: a full
   clone under the profile's `gh` and git identity into `--into` (default:
   `projects.clone_into`, which when empty is the folder that holds most of your projects),
@@ -4925,7 +4925,7 @@ request and a clone of a repository found there. SPEC §25.6.3, §25.6.6, §25.1
   reads your checkout, and drops the shallow copy and its items. TUI: `c` on a repository in
   Sources, on a hit from one in the Library, and "+ clone a repository" in the new-project
   form. Web: Clone… in the same places, as a form with every option. Works for any
-  repository, not only an imported account's.
+  repository, not only an imported account's. Built 2026-12-14 (SPEC §10.1a).
 - [ ] **KB6.4 Read a checkout only on its default branch** (R-KB-16) — S. `kb.default_branch_only`
   (on). A git root whose checkout is on another branch keeps what it last read on its default
   branch, and its row says why ("on feat/x: kept as of master, 2 h ago"). It is read again when

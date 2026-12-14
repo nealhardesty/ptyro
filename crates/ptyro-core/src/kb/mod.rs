@@ -135,6 +135,9 @@ words! {
         Project => "project",
         Folder => "folder",
         File => "file",
+        /// A GitHub account's repositories (`ptyro ingest gh:OWNER`, 1.69, §25.6.6): it reads
+        /// no file of its own; each repository it lists is a `folder` root under it.
+        Account => "account",
     }
 }
 
@@ -246,6 +249,78 @@ pub struct RootOptions {
     /// Read now and never again.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub once: bool,
+    /// A GitHub account, or one of its repositories (1.69, §25.6.6).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub github: Option<RootGithub>,
+}
+
+/// What a root knows of GitHub (`root.options.github`, §25.6.6): an account (`repo` is
+/// `None`) or one of its repositories, cloned shallow into ptyro's data folder.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RootGithub {
+    /// The account: a user or an organization (`acme`).
+    pub owner: String,
+    /// A repository of the account: its name (`app`). `None`: the account itself.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repo: Option<String>,
+    /// The account: only these repositories (none: all of them).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub only: Vec<String>,
+    /// The account: all but these.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub except: Vec<String>,
+    /// The account: when its repositories were last listed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub listed_ms: Option<u64>,
+    /// The account: its repositories that are read from your own checkout instead (they are
+    /// projects of yours), each `repo=project`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub projects: Vec<String>,
+    /// A repository: where it is on GitHub (`https://github.com/acme/app`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// A repository: its default branch.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// A repository: the head of its default branch when it was cloned. It is cloned again
+    /// when GitHub's head moves.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cloned: Option<String>,
+    /// A repository: what kind of failure its last clone had (the root's error says it).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub failure: Option<GhFailure>,
+}
+
+impl RootGithub {
+    /// `acme/app`, or `acme` for the account.
+    pub fn full_name(&self) -> String {
+        match &self.repo {
+            Some(r) => format!("{}/{r}", self.owner),
+            None => self.owner.clone(),
+        }
+    }
+
+    /// Whether the account takes `repo` (its `only` and `except`, case ignored as GitHub
+    /// does).
+    pub fn takes(&self, repo: &str) -> bool {
+        let is = |l: &Vec<String>| l.iter().any(|r| r.eq_ignore_ascii_case(repo));
+        (self.only.is_empty() || is(&self.only)) && !is(&self.except)
+    }
+}
+
+words! {
+    /// Why cloning a repository of an account failed (§25.6.6).
+    GhFailure {
+        /// GitHub could not be reached.
+        Network => "network",
+        /// `gh` is not signed in, or its login was refused.
+        SignIn => "sign_in",
+        /// The repository or the account is not there for this login.
+        Access => "access",
+        /// The clone wrote nothing for 45 seconds and was stopped.
+        Stalled => "stalled",
+    }
 }
 
 /// A root as one word of a command a message offers (`` `ptyro kb sync WORD` ``): its name
@@ -358,11 +433,20 @@ pub struct KbPlan {
     /// How many files it holds when that is more than a root takes.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub over: Option<u64>,
+    /// A GitHub account (1.69, §25.6.6): who lists its repositories (`gh` as this profile).
+    /// Its repositories are listed and cloned after the reply, so nothing above is counted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
 }
 
 impl KbPlan {
     /// The plan in a line: `212 files: 40 documents, 150 source files (comments), commits`.
     pub fn line(&self) -> String {
+        if let Some(by) = &self.account {
+            return format!(
+                "its repositories, listed with `gh` as {by}, each cloned (shallow) and read as it comes"
+            );
+        }
         let n = |n: u64, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
         let mut parts = Vec::new();
         if self.documents > 0 {

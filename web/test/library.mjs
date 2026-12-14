@@ -3,7 +3,7 @@
 // are in a text, an address's parts, what forgetting names, and the daemon's question.
 //   node web/test/library.mjs
 import assert from "node:assert/strict";
-import { PAGE, SHELL_OUTPUT_ASK, TIERS, asksFirst, byProject, lensOf, lensTabs, profileCss, seenBy, todayOf, whose, withLens, clock, conversation, day, forgetAddr, found, historyRequest, historyText, ingestRequest, keepDraft, kindsOffered, lit, matched, noDraft, noFilters, noteDraft, noteRequest, notesRequest, offered, planLine, question, request, rootBad, rootBusy, rootHolds, rootReads, rootState, rootsRequest, saveRequest, searching, shellsKept, snippetParts, split, tagsOf, tiersOf, when, wroteBy } from "../dist/libkit.js";
+import { PAGE, SHELL_OUTPUT_ASK, TIERS, asksFirst, byProject, lensOf, lensTabs, profileCss, seenBy, todayOf, whose, withLens, clock, conversation, day, forgetAddr, found, historyRequest, historyText, ingestRequest, keepDraft, kindsOffered, lit, matched, noDraft, noFilters, noteDraft, noteRequest, notesRequest, offered, planLine, question, request, rootBad, rootBusy, rootHolds, rootReads, rootState, rootsRequest, saveRequest, searching, shellsKept, snippetParts, split, tagsOf, tiersOf, when, wroteBy, accountRequest, accountTakes, arrangeRoots, cloneRequest, repoOf, repoOfUri } from "../dist/libkit.js";
 
 const DAY = 86_400_000;
 const f = (o = {}) => ({ ...noFilters(), ...o });
@@ -276,3 +276,31 @@ assert.equal(profileCss("default"), "");
 assert.equal(profileCss("rgb(1,2,3)"), "");
 assert.equal(whose("work"), "@work");
 assert.equal(whose(null), "@every profile");
+// KB6.2, KB6.3: a GitHub account's repositories under it, its form's request, and cloning one.
+{
+  const r = (id, name, kind, github) => ({ id, name, kind, path: `/d/${name}`, state: "ok", files: 1, commits: 0, chunks: 1, options: github ? { github } : {} });
+  const list = [
+    r("R9", "acme/api", "folder", { owner: "acme", repo: "api" }),
+    r("R1", "feeder", "project"),
+    r("A1", "github.com/acme", "account", { owner: "Acme", only: ["api"] }),
+    r("R8", "other/lone", "folder", { owner: "other", repo: "lone" }),
+  ];
+  assert.deepEqual(arrangeRoots(list).map((x) => x.name), ["feeder", "github.com/acme", "acme/api", "other/lone"]);
+  assert.equal(repoOf(list[0]), "acme/api");
+  assert.equal(repoOf(list[2]), null, "an account is no repository");
+  assert.equal(accountTakes({ owner: "a" }), "Every repository (not archived ones or forks)");
+  assert.equal(accountTakes({ owner: "a", only: ["x"], except: ["y"] }), "Only x, not y");
+  assert.equal(repoOfUri("file:///d/kb/repos/acme/api/docs/x.md"), "acme/api");
+  assert.equal(repoOfUri("file:///d/kb/repos/acme/.api.part-1/x.md"), null);
+  assert.equal(repoOfUri("file:///src/app/README.md"), null);
+  assert.equal(repoOfUri("session://x"), null);
+  // The form's defaults send nothing but the account; what was changed is sent.
+  assert.deepEqual(accountRequest({ owner: " gh:acme ", only: "", except: "", profile: "", comments: true, code: false, commits: true }, TIERS),
+    { t: "kb_ingest", spec: { path: "gh:acme", options: { github: { owner: "acme", only: [], except: [] } } } });
+  assert.deepEqual(accountRequest({ owner: "acme", only: "api, web", except: "old", profile: "work", comments: false, code: true, commits: true, machine: "laptop2" }, TIERS),
+    { t: "kb_ingest", spec: { path: "gh:acme", profile: "work", options: { github: { owner: "acme", only: ["api", "web"], except: ["old"] }, comments: false, code: true, commits: true } }, machine: "laptop2" });
+  assert.throws(() => accountRequest({ owner: "acme/x" }), /isn't a GitHub account/);
+  assert.deepEqual(cloneRequest({ repo: "acme/api" }, true), { t: "project_clone", repo: "acme/api", into: null, workspace: null, pin: null, plan: true });
+  assert.deepEqual(cloneRequest({ repo: " acme/api ", into: "~/code", workspace: "main", pin: "" }),
+    { t: "project_clone", repo: "acme/api", into: "~/code", workspace: "main", pin: null, plan: false });
+}

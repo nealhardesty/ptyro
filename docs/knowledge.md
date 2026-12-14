@@ -203,6 +203,29 @@ belongs to the innermost one: a project pinned to a profile stays that profile's
 profiles' agents never see it) although `~/work` is read for everyone, and a project that
 keeps itself out (`[knowledge] enabled = false`) is not read through `~/work` either.
 
+**A GitHub account.** `ptyro ingest gh:OWNER` reads a user's or an organization's
+repositories without you cloning them:
+
+```sh
+ptyro ingest gh:acme --profile work            # every repository, listed with work's gh login
+ptyro ingest gh:acme --only api,web            # only these (--except: all but these)
+ptyro kb ls                                    # github.com/acme, with its repositories under it
+ptyro kb rm acme/old-thing                     # leave one out from now on
+ptyro project clone acme/api                   # work on one: a full clone, added as a project
+```
+
+Each repository is cloned shallow (its default branch's newest commit) into ptyro's data folder,
+`kb/repos/<owner>/<repo>`, and read like a folder; it is cloned again only when that branch moved.
+The account is listed again every six hours (`kb.github_every`), or when `kb sync` names it.
+Archived repositories, forks and empty ones are skipped, and one that is already a project of
+yours is read from your checkout, never twice. Each repository's row says what went wrong, by
+kind: `network`, `sign_in` (with the `ptyro profile login P gh` that fixes it), `access`, or
+`stalled` (a clone that wrote nothing for 45 seconds is stopped). Three network failures in a row
+stop the pass until the next. `--profile` is whose agents find it and whose `gh` login lists and
+clones it. `ptyro project clone` clones one for real next to your projects (`projects.clone_into`,
+else the folder that holds most of them), adds and pins it, and the knowledge base drops its
+shallow copy for your checkout.
+
 **A folder that is gone** keeps what was read of it (it may come back) and is named until you
 say what to do: in `ptyro kb`, `ptyro kb ls`, the Sources tab, `ptyro gc`, and `ptyro doctor`,
 which is what the TUI's mend list (`M`) and the web's Health page show. `ptyro kb rm NAME`

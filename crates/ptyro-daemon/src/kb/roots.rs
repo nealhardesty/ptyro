@@ -65,9 +65,13 @@ const SKIP_DIRS: [&str; 6] = ["node_modules", "target", "dist", "build", "vendor
 /// How a file is read, in its cursor: a change of it reads every file again.
 const READER: u32 = 1;
 
+mod github;
+
 /// The roots' part of the daemon's knowledge base.
 #[derive(Default)]
 pub(super) struct Roots {
+    /// GitHub accounts (§25.6.6).
+    github: github::Github,
     /// One pass or removal at a time.
     one: tokio::sync::Mutex<()>,
     /// Roots waiting for a pass or in one, by id.
@@ -404,7 +408,12 @@ impl Daemon {
         } else {
             let mut ids = Vec::new();
             for name in named {
-                ids.push(self.kb_root(&db, name).await?.id);
+                let root = self.kb_root(&db, name).await?;
+                // (An account named is listed again now, whenever it was last.)
+                if root.kind == RootKind::Account {
+                    self.kb_account_force(&root.id);
+                }
+                ids.push(root.id);
             }
             ids
         };
@@ -574,7 +583,10 @@ impl Daemon {
             }
         }
         inner.retain(|p| p != here && ptyro_core::os::path_starts_with(p, here));
-        inner.push(self.kb_own_dir());
+        // (An account's clone is in ptyro's own folder, and is read: §25.6.6.)
+        if !self.kb_is_clone(root) {
+            inner.push(self.kb_own_dir());
+        }
         Ok(inner)
     }
 
@@ -639,7 +651,16 @@ impl Daemon {
     async fn kb_root_pass(self: &Arc<Self>, id: &str) {
         let Ok(db) = self.kb_db() else { return };
         let Ok(Some(root)) = db.root(id.to_owned()).await else { return };
-        if let Err(e) = self.kb_root_read(&db, &root).await
+        let read = if root.kind == RootKind::Account {
+            self.kb_account_pass(&db, &root).await
+        } else if self.kb_is_clone(&root) && !Path::new(&root.path).exists() {
+            // Not cloned (yet, or its clone failed: its root says why): its account clones it.
+            self.kb_clone_wanted(&db, &root).await;
+            Ok(())
+        } else {
+            self.kb_root_read(&db, &root).await
+        };
+        if let Err(e) = read
             && e.code != ErrorCode::Unsupported
         {
             tracing::warn!("knowledge base: {}: {}", root.name, e.message);
@@ -905,6 +926,10 @@ impl Daemon {
     async fn kb_root(&self, db: &KbDb, which: &str) -> Result<KbRoot, Error> {
         let which = which.trim();
         let mut tries = vec![which.to_owned()];
+        // (`gh:acme` is the account read as `github.com/acme`.)
+        if let Some(owner) = which.strip_prefix("gh:") {
+            tries.push(format!("github.com/{}", owner.trim_start_matches('@')));
+        }
         if ptyro_core::os::looks_like_path(which) {
             let path = ptyro_core::config::expand_home(which);
             let path = ptyro_core::os::canonicalize(&path).unwrap_or(path);
@@ -962,6 +987,9 @@ impl Daemon {
         let asked = spec.path.trim();
         if asked.is_empty() {
             return Err(Error::invalid("say which folder or file to read"));
+        }
+        if let Some(owner) = asked.strip_prefix("gh:") {
+            return self.kb_ingest_account(spec.clone(), owner).await;
         }
         let path = ptyro_core::config::expand_home(asked);
         if !path.is_absolute() {
@@ -1119,6 +1147,7 @@ impl Daemon {
             code: opts.tiers.code,
             commits: opts.commits && listing.git,
             over: (listing.total > MAX_FILES).then_some(listing.total as u64),
+            account: None,
         };
         self.kb_roots_kick(vec![root.id.clone()]);
         let counts = db.root_counts().await.map_err(store_err)?;
@@ -1154,7 +1183,12 @@ impl Daemon {
                 ),
             ));
         }
-        self.kb_root_drop(root.clone());
+        self.kb_remove_github(&db, &root).await?;
+        if self.kb_is_clone(&root) {
+            self.kb_repo_forget(root.clone());
+        } else {
+            self.kb_root_drop(root.clone());
+        }
         Ok(Reply::KbRemoved {
             name: root.name,
             items: info.files + info.commits,

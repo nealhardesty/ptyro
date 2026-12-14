@@ -606,6 +606,25 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         separate: bool,
     },
+    /// Clone a repository and register it as a project (1.69, `ptyro project clone`, SPEC
+    /// §10.1a): `OWNER/REPO` is cloned with `gh` under the profile's own login, a URL with git;
+    /// whole, into `into` (default: `projects.clone_into`, else the folder that holds most of
+    /// your projects), added to `workspace` and pinned to `pin` (default: the profile of the
+    /// GitHub account the knowledge base reads it for, if it does). The knowledge base reads
+    /// the new checkout from then on and drops its shallow copy. → `Project`. With `plan`:
+    /// nothing is cloned, and `ClonePlan` says where it would go and as whom (`repo` may then
+    /// be empty: the folder alone).
+    ProjectClone {
+        repo: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        into: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        workspace: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pin: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        plan: bool,
+    },
     ProjectList,
     ProjectGet {
         addr: String,
@@ -1458,6 +1477,15 @@ pub enum Reply {
     },
     Projects {
         projects: Vec<ProjectInfo>,
+    },
+    /// Where `ProjectClone { plan: true }` would clone (1.69): the folder it goes into, the
+    /// whole path (when a repository was named), and the profile it would be pinned to.
+    ClonePlan {
+        into: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pin: Option<String>,
     },
     Scripts {
         scripts: ScriptsInfo,

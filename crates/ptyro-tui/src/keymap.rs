@@ -56,6 +56,10 @@ pub const ACTIONS: &[ActionSpec] = &[
     a("script.run", "Run the project's default run script in this worktree"),
     a("script.pick", "Pick a lifecycle script to run in this worktree"),
     a("project.add", "Add a git repository to this workspace (discovered under discover.roots)"),
+    a(
+        "project.clone",
+        "Clone a repository (owner/repo or a URL) and add it as a project: a form with where it goes, the workspace and the profile it is pinned to",
+    ),
     a("project.trust", "Review and trust this project's scripts"),
     a("worktree.remove", "Remove this worktree (refuses if work would be lost)"),
     a("worktree.gc", "Stale worktrees (merged, gone, unused): pick one to remove it"),

@@ -21,7 +21,7 @@ import { data, can } from "./data.js";
 import { Cache, actions, ago, ask, badge, bar, confirm, enc, errText, facts, form, go, h, menu, pending, profileChoices, row, safeDecode, sheet, tipOf, ui, views } from "./kit.js";
 import type { Child, Field } from "./kit.js";
 import { currentTab } from "./sessions.js";
-import { HISTORY_SINCE, PAGE, SINCE, TIERS, WROTE, byProject, lensOf, lensTabs, profileCss, seenBy, todayOf, whose, withLens, bytes, clock, conversation, day, forgetAddr, found, historyRequest, historyText, ingestRequest, keepDraft, kindsOffered, lit, matched, noDraft, noFilters, noteDraft, noteRequest, notesRequest, planLine, plural, question, request, rootBad, rootBusy, rootHolds, rootReads, rootState, rootsRequest, offered, saveRequest, searching, shellsKept, snippetParts, split, tiersOf, when, wroteBy } from "./libkit.js";
+import { HISTORY_SINCE, PAGE, SINCE, TIERS, WROTE, byProject, lensOf, lensTabs, profileCss, seenBy, todayOf, whose, withLens, bytes, clock, conversation, day, forgetAddr, found, historyRequest, historyText, ingestRequest, keepDraft, kindsOffered, lit, matched, noDraft, noFilters, noteDraft, noteRequest, notesRequest, planLine, plural, question, request, rootBad, rootBusy, rootHolds, rootReads, rootState, rootsRequest, offered, saveRequest, searching, shellsKept, snippetParts, split, tiersOf, when, wroteBy, accountRequest, accountTakes, arrangeRoots, cloneRequest, repoOf, repoOfUri } from "./libkit.js";
 import type { Filters, Of, Offer, Part, ProfileCount, Root, ShellSwitch } from "./libkit.js";
 
 const ACTIONS = {
@@ -42,6 +42,8 @@ const ACTIONS = {
   "kb.backfill": "Read what your agents kept before ptyro did: every conversation in Claude Code's and Codex's own folders that isn't kept yet. Whose, which profile's, how far back; it says how many first, and asks",
   "kb.remove": "Stop reading a folder or file, and drop what was kept of it (the files themselves aren't touched); the computer says what goes and asks first",
   "kb.lens": "Search as one profile's agents would (◆ is where you are): what that profile's agents may find, its own and what is no profile's. Everything is every profile's at once, each row naming whose it is. While you search, each tab says how many of the best hits it would show",
+  "kb.account": "Read a GitHub account into the knowledge base: its repositories are listed with gh (signed in as the profile), each cloned shallow and read, and listed again every few hours. Every option: the account, only these, all but these, whose agents may see it, comments, code, commits, the machine",
+  "project.clone": "Clone a repository (owner/repo or a URL) as a project of yours: where it goes, the workspace it joins and the profile it is pinned to (whose gh login and git identity clone it)",
 } as const;
 const tip = actions(ACTIONS);
 
@@ -419,6 +421,52 @@ async function ingest(): Promise<void> {
   });
 }
 
+/// `kb.account`: everything `ptyro ingest gh:OWNER` takes.
+async function account(): Promise<void> {
+  const profiles = await profilesHere();
+  const start = conn.scope === "full" ? tiersOf((await host("settings.view", { scope: "user" }).catch(() => null))?.entries) : null;
+  const shown = start ?? TIERS;
+  form("Read a GitHub account", [
+    { key: "owner", label: "GitHub account", required: true, placeholder: "acme", hint: "A user or an organization: its repositories are listed with gh, each cloned shallow and read (archived ones and forks aren't)" },
+    { key: "only", label: "Only", placeholder: "every repository", hint: "Only these repositories: names, comma separated" },
+    { key: "except", label: "Not", placeholder: "none", hint: "All but these repositories" },
+    { key: "profile", label: "Seen by", type: "select", options: [["", "Every profile's agents"], ...profiles], value: "", hint: "Whose agents may find it with recall, and whose gh login lists and clones it (you always find it)" },
+    { key: "comments", label: "Source comments", type: "check", value: shown.comments },
+    { key: "code", label: "Source code too (it makes the knowledge base large)", type: "check", value: shown.code },
+    { key: "commits", label: "Each repository's newest commits", type: "check", value: shown.commits },
+    ...machineField("The computer whose gh lists and clones it, into its knowledge base"),
+  ], "Read it", async (v) => {
+    const r = await conn.request(accountRequest(v, start));
+    ui.toast(`${r.root.name}: ${planLine(r.plan)}`);
+    if (typeof v.machine === "string") state.f.machine = v.machine;
+    if (location.hash !== "#/library/sources") go("#/library/sources");
+    sourcesChanged();
+  });
+}
+
+/// `project.clone`: everything `ptyro project clone` takes, the folder and the pin the computer
+/// would choose shown. `repo`: the one to clone, when it is known.
+export async function cloneRepo(repo = ""): Promise<void> {
+  const plan = await conn.request(cloneRequest({ repo }, true)).catch(() => null) as { into?: string; pin?: string | null } | null;
+  let list: any[] = [];
+  try { list = (await conn.request({ t: "profile_list" })).profiles ?? []; } catch { /* none: the default */ }
+  const profiles: [string, string][] = [["", "None (cloned as the default profile)"], ...profileChoices(list, null).filter(([v]) => v)];
+  const wss = [...data.workspaces.values()].map((w) => w.name).filter((n) => !n.includes(":"));
+  if (!wss.includes("main")) wss.unshift("main");
+  form("Clone a repository", [
+    { key: "repo", label: "Repository", required: true, placeholder: "owner/repo", value: repo, hint: "owner/repo (cloned with gh, signed in as the profile) or any git URL" },
+    { key: "into", label: "Into", placeholder: plan?.into ?? "the folder that holds most of your projects", value: "", hint: `The folder it goes in, in a folder of its own name (empty: ${plan?.into ?? "Settings → projects.clone_into"})` },
+    { key: "workspace", label: "Workspace", type: "select", options: wss.map((n): [string, string] => [n, n]), value: wss[0], hint: "The workspace the project joins" },
+    { key: "pin", label: "Profile", type: "select", options: profiles, value: plan?.pin ?? "", hint: "The profile it is pinned to: whose gh login and git identity clone it" },
+  ], "Clone it", async (v) => {
+    ui.toast(`Cloning ${String(v.repo)}…`);
+    const r = await conn.request(cloneRequest(v));
+    for (const n of r.notes ?? []) ui.toast(n);
+    sourcesChanged();
+    go(`#/proj/${enc(r.info.id)}`);
+  });
+}
+
 /// `kb.backfill`: everything `ptyro ingest --history` takes; counted first, then asked.
 async function backfill(): Promise<void> {
   const profiles = await profilesHere();
@@ -484,9 +532,14 @@ function keepShells(w: ShellSwitch): void {
 
 /// A root, in full: what it is, where, how it stands, what is read of it; and what to do.
 function showRoot(x: Root): void {
-  const kind = x.kind === "project" ? "A project: read for as long as ptyro has it" : x.kind === "file" ? "A file you gave" : "A folder you gave";
+  const repo = repoOf(x), g = x.options?.github;
+  const kind = repo ? "A repository of a GitHub account, cloned shallow and read" : x.kind === "account" ? "A GitHub account: each of its repositories, cloned and read" : x.kind === "project" ? "A project: read for as long as ptyro has it" : x.kind === "file" ? "A file you gave" : "A folder you gave";
   const s = sheet(x.name, [facts([
     ["It is", kind],
+    ["Takes", g && !repo ? accountTakes(g) : null],
+    ["Listed", g && !repo && g.listed_ms ? new Date(g.listed_ms).toLocaleString() : null],
+    ["On GitHub", repo ? g?.url ?? null : null],
+    ["Cloned", repo && g?.branch && g.cloned ? `${g.branch} at ${g.cloned.slice(0, 10)}` : null],
     ["At", x.path],
     ["State", rootState(x, ago)],
     ["Holds", rootHolds(x)],
@@ -496,7 +549,8 @@ function showRoot(x: Root): void {
     ["Last read", x.synced_ms ? new Date(x.synced_ms).toLocaleString() : null],
     [rootBad(x) ? "What went wrong" : "It says", x.error ?? null],
   ])], [
-    x.kind !== "project" && can("full") ? h("button", { class: "deny", title: tip("kb.remove"), onclick: () => { s.close(); void removeRoot(x); } }, "Stop reading it…") : null,
+    x.kind !== "project" && can("full") ? h("button", { class: "deny", title: tip("kb.remove"), onclick: () => { s.close(); void removeRoot(x); } }, repo ? "Leave it out…" : "Stop reading it…") : null,
+    repo && can("full") && !onMachine() ? h("button", { title: tip("project.clone"), onclick: () => { s.close(); void cloneRepo(repo); } }, "Clone as a project…") : null,
     can("control") ? h("button", { class: "primary", title: tip("kb.sync"), onclick: () => { s.close(); void lookAgain(x); } }, "Look at it again") : null,
   ]);
 }
@@ -517,7 +571,7 @@ function sourcesView(): HTMLElement {
     const shells = shellsKept(s.shell);
     const rows: Child[] = waitList || !list ? [waitList]
       : !list.length ? [h("p", { class: "empty" }, "Nothing is read yet. A project is read when ptyro knows it; a folder or a file when you give it here.")]
-      : list.map((x) => row(h("span", {}, badge(x.kind), " ", x.name, h("small", { class: rootBad(x) ? "err" : "" }, ` ${rootState(x, ago)}`)),
+      : arrangeRoots(list).map((x) => row(h("span", {}, repoOf(x) ? "↳ " : null, badge(repoOf(x) ? "repo" : x.kind), " ", x.name, h("small", { class: rootBad(x) ? "err" : "" }, ` ${rootState(x, ago)}`)),
         h("span", {}, about(rootHolds(x), x.profile ? `profile ${x.profile}` : null, x.path), x.error ? h("span", { class: rootBad(x) ? "kb-root-err err" : "kb-root-err" }, x.error) : null),
         null, { onclick: () => showRoot(x), cls: "wrap" }));
     body = offBody(s) ?? [
@@ -531,6 +585,7 @@ function sourcesView(): HTMLElement {
       shells && !onMachine() ? h("p", { class: "sub kb-shells" }, `${shells.says} `,
         ...(can("full") ? shells.switches.map((w) => h("button", { class: "small", title: tipOf("settings.set"), onclick: () => keepShells(w) }, w.label)) : [])) : null,
       bar(can("control") ? h("button", { class: "primary", title: tip("kb.ingest"), onclick: () => void ingest() }, "Read a folder…") : null,
+        can("control") ? h("button", { class: "small", title: tip("kb.account"), onclick: () => void account() }, "A GitHub account…") : null,
         can("control") ? h("button", { class: "small", title: tip("kb.sync"), onclick: () => void lookAgain() }, "Look at all again") : null,
         can("control") ? h("button", { class: "small", title: tip("kb.backfill"), onclick: () => void backfill() }, "Agents' history…") : null),
       s.queued && !onMachine() ? h("p", { class: "sub" }, `${s.queued} waiting to be read (agent sessions, and their history)`) : null,
@@ -736,6 +791,8 @@ function readerView(addr: string): HTMLElement {
   if (inBox.value.trim() !== state.find && document.activeElement !== inBox) inBox.value = state.find;
   const step = (n: number): void => { [state.foundAt, state.scrolled] = [(state.foundAt + n + hits.length) % hits.length, ""]; ui.render(); };
   const whole = d.chunks.length >= i.item.chunks;
+  // From a GitHub account's repository, cloned on this computer: it can be cloned as a project.
+  const repo = i.addr.startsWith("k:") ? repoOfUri(i.item.uri) : null;
   const all = (label: string): HTMLElement => h("button", { class: "small", title: tip("kb.show"), onclick: () => { [state.all, state.scrolled] = [true, ""]; ui.render(); } }, label);
   // The piece asked for (or found) comes into view once it is drawn.
   const mark = `${key} ${shown ?? ""}`;
@@ -747,6 +804,7 @@ function readerView(addr: string): HTMLElement {
     i.item.kind === "session" && { title: tip("kb.show"), label: "Go to its session", hint: "Resumed when it is hibernated", run: () => toSession(i) },
     i.item.kind === "shell" && { title: tip("kb.show"), label: "Go to its shell", hint: "While ptyro still has it", run: () => toSession(i) },
     i.item.kind === "note" && i.addr.startsWith("k:") && { title: tip("kb.notes"), label: "Edit it", hint: "Its file, in the page", run: () => go(`#/library/note/${enc(i.addr)}`) },
+    repo && can("full") && { title: tip("project.clone"), label: "Clone its repository…", hint: `${repo}, as a project of yours`, run: () => void cloneRepo(repo) },
     { title: tip("kb.show"), label: "Copy its address", hint: i.addr, run: () => copy(shown === null ? i.addr : `${i.addr}/${shown}`, "its address") },
     { title: tip("kb.show"), label: "Copy its text", hint: whole ? "All of it" : "The pieces shown", run: () => copy(d.chunks.map((c) => (c.kind === "user" ? `› ${c.text}` : c.text)).join("\n\n"), "its text") },
     can("full") && { title: tip("kb.forget"), label: "Forget…", danger: true, hint: "Deleted for good, and never kept again", run: () => forget(i) },
