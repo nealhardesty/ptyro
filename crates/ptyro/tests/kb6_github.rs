@@ -317,7 +317,11 @@ async fn each_failure_says_its_kind_and_three_network_failures_stop_the_pass() {
     for n in ["n1", "n2", "n3", "n4"] {
         g.put(&format!("fail-{n}"), "error connecting to api.github.com\n");
     }
-    assert!(g.w.cli(&["ingest", "gh:gamma"]).status.success());
+    // Repositories that failed: said, and the command fails.
+    let o = g.w.cli(&["ingest", "gh:gamma"]);
+    let said =
+        format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+    assert!(!o.status.success() && said.contains("network:"), "{said}");
     let roots = g
         .settled("the pass stops", |r| {
             r.iter().find(|x| x["name"] == "github.com/gamma").is_some_and(|a| {
@@ -342,7 +346,8 @@ async fn each_failure_says_its_kind_and_three_network_failures_stop_the_pass() {
     g.account("delta", &[node("delta", "slow", Some(&s))]);
     g.put("stall-slow", "");
     let started = Instant::now();
-    assert!(g.w.cli(&["ingest", "gh:delta"]).status.success());
+    let o = g.w.cli(&["ingest", "gh:delta"]);
+    assert!(!o.status.success(), "{o:?}");
     let roots = g
         .settled("stalled", |r| {
             r.iter().any(|x| {
@@ -358,7 +363,8 @@ async fn each_failure_says_its_kind_and_three_network_failures_stop_the_pass() {
     std::fs::remove_file(g.gh.join("stall-slow")).unwrap();
     g.put("list-fails", "To get started with GitHub CLI, please run:  gh auth login\n");
     g.account("eps", &[]);
-    assert!(g.w.cli(&["ingest", "gh:eps"]).status.success());
+    let o = g.w.cli(&["ingest", "gh:eps"]);
+    assert!(String::from_utf8_lossy(&o.stderr).contains("profile login default gh"), "{o:?}");
     g.settled("sign-in", |r| {
         r.iter().any(|x| {
             x["name"] == "github.com/eps"

@@ -179,7 +179,7 @@ pub(crate) fn failure_of(said: &str) -> Option<GhFailure> {
 
 /// A failure in a line: its kind first, then what was said, and the fix where there is one.
 fn failure_line(kind: Option<GhFailure>, said: &str, profile: &str) -> String {
-    let said = said.lines().map(str::trim).filter(|l| !l.is_empty()).last().unwrap_or("it failed");
+    let said = said.lines().map(str::trim).rfind(|l| !l.is_empty()).unwrap_or("it failed");
     match kind {
         Some(GhFailure::SignIn) => format!(
             "sign-in: {said} (`ptyro profile login {profile} gh` signs this profile's gh in)"

@@ -718,11 +718,11 @@ pub const SETTINGS: &[Setting] = &[
     s("worktrees.start_agents", "worktrees", pick(START_AGENTS), "When agents asked for with a new worktree start."),
     s("worktrees.fetch", "worktrees", Kind::Bool, "Fetch the latest base branch before making a worktree, so it starts up to date."),
     s("worktrees.watch", "worktrees", Kind::Bool, "Refresh a repository's status when its files change, not only every few seconds.").adv(),
-    s("projects.clone_into", "worktrees", Kind::Text, "Where a repository you clone as a project goes (`ptyro project clone`, Clone… in the Library and on the web): each in a folder of its own name there.").or("the folder that holds most of your projects").eg("~/dev").also("clone github repository folder directory"),
     s("worktrees.stale_days", "worktrees", int(1, 3650), "`ptyro gc` reports a worktree with no sessions after this long.").unit("days"),
     s("discover.roots", "worktrees", Kind::List, "Folders to look in for git repositories.").or("none"),
     s("discover.depth", "worktrees", int(1, 10), "How deep to look in them.").unit("folders deep"),
     s("discover.auto_register", "worktrees", Kind::Bool, "Make the repository a session runs in a project by itself."),
+    s("projects.clone_into", "worktrees", Kind::Text, "Where a repository you clone as a project goes (`ptyro project clone`, Clone… in the Library and on the web): each in a folder of its own name there.").or("the folder that holds most of your projects").eg("~/dev").also("clone github repository folder directory"),
     s("compat.conductor_env", "worktrees", Kind::Bool, "Also set CONDUCTOR_* variables, so Conductor's setup scripts run unchanged.").adv().new_only(),
     // ── Checkpoints ──
     s("orchestration.checkpoints", "orchestration", Kind::Bool, "Save a restore point (a checkpoint) after every agent turn that changed its worktree."),

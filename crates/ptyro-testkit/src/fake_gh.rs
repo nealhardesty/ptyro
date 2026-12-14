@@ -9,7 +9,7 @@
 //! | `issue.json` | `gh issue view` |
 //! | `accounts/<owner>.json` | `gh api graphql` (an account's repositories): an array of GraphQL `Repository` nodes, printed one a line as `--jq '…nodes[]'` does |
 //! | `list-fails` | when present, `gh api graphql` prints it and fails |
-//! | `remotes/<owner>/<repo>.git` | what `gh repo clone OWNER/REPO DIR -- ARGS…` clones (git, with ARGS) |
+//! | `remotes/<owner>/<repo>.git` | what `gh repo clone OWNER/REPO DIR -- ARGS…` clones (git, with ARGS; `origin` then says github.com, as gh leaves it) |
 //! | `fail-<repo>` | `gh repo clone` of that repository prints it and fails |
 //! | `stall-<repo>` | `gh repo clone` of that repository writes nothing and never ends |
 
@@ -96,6 +96,14 @@ fn clone(dir: &Path, repo: &str, dest: &str, rest: &[&str]) -> i32 {
     let args: Vec<&str> = rest.iter().copied().skip_while(|x| *x == "--").collect();
     let url = format!("file://{}", remote.display());
     match std::process::Command::new("git").arg("clone").args(&args).arg(&url).arg(dest).status() {
+        // As `gh repo clone` leaves it: `origin` is the repository on GitHub.
+        Ok(s) if s.success() => {
+            let origin = format!("https://github.com/{repo}.git");
+            let set = std::process::Command::new("git")
+                .args(["-C", dest, "remote", "set-url", "origin", &origin])
+                .status();
+            i32::from(!set.is_ok_and(|s| s.success()))
+        }
         Ok(s) => s.code().unwrap_or(1),
         Err(e) => {
             eprintln!("fake-gh: git: {e}");
