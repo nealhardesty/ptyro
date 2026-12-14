@@ -1033,6 +1033,7 @@ impl App {
             into: None,
             workspace: None,
             pin: None,
+            no_pin: false,
             plan: true,
         };
         self.request(Pending::ClonePlan(repo), req);
@@ -1093,6 +1094,7 @@ impl App {
             into: form.opt("into"),
             workspace: form.opt("workspace"),
             pin: form.opt("pin"),
+            no_pin: false,
             plan: false,
         };
         self.request(Pending::ProjectAdded(None), req);

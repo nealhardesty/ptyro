@@ -34,6 +34,11 @@ pub struct IngestArgs {
     /// With `gh:OWNER`: all but these repositories
     #[arg(long, value_name = "REPO,…", value_delimiter = ',', conflicts_with = "history")]
     except: Vec<String>,
+    /// With `gh:OWNER` read already: start again from every repository, the --only and
+    /// --except it was given before cleared (an ingest that names neither keeps them; any given
+    /// with --all apply)
+    #[arg(long, conflicts_with = "history")]
+    all: bool,
     /// What to call it in `ptyro kb ls` (default: the folder's name)
     #[arg(short, long, conflicts_with = "history")]
     name: Option<String>,
@@ -182,9 +187,9 @@ impl IngestArgs {
             ));
         }
         let accounts = self.paths.iter().filter(|p| account(p).is_some()).count();
-        if (!self.only.is_empty() || !self.except.is_empty()) && accounts == 0 {
+        if (!self.only.is_empty() || !self.except.is_empty() || self.all) && accounts == 0 {
             return Err(Error::invalid(
-                "--only and --except name an account's repositories: `ptyro ingest gh:OWNER --only app,docs`",
+                "--only, --except and --all name an account's repositories: `ptyro ingest gh:OWNER --only app,docs`",
             ));
         }
         if accounts > 0 && (self.name.is_some() || self.project.is_some()) {
@@ -252,6 +257,7 @@ pub async fn run(ctx: &Ctx, a: IngestArgs) -> Result<i32, Error> {
                     owner: o.clone(),
                     only: a.only.clone(),
                     except: a.except.clone(),
+                    all: a.all,
                     ..Default::default()
                 }),
                 ..options.clone()

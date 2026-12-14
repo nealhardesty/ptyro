@@ -1495,11 +1495,7 @@ impl Daemon {
             ));
         }
         self.kb_remove_github(&db, &root).await?;
-        if self.kb_is_clone(&root) {
-            self.kb_repo_forget(root.clone());
-        } else {
-            self.kb_root_drop(root.clone());
-        }
+        self.kb_root_drop(root.clone());
         Ok(Reply::KbRemoved {
             name: root.name,
             items: info.files + info.commits,
@@ -1518,6 +1514,7 @@ impl Daemon {
         tokio::spawn(async move {
             let one = me.kb.roots.one.lock().await;
             if let Ok(db) = me.kb_db() {
+                me.kb_github_dropped(&db, &root).await;
                 match db.remove_root(root.id.clone(), |_| {}).await {
                     Ok(chunks) => {
                         let _ = db.checkpoint().await;

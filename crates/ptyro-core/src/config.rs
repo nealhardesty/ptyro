@@ -1454,6 +1454,23 @@ pub struct Projects {
     pub clone_into: String,
 }
 
+impl Projects {
+    fn validate(&self) -> Result<(), String> {
+        let dir = self.clone_into.trim();
+        // (A relative folder would be the daemon's working directory's: never what was meant.)
+        if !dir.is_empty()
+            && !std::path::Path::new(dir).is_absolute()
+            && dir != "~"
+            && !dir.starts_with("~/")
+        {
+            return Err(format!(
+                "projects.clone_into: {dir:?} is not a whole path: give one like ~/dev or /srv/src, or leave it empty for the folder that holds most of your projects"
+            ));
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Discover {
@@ -1685,6 +1702,7 @@ impl Config {
         self.kb.validate()?;
         self.home.validate()?;
         self.updates.validate()?;
+        self.projects.validate()?;
         parse_duration(&self.shell.notify_after).map_err(|e| format!("shell.notify_after: {e}"))?;
         if self.ui.prefix.keys().is_empty() {
             return Err("ui.prefix: needs at least one key".into());
@@ -2498,6 +2516,17 @@ mod tests {
             assert!(e.starts_with("kb.sync_every: "), "{e}");
         }
         assert!(Config::parse("[kb]\nmeaning = true\n").unwrap().kb.meaning);
+    }
+
+    #[test]
+    fn clone_into_is_a_whole_path() {
+        for good in ["", "~", "~/dev", "/srv/src"] {
+            Config::parse(&format!("[projects]\nclone_into = '{good}'\n")).unwrap();
+        }
+        for bad in ["dev", "./src", "~other/x"] {
+            let e = Config::parse(&format!("[projects]\nclone_into = '{bad}'\n")).unwrap_err();
+            assert!(e.starts_with("projects.clone_into: ") && e.contains("~/dev"), "{e}");
+        }
     }
 
     #[cfg(unix)] // Unix execute bits, modes and symlinks

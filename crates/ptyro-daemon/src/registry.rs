@@ -832,8 +832,8 @@ impl Daemon {
                 }
                 Ok(reply)
             }
-            Request::ProjectClone { repo, into, workspace, pin, plan } => {
-                self.project_clone(repo, into, workspace, pin, plan).await
+            Request::ProjectClone { repo, into, workspace, pin, no_pin, plan } => {
+                self.project_clone(repo, into, workspace, pin, no_pin, plan).await
             }
             Request::ProjectMove { addr, path } => self.project_move(&addr, path).await,
             Request::ProjectList => {

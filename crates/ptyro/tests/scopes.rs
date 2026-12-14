@@ -88,6 +88,7 @@ fn table() -> Vec<Sample> {
         s(json!({"t":"kb_history","dry_run":true,"profile":"nosuch"}), CONTROL, true),
         s(json!({"t":"kb_remove","root":"nope","confirmed":true}), FULL, true),
         s(json!({"t":"kb_forget","addrs":["k:7f3k"],"confirmed":true}), FULL, true),
+        s(json!({"t":"kb_place","root":"nope","profile":"all"}), FULL, true),
         // Installs software (an unknown name is refused before anything runs).
         s(json!({"t":"setup_run","picks":[a]}), FULL, true),
         s(json!({"t":"checkpoint_diff","addr":a,"n":1,"to":null}), READ, true),
@@ -191,6 +192,8 @@ fn table() -> Vec<Sample> {
             FULL,
             false,
         ),
+        // (Only where it would go: nothing is cloned.)
+        s(json!({"t":"project_clone","repo":"acme/app","plan":true}), FULL, true),
         s(json!({"t":"project_remove","addr":a,"release":false}), FULL, false),
         s(json!({"t":"project_rename","addr":a,"name":"x"}), FULL, false),
         s(json!({"t":"project_move","addr":a,"path":"/nonexistent-scopes-test"}), FULL, false),

@@ -278,6 +278,11 @@ pub struct RootGithub {
     /// The account: all but these.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub except: Vec<String>,
+    /// Asked of `ingest gh:OWNER` again (1.69, `--all`): every repository from now on, its
+    /// `only` and `except` cleared. (Without it, an ingest that names neither keeps them.)
+    /// Never kept.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub all: bool,
     /// The account: when its repositories were last listed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub listed_ms: Option<u64>,
@@ -298,6 +303,17 @@ pub struct RootGithub {
     /// A repository: what kind of failure its last clone had (the root's error says it).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub failure: Option<GhFailure>,
+    /// A repository: when its last clone failed, and how many failed in a row. A clone that
+    /// failed is tried again between listings only when it may have been the network's
+    /// fault, and less often each time.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub failed_ms: Option<u64>,
+    #[serde(skip_serializing_if = "no_tries")]
+    pub tries: u32,
+}
+
+fn no_tries(n: &u32) -> bool {
+    *n == 0
 }
 
 impl RootGithub {

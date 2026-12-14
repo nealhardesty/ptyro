@@ -8,8 +8,12 @@
 //!   is stopped; three network failures in a row stop the pass.
 //! - `ptyro project clone` clones a repository as a project, pinned, and the knowledge base drops
 //!   its shallow copy for your checkout.
+//! - An account removed while it clones leaves nothing behind; an ingest again that names no
+//!   repository keeps what it was given (`--all` starts again); two clones into one folder: the
+//!   second is refused, and never takes the first's away.
 
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -151,6 +155,44 @@ impl Gh {
     fn repos_dir(&self) -> PathBuf {
         self.w.d.home.path().join("data/kb/repos")
     }
+
+    /// A command, started and not waited for.
+    fn start(&self, args: &[&str]) -> std::process::Child {
+        let home = self.w.home();
+        let mut cmd = self.w.d.cmd();
+        cmd.args(args).env("HOME", &home).current_dir(&home);
+        cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap()
+    }
+
+    /// Wait until the fake GitHub is cloning `name` (made `slow-NAME`).
+    async fn cloning(&self, name: &str) {
+        let deadline = Instant::now() + WAIT;
+        while !self.gh.join(format!("started-{name}")).exists() {
+            assert!(Instant::now() < deadline, "{name} is never cloned: {}", self.calls());
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+}
+
+/// What a command that was started said, once it ended (stopped after a while if it doesn't).
+fn ended(mut c: std::process::Child) -> (bool, String) {
+    let deadline = Instant::now() + WAIT * 3;
+    while c.try_wait().unwrap().is_none() {
+        if Instant::now() > deadline {
+            let _ = c.kill();
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let o = c.wait_with_output().unwrap();
+    let said =
+        format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+    (o.status.success(), said)
+}
+
+/// A root's `options.github` field, as `kb ls --json` shows it.
+fn github(root: &Value, field: &str) -> Value {
+    root["options"]["github"][field].clone()
 }
 
 /// A repository as GitHub lists it.
@@ -221,6 +263,9 @@ async fn an_account_is_listed_cloned_read_and_cloned_again_only_when_its_head_mo
     // Cloned once, shallow; nothing else was.
     assert_eq!(g.clones("acme/app"), 1, "{}", g.calls());
     assert!(g.calls().contains("--depth 1"), "{}", g.calls());
+    // The account's name is given as it is (`-F` would make `@x` a file and `123` a number).
+    assert!(g.calls().contains(" -f owner=acme "), "{}", g.calls());
+    assert_eq!(github(&repo, "cloned"), json!(app), "{repo:#}");
     for other in ["acme/old", "acme/theirs", "acme/empty", "acme/mine"] {
         assert_eq!(g.clones(other), 0, "{other}: {}", g.calls());
     }
@@ -247,8 +292,10 @@ async fn an_account_is_listed_cloned_read_and_cloned_again_only_when_its_head_mo
     // Removing the account drops its repositories and their clones.
     let o = g.w.cli(&["kb", "rm", "github.com/acme", "--yes"]);
     assert!(o.status.success(), "{o:?}");
-    g.settled("removed", |r| !r.iter().any(|x| x["name"] == "acme/app")).await;
-    assert!(g.root("github.com/acme").is_none());
+    g.settled("removed", |r| {
+        !r.iter().any(|x| x["name"] == "acme/app" || x["name"] == "github.com/acme")
+    })
+    .await;
     assert!(!g.repos_dir().join("acme").exists());
 }
 
@@ -272,8 +319,9 @@ async fn only_and_except_pick_and_a_repository_left_out_goes() {
     assert_eq!(names(&roots), ["beta/a", "beta/c", "github.com/beta"]);
     assert_eq!(g.clones("beta/b"), 0);
 
-    // The same account again, all but `a`: `c` stays, `b` comes, `a` goes with its clone.
-    let o = g.w.cli(&["ingest", "gh:beta", "--except", "a"]);
+    // The same account again, from every repository but `a`: `c` stays, `b` comes, `a` goes
+    // with its clone.
+    let o = g.w.cli(&["ingest", "gh:beta", "--all", "--except", "a"]);
     assert!(o.status.success(), "{o:?}");
     let roots = g
         .settled("all but a", |r| {
@@ -294,11 +342,42 @@ async fn only_and_except_pick_and_a_repository_left_out_goes() {
     let roots = g.settled("listed again", |_| true).await;
     assert_eq!(names(&roots), ["beta/c", "github.com/beta"]);
 
+    // Ingested again naming no repository: what it was given stays (`b` stays out).
+    let o = g.w.cli(&["ingest", "gh:beta"]);
+    assert!(o.status.success(), "{o:?}");
+    let roots = g.settled("ingested again", |_| true).await;
+    assert_eq!(names(&roots), ["beta/c", "github.com/beta"], "{}", g.calls());
+    let account = g.root("github.com/beta").unwrap();
+    assert_eq!(github(&account, "except"), json!(["a", "b"]), "{account:#}");
+    assert_eq!(g.clones("beta/b"), 1, "{}", g.calls());
+
+    // Its listing lags behind GitHub: the head it cloned is the one kept, not the one listed.
+    g.account(
+        "beta",
+        &[
+            node("beta", "a", Some(&a)),
+            node("beta", "b", Some(&b)),
+            node("beta", "c", Some("0000")),
+        ],
+    );
+    assert!(g.w.cli(&["kb", "sync", "github.com/beta"]).status.success());
+    g.settled("c cloned again", |_| g.clones("beta/c") == 2).await;
+    assert_eq!(github(&g.root("beta/c").unwrap(), "cloned"), json!(c));
+
+    // `--all` starts again from every repository.
+    let o = g.w.cli(&["ingest", "gh:beta", "--all"]);
+    assert!(o.status.success(), "{o:?}");
+    let roots = g
+        .settled("every one", |r| r.iter().filter(|x| x["files"].as_u64() > Some(0)).count() == 3)
+        .await;
+    assert_eq!(names(&roots), ["beta/a", "beta/b", "beta/c", "github.com/beta"]);
+
     // Options that only an account takes, or that it doesn't.
     let o = g.w.cli(&["ingest", "docs", "--only", "a"]);
     assert!(!o.status.success());
     let o = g.w.cli(&["ingest", "gh:beta", "--name", "x"]);
     assert!(!o.status.success());
+    assert!(!g.w.cli(&["ingest", "docs", "--all"]).status.success());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -359,8 +438,12 @@ async fn each_failure_says_its_kind_and_three_network_failures_stop_the_pass() {
     assert!(started.elapsed() < WAIT, "{roots:#?}");
     assert!(!g.repos_dir().join("delta/slow").exists());
 
-    // Not signed in: the account says the fix.
+    // An account GitHub has none of (renamed, deleted, mistyped) says so.
     std::fs::remove_file(g.gh.join("stall-slow")).unwrap();
+    let said = g.w.out(&["ingest", "gh:nobody"]);
+    assert!(said.contains("no account nobody on GitHub (renamed or deleted?)"), "{said}");
+
+    // Not signed in: the account says the fix.
     g.put("list-fails", "To get started with GitHub CLI, please run:  gh auth login\n");
     g.account("eps", &[]);
     let o = g.w.cli(&["ingest", "gh:eps"]);
@@ -424,4 +507,72 @@ async fn a_repository_cloned_as_a_project_is_read_from_the_checkout_and_its_copy
     // Not a repository at all.
     let o = g.w.cli(&["project", "clone", "nonsense"]);
     assert!(!o.status.success());
+    // Never an option to git.
+    let o = g.w.cli(&["project", "clone", "--", "--upload-pack=touch x:y/z"]);
+    assert!(!o.status.success());
+    assert!(String::from_utf8_lossy(&o.stderr).contains("isn't a repository"), "{o:?}");
+
+    // Two clones into one folder at once: the second is refused, the first's stays whole.
+    let lib = g.remote("acme", "lib", "zqlynx");
+    g.put("slow-lib", "1500");
+    let first = g.start(&["project", "clone", "acme/lib", "--into", "~/race"]);
+    g.cloning("lib").await;
+    let second = g.start(&["project", "clone", "acme/lib", "--into", "~/race"]);
+    let (ok2, said2) = ended(second);
+    let (ok1, said1) = ended(first);
+    assert!(ok1 && !ok2, "first: {said1}\nsecond: {said2}");
+    assert!(said2.contains("is there already"), "{said2}");
+    assert_eq!(git(&home.join("race/lib"), &["rev-parse", "HEAD"]), lib);
+    std::fs::remove_file(g.gh.join("slow-lib")).unwrap();
+
+    // Pinned to no profile, whatever account the knowledge base reads it for.
+    let plan =
+        g.w.out(&["project", "clone", "acme/lib", "--into", "~/solo", "--no-pin", "--dry-run"]);
+    assert!(plan.contains("not pinned"), "{plan}");
+    assert!(
+        !g.w.cli(&["project", "clone", "acme/lib", "--pin", "work", "--no-pin"]).status.success()
+    );
+    let said = g.w.out(&["project", "clone", "acme/lib", "--into", "~/solo", "--no-pin"]);
+    assert!(said.contains("cloned acme/lib"), "{said}");
+    let projects = g.w.json(&["project", "ls", "--json"]);
+    let solo = home.join("solo/lib");
+    let p = projects.as_array().unwrap().iter().find(|p| p["root"] == json!(solo)).cloned();
+    assert!(p.as_ref().is_some_and(|p| p["pin"].is_null()), "{projects:#}");
+
+    // A project the knowledge base doesn't read is no reason not to clone it.
+    assert!(g.w.cli(&["config", "set", "kb.projects", "false"]).status.success());
+    assert!(g.w.cli(&["kb", "sync", "github.com/acme"]).status.success());
+    g.settled("cloned for the knowledge base again", |r| {
+        r.iter().any(|x| x["name"] == "acme/app" && x["files"].as_u64() > Some(0))
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_account_removed_while_it_clones_leaves_nothing_behind() {
+    let g = Gh::new(&[]);
+    let s1 = g.remote("zeta", "s1", "zqsnail");
+    let s2 = g.remote("zeta", "s2", "zqslug");
+    g.account("zeta", &[node("zeta", "s1", Some(&s1)), node("zeta", "s2", Some(&s2))]);
+    g.put("slow-s1", "2000");
+    let ingest = g.start(&["ingest", "gh:zeta"]);
+    g.cloning("s1").await;
+    let o = g.w.cli(&["kb", "rm", "github.com/zeta", "--yes"]);
+    assert!(o.status.success(), "{o:?}");
+    let _ = ended(ingest);
+    let zeta = |r: &Value| r["name"].as_str().is_some_and(|n| n.contains("zeta"));
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let roots = g.roots();
+        if !roots.iter().any(zeta) && !g.repos_dir().join("zeta").exists() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "{roots:#?}\n{}", g.calls());
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    // Nothing comes back: the pass stopped, and `s2` was never cloned.
+    tokio::time::sleep(Duration::from_millis(1000)).await;
+    assert!(!g.roots().iter().any(zeta), "{:#?}", g.roots());
+    assert!(!g.repos_dir().join("zeta").exists());
+    assert_eq!(g.clones("zeta/s2"), 0, "{}", g.calls());
 }
