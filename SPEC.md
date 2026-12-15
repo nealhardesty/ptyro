@@ -11843,7 +11843,9 @@ far file is the design, not built: its hit is read in the reader.
   an editor there (a tool session on that machine); its session resumes there.
 - **The wall holds across the link**: an agent's `recall` reaches other machines only when asked
   (`machines`), and each is given the caller's profile by name and answers with its own items of
-  that profile.
+  that profile. An agent that sees every profile (`kb.scope = "all"`) is named `*` there
+  (1.69): every profile's items, a held one never, as here; a machine from before 1.69 takes `*`
+  for a profile and answers only what is no profile's.
 - **Roots are managed on their own machine.** `ptyro ingest` acts on the daemon the client
   talks to; the TUI's and the web's form has a machine pick.
 - **Scopes** (§16.3): searching, reading and listing need `read` (a lost `read` token leaks the
