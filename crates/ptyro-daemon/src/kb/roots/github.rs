@@ -1158,7 +1158,7 @@ impl Daemon {
         let pin = match pin.filter(|p| !p.trim().is_empty()) {
             Some(_) if no_pin => {
                 return Err(Error::invalid(
-                    "--pin and --no-pin both: say one (`--no-pin` pins it to no profile)",
+                    "a pin and no pin both: say one (or none, for the profile the knowledge base reads it for)",
                 ));
             }
             Some(p) => self.check_profile(Some(p))?,

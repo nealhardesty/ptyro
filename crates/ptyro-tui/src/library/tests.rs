@@ -2110,7 +2110,7 @@ fn the_account_form_has_every_option_and_says_whats_wrong() {
     assert_eq!(
         keys,
         [
-            "owner", "only", "except", "profile", "include", "exclude", "comments", "code",
+            "owner", "only", "except", "all", "profile", "include", "exclude", "comments", "code",
             "commits", "once"
         ]
     );
