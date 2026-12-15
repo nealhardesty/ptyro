@@ -144,7 +144,10 @@ const scenarios = {
     const type = (sel, text) => tab.eval(`(() => { const b = document.querySelector(${JSON.stringify(sel)}); b.value = ${JSON.stringify(text)}; b.dispatchEvent(new Event("input", { bubbles: true })); })()`);
     const press = (label) => tab.eval(`[...document.querySelectorAll("main.library button, .sheet button")].find((b) => b.textContent.startsWith(${JSON.stringify(label)})).click()`);
     ptyro("new", "-d", "-n", "lib1", "--agent", "claude");
-    ptyro("send", "lib1", "edit lib.txt zqlibrary", "--wait-ready");
+    // (Written outside the project: a turn's end reads the project, and a file of it that held
+    // the word would still be found once the session is forgotten. Whether that read happens
+    // here depends on what ran before: it comes at most every 5 minutes.)
+    ptyro("send", "lib1", "edit ../lib-out.txt zqlibrary", "--wait-ready");
     await until("the turn to be kept", () => recalled().length > 0, 20_000);
     await fresh("#/library");
     // On a phone: nothing wider than the screen, in the list or in the reader.
