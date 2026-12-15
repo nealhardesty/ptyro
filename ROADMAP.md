@@ -4900,8 +4900,15 @@ request and a clone of a repository found there. SPEC §25.6.3, §25.6.6, §25.1
   search over every profile's items, merged into one ranked list, each hit with its profile's
   label. While a search is typed, every tab of the strip shows how many hits that profile has
   (`default 12 · personal-cl-claude 3 · commandlink 0`), so one look says where the answers
-  are and one key goes there (`KbHits.by_profile`, counted over the best 100). TUI: `[`/`]` step through the tabs, `p` picks from a list, `0` is everything.
-  Web: a row of buttons that scrolls on a phone, kept in the address (`#/library?as=work`).
+  are and one key goes there (`KbHits.by_profile`: one search deeper than any list, its best
+  300, so a tab's number is what that lens's list would show, `30+` for a full one; with no
+  lens that one search is the list too). TUI: `[`/`]` step through the tabs, `p` picks from a
+  list, `0` is everything, a click on a tab picks it; a narrow terminal keeps everything, the
+  lens and `◆`. `◆` is one of this computer's profiles only (a linked machine's session or
+  project falls through to `default`). Web: a row of buttons that scrolls on a phone, kept in
+  the address (`#/library?as=work`, written with `replaceState` once the workspaces are in, so
+  Back still leaves the Library); its `◆` follows the sidebar's tab (the web has no selected
+  row), else the `main` workspace's profile.
   CLI: `--as PROFILE` on `recall`, `kb recent`, `kb notes` and `kb ls`, whose output's first
   line says what it searched. Protocol: `profile` on `KbRecent`, `KbNotes` and `KbRoots`
   (`KbSearch` has it); `KbStatus` counts per profile.

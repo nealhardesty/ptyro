@@ -19,7 +19,7 @@ import { conn, host } from "./conn.js";
 import { data, can } from "./data.js";
 import { Cache, actions, ago, ask, badge, bar, confirm, enc, errText, facts, form, go, h, menu, pending, profileChoices, row, safeDecode, sheet, tipOf, ui, views } from "./kit.js";
 import { currentTab } from "./sessions.js";
-import { HISTORY_SINCE, PAGE, SINCE, TIERS, WROTE, byProject, lensOf, lensTabs, profileCss, seenBy, todayOf, whose, withLens, bytes, clock, conversation, day, forgetAddr, found, historyRequest, historyText, ingestRequest, keepDraft, kindsOffered, lit, matched, noDraft, noFilters, noteDraft, noteRequest, notesRequest, planLine, plural, question, request, rootBad, rootBusy, rootHolds, rootReads, rootState, rootsRequest, offered, saveRequest, searching, shellsKept, snippetParts, split, tiersOf, when, wroteBy, accountRequest, accountTakes, arrangeRoots, cloneRequest, repoOf, repoOfUri, rootHeld, rootSeen, rootWaiting, placeGroups, placeRequest, confirmRequest } from "./libkit.js";
+import { HISTORY_SINCE, PAGE, countLabel, SINCE, TIERS, WROTE, byProject, lensOf, lensTabs, profileCss, seenBy, todayOf, whose, withLens, bytes, clock, conversation, day, forgetAddr, found, historyRequest, historyText, ingestRequest, keepDraft, kindsOffered, lit, matched, noDraft, noFilters, noteDraft, noteRequest, notesRequest, planLine, plural, question, request, rootBad, rootBusy, rootHolds, rootReads, rootState, rootsRequest, offered, saveRequest, searching, shellsKept, snippetParts, split, tiersOf, when, wroteBy, accountRequest, accountTakes, arrangeRoots, cloneRequest, NO_PIN, repoOf, repoOfUri, reposDir, rootHeld, rootSeen, rootWaiting, placeGroups, placeRequest, confirmRequest } from "./libkit.js";
 const ACTIONS = {
     "kb.open": "The Library: everything ptyro kept of your work, searchable in one place (More → Library)",
     "kb.search": "Search what was kept: words (all must match), \"a phrase\", prefix*, -word, kind:session, project:NAME, since:7d, before:30d, agent:codex, machine:NAME, by:meaning. The filters under the box narrow it: kind, project, since, and which machine",
@@ -98,16 +98,24 @@ function here() {
     const ws = [...data.workspaces.values()].filter((w) => !w.machine);
     return (ws.find((w) => w.name === "main") ?? ws[0])?.profile ?? "default";
 }
-/// The lens from the address (`?as=`), else, the first time, where you are.
+/// The lens from the address (`?as=`), else, the first time, where you are. Where you are is
+/// only known once the workspaces are in: until then it is a guess, not kept. Kept, the address
+/// names it (replaced, not pushed: Back still leaves the Library).
 function syncLens() {
     const named = lensOf(location.hash);
     if (named !== null)
         [state.f.as, state.lensSet] = [named, true];
-    else if (!state.lensSet)
-        [state.f.as, state.lensSet] = [here(), true];
+    else if (!state.lensSet) {
+        state.f.as = here();
+        if (data.workspaces.size === 0)
+            return;
+        state.lensSet = true;
+        history.replaceState(history.state, "", withLens(location.hash, state.f.as));
+    }
 }
 /// The strip: `◆` where you are, each profile in its colour, the lens pressed; while a search is
-/// typed each tab says how many of the best hits it would show, else what is new today.
+/// typed each tab says how many hits its list would show (`30+`: a full one), else what is new
+/// today.
 function strip(s, counts) {
     profs.get("") ?? void pending(profs, "");
     const now = here();
@@ -123,10 +131,10 @@ function strip(s, counts) {
     const tabs = names.map((p) => {
         const color = profileCss(defined().find((x) => x.name === p)?.color);
         const today = todayOf(s.profiles, p);
-        const n = counts ? String(seenBy(counts, p)) : today ? `+${today} today` : "";
+        const n = counts ? countLabel(seenBy(counts, p)) : today ? `+${today} today` : "";
         return tab(p, `${p === now ? "◆ " : ""}${p}`, color, n);
     });
-    return h("div", { class: "kb-lens", role: "tablist", "aria-label": "Search as" }, h("span", { class: "sub" }, "as"), ...tabs, tab("", "∗ everything", "", counts ? String(seenBy(counts, "")) : ""));
+    return h("div", { class: "kb-lens", role: "tablist", "aria-label": "Search as" }, h("span", { class: "sub" }, "as"), ...tabs, tab("", "∗ everything", "", counts ? countLabel(seenBy(counts, "")) : ""));
 }
 /// Text with its matches as <mark>.
 function marks(parts) {
@@ -300,7 +308,8 @@ function listView() {
         const r = lists.get(listKey());
         body = offBody(s) ?? [
             tabs("search"),
-            strip(s, searching(state.f.query) && r?.t === "hits" && r.counts.length ? r.counts : null),
+            // (Hits but no counts: an older computer's, or another machine's alone. No hits: 0s.)
+            strip(s, searching(state.f.query) && r?.t === "hits" && (r.counts.length || !r.hits.length) ? r.counts : null),
             findBox,
             filters(s),
             h("p", { class: "sub" }, h("button", { class: "small", title: tip("kb.status"), onclick: () => showStatus(s) }, about(kept, bytes(s.bytes), s.queued ? `${s.queued} waiting to be read` : null))),
@@ -342,13 +351,13 @@ function poll() {
     }, 1000);
 }
 /// This computer's profiles, as a form's pick.
-async function profilesHere() {
+async function profilesHere(machine = null) {
     let list = [];
     try {
         list = (await conn.request({ t: "profile_list" })).profiles ?? [];
     }
     catch { /* `default` is always there */ }
-    const profiles = profileChoices(list, null);
+    const profiles = profileChoices(list, machine);
     if (!profiles.some(([v]) => v === "default"))
         profiles.unshift(["default", "default"]);
     return profiles;
@@ -396,41 +405,46 @@ async function account() {
     const shown = start ?? TIERS;
     form("Read a GitHub account", [
         { key: "owner", label: "GitHub account", required: true, placeholder: "acme", hint: "A user or an organization: its repositories are listed with gh, each cloned shallow and read (archived ones and forks aren't)" },
-        { key: "only", label: "Only", placeholder: "every repository", hint: "Only these repositories: names, comma separated" },
-        { key: "except", label: "Not", placeholder: "none", hint: "All but these repositories" },
-        { key: "profile", label: "Seen by", type: "select", options: [["", "Every profile's agents"], ...profiles], value: "", hint: "Whose agents may find it with recall, and whose gh login lists and clones it (you always find it)" },
+        { key: "only", label: "Repositories", placeholder: "every one", hint: "Only these repositories: names, comma separated (with Not these: these, less those)" },
+        { key: "except", label: "Not these", placeholder: "none", hint: "All but these repositories" },
+        { key: "profile", label: "Seen by", type: "select", options: [["", "Whose the profiles' rules say"], ...profiles], value: "", hint: "Whose agents may find it with recall, and whose gh login lists and clones it (you always find it). Left to the rules, each repository goes by its owner, and one they don't place is held until you place it" },
+        { key: "include", label: "Files", placeholder: "every file", hint: "Only files that match, in every repository: globs like docs/** or *.md, comma separated" },
+        { key: "exclude", label: "Not files", placeholder: "none", hint: "Not the files that match: globs, comma separated" },
         { key: "comments", label: "Source comments", type: "check", value: shown.comments },
         { key: "code", label: "Source code too (it makes the knowledge base large)", type: "check", value: shown.code },
-        { key: "commits", label: "Each repository's newest commits", type: "check", value: shown.commits },
+        { key: "commits", label: "Each repository's commit messages", type: "check", value: shown.commits },
+        { key: "once", label: "Only now: list and read it once, never again", type: "check", value: false },
         ...machineField("The computer whose gh lists and clones it, into its knowledge base"),
     ], "Read it", async (v) => {
         const r = await conn.request(accountRequest(v, start));
         ui.toast(`${r.root.name}: ${planLine(r.plan)}`);
         if (typeof v.machine === "string")
             state.f.machine = v.machine;
-        if (location.hash !== "#/library/sources")
+        if (!onPage("#/library/sources"))
             go("#/library/sources");
         sourcesChanged();
     });
 }
 /// `project.clone`: everything `ptyro project clone` takes, the folder and the pin the computer
-/// would choose shown. `repo`: the one to clone, when it is known.
-export async function cloneRepo(repo = "") {
+/// would choose shown. `repo`: the one to clone, when it is known; `workspace`: the one the
+/// Projects page shows, which it joins unless another is picked.
+export async function cloneRepo(repo = "", workspace = "") {
     const plan = await conn.request(cloneRequest({ repo }, true)).catch(() => null);
     let list = [];
     try {
         list = (await conn.request({ t: "profile_list" })).profiles ?? [];
     }
     catch { /* none: the default */ }
-    const profiles = [["", "None (cloned as the default profile)"], ...profileChoices(list, null).filter(([v]) => v)];
-    const wss = [...data.workspaces.values()].map((w) => w.name).filter((n) => !n.includes(":"));
+    const profiles = [[NO_PIN, "None (cloned as the default profile, unpinned)"], ...profileChoices(list, null).filter(([v]) => v)];
+    const wss = [...data.workspaces.values()].filter((w) => !w.machine).map((w) => w.name);
     if (!wss.includes("main"))
         wss.unshift("main");
+    const ws = wss.includes(workspace) ? workspace : "main";
     form("Clone a repository", [
         { key: "repo", label: "Repository", required: true, placeholder: "owner/repo", value: repo, hint: "owner/repo (cloned with gh, signed in as the profile) or any git URL" },
         { key: "into", label: "Into", placeholder: plan?.into ?? "the folder that holds most of your projects", value: "", hint: `The folder it goes in, in a folder of its own name (empty: ${plan?.into ?? "Settings → projects.clone_into"})` },
-        { key: "workspace", label: "Workspace", type: "select", options: wss.map((n) => [n, n]), value: wss[0], hint: "The workspace the project joins" },
-        { key: "pin", label: "Profile", type: "select", options: profiles, value: plan?.pin ?? "", hint: "The profile it is pinned to: whose gh login and git identity clone it" },
+        { key: "workspace", label: "Workspace", type: "select", options: wss.map((n) => [n, n]), value: ws, hint: "The workspace the project joins" },
+        { key: "pin", label: "Profile", type: "select", options: profiles, value: plan?.pin ?? NO_PIN, hint: "The profile it is pinned to: whose gh login and git identity clone it" },
     ], "Clone it", async (v) => {
         ui.toast(`Cloning ${String(v.repo)}…`);
         const r = await conn.request(cloneRequest(v));
@@ -487,7 +501,8 @@ async function placeRoot(root, owner = []) {
         ui.toast(`${root.name} is ${root.kind === "project" ? "pinned to" : "read for"} profile ${root.profile}: that says whose it is`);
         return;
     }
-    const profiles = await profilesHere();
+    // The profiles of the computer the root is on, by their names there.
+    const profiles = await profilesHere(onMachine() || null);
     const place = async (roots, p) => {
         let said = "";
         for (const r of roots) {
@@ -575,7 +590,7 @@ function showRoot(x, owner = []) {
         x.kind !== "project" && can("full") ? h("button", { class: "deny", title: tip("kb.remove"), onclick: () => { s.close(); void removeRoot(x); } }, repo ? "Leave it out…" : "Stop reading it…") : null,
         repo && can("full") && !onMachine() ? h("button", { title: tip("project.clone"), onclick: () => { s.close(); void cloneRepo(repo); } }, "Clone as a project…") : null,
         rootWaiting(x) && can("full") ? h("button", { class: "deny", title: tip("kb.confirm"), onclick: () => { s.close(); void confirmRemoval(x); } }, `Remove the ${rootWaiting(x)} that went…`) : null,
-        !x.profile && can("full") ? h("button", { class: rootHeld(x) ? "primary" : "", title: tip("kb.place"), onclick: () => { s.close(); void placeRoot(x, owner); } }, rootHeld(x) ? "Place it…" : "Whose it is…") : null,
+        !x.profile && x.kind !== "account" && can("full") ? h("button", { class: rootHeld(x) ? "primary" : "", title: tip("kb.place"), onclick: () => { s.close(); void placeRoot(x, owner); } }, rootHeld(x) ? "Place it…" : "Whose it is…") : null,
         can("control") ? h("button", { class: "primary", title: tip("kb.sync"), onclick: () => { s.close(); void lookAgain(x); } }, "Look at it again") : null,
     ]);
 }
@@ -602,8 +617,8 @@ function sourcesView() {
         const placeThem = heldCount ? [
             h("h3", { class: "kb-place", title: tip("kb.place") }, `Place them: ${heldCount === 1 ? "1 project or folder" : `${heldCount} projects and folders`} held, seen by no agent until you say whose`),
             ...groups.held.flatMap(([o, rs]) => [
-                h("p", { class: "sub" }, o || "No remote", rs.length > 1 && can("full") ? h("button", { class: "small", title: tip("kb.place"), onclick: () => void placeRoot(rs[0], rs) }, `Place all ${rs.length}…`) : null),
-                ...rs.map((x) => one(x, rs)),
+                h("p", { class: "sub" }, o || "No remote", o && rs.length > 1 && can("full") ? h("button", { class: "small", title: tip("kb.place"), onclick: () => void placeRoot(rs[0], rs) }, `Place all ${rs.length}…`) : null),
+                ...rs.map((x) => one(x, o ? rs : [])),
             ]),
             h("h3", {}, "The rest"),
         ] : [];
@@ -834,7 +849,7 @@ function readerView(addr) {
     const step = (n) => { [state.foundAt, state.scrolled] = [(state.foundAt + n + hits.length) % hits.length, ""]; ui.render(); };
     const whole = d.chunks.length >= i.item.chunks;
     // From a GitHub account's repository, cloned on this computer: it can be cloned as a project.
-    const repo = i.addr.startsWith("k:") ? repoOfUri(i.item.uri) : null;
+    const repo = i.addr.startsWith("k:") ? repoOfUri(i.item.uri, reposDir(home.get("")?.notes)) : null;
     const all = (label) => h("button", { class: "small", title: tip("kb.show"), onclick: () => { [state.all, state.scrolled] = [true, ""]; ui.render(); } }, label);
     // The piece asked for (or found) comes into view once it is drawn.
     const mark = `${key} ${shown ?? ""}`;

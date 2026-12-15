@@ -86,6 +86,12 @@ const writer = (wrote: string): { writer?: string } => (wrote ? { writer: wrote 
 /// The query is one to search for (else the list is the history).
 export const searching = (q: string): boolean => [...q.trim()].length >= MIN_QUERY;
 
+/// How many hits a search lists: a tab of the strip counts up to this many, then says `+`.
+export const LIST = 30;
+
+/// A tab's count as the strip says it: `30+` for a full list.
+export const countLabel = (n: number): string => (n >= LIST ? `${LIST}+` : String(n));
+
 /// What the list asks the daemon for: the search, or (nothing typed) the history, under the
 /// filters; `before` is the next page of the history.
 export function request(f: Filters, now: number, before?: number): Record<string, unknown> {
@@ -95,8 +101,10 @@ export function request(f: Filters, now: number, before?: number): Record<string
     // A search asks every linked machine that is up too, unless one is picked. Within a row's
     // history it asks for that session's or worktree's alone (the computer filters: what is
     // found is the row's, however much else holds the words).
-    // Each tab of the lens's strip says how many of the hits that profile would see.
-    return { t: "kb_search", query, project, kinds: f.kind ? [f.kind] : [], limit: 30, machines: !f.machine, ...(f.machine ? { machine: f.machine } : {}), ...(f.of ? { [f.of.t]: f.of.id } : {}), ...lens(f.as), by_profile: true };
+    // Each tab of the lens's strip says how many hits its list would show: this computer's
+    // own, so not while another machine alone is searched.
+    const counted = !f.machine || f.machine === "here";
+    return { t: "kb_search", query, project, kinds: f.kind ? [f.kind] : [], limit: LIST, machines: !f.machine, ...(f.machine ? { machine: f.machine } : {}), ...(f.of ? { [f.of.t]: f.of.id } : {}), ...lens(f.as), by_profile: counted };
   }
   const far = f.machine && f.machine !== "here" ? { machine: f.machine } : {};
   return {
@@ -298,12 +306,20 @@ export const repoOf = (r: Root): string | null => {
 
 /// The repository (`owner/repo`) whose clone holds the file at `uri`: an account's clones are
 /// in ptyro's data folder, `kb/repos/<owner>/<repo>/…`.
-export function repoOfUri(uri: string): string | null {
-  if (!uri.startsWith("file://")) return null;
-  const at = uri.indexOf("/kb/repos/");
-  if (at < 0) return null;
-  const [owner, repo, ...rest] = uri.slice(at + "/kb/repos/".length).split("/");
+export function repoOfUri(uri: string, repos: string | null): string | null {
+  if (!repos || !uri.startsWith("file://")) return null;
+  const at = `file://${repos.replace(/\/+$/, "")}/`;
+  if (!uri.startsWith(at)) return null;
+  const [owner, repo, ...rest] = uri.slice(at.length).split("/");
   return owner && repo && !repo.startsWith(".") && rest.length ? `${owner}/${repo}` : null;
+}
+
+/// Where the knowledge base clones a GitHub account's repositories: `<data>/kb/repos`, beside
+/// the notes folder its status names (`<data>/kb/notes`).
+export function reposDir(notes: string | null | undefined): string | null {
+  if (!notes) return null;
+  const at = notes.replace(/\/+$/, "").lastIndexOf("/");
+  return at > 0 ? `${notes.slice(0, at)}/repos` : null;
 }
 
 /// The roots as Sources lists them: each GitHub account's repositories under it, the rest as
@@ -338,9 +354,12 @@ export function accountRequest(v: Record<string, unknown>, start: Tiers | null =
   const machine = far(text("machine"));
   const known = machine.machine ? null : start;
   const options: Record<string, unknown> = { github: { owner, only: list("only"), except: list("except") } };
+  if (list("include").length) options.include = list("include");
+  if (list("exclude").length) options.exclude = list("exclude");
   for (const k of ["comments", "code", "commits"] as const) {
     if (typeof v[k] === "boolean" && v[k] !== known?.[k]) options[k] = v[k];
   }
+  if (v.once === true) options.once = true;
   const spec: Record<string, unknown> = { path: `gh:${owner}`, options };
   if (text("profile")) spec.profile = text("profile");
   return { t: "kb_ingest", spec, ...machine };
@@ -350,8 +369,15 @@ export function accountRequest(v: Record<string, unknown>, start: Tiers | null =
 /// where it would go.
 export function cloneRequest(v: Record<string, unknown>, plan = false): object {
   const text = (k: string): string | null => (typeof v[k] === "string" && (v[k] as string).trim() ? (v[k] as string).trim() : null);
-  return { t: "project_clone", repo: text("repo") ?? "", into: text("into"), workspace: text("workspace"), pin: text("pin"), plan };
+  const pin = text("pin");
+  const req: Record<string, unknown> = { t: "project_clone", repo: text("repo") ?? "", into: text("into"), workspace: text("workspace"), pin: pin === NO_PIN ? null : pin, plan };
+  if (pin === NO_PIN) req.no_pin = true;
+  return req;
 }
+
+/// The clone form's "None": cloned without a pin (`no_pin`, 1.69), whatever the computer would
+/// pin it to. (No profile is called this.)
+export const NO_PIN = "\u0000none";
 /// Why a root is held, seen by no agent (KB6.5): `""` when it isn't.
 export const rootHeld = (r: Root): string => r.options?.facts?.held ?? "";
 

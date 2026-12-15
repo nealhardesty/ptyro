@@ -136,7 +136,7 @@ function addProject(): void {
     h("p", { class: "intro" }, "Repositories found on this computer:"), list,
     h("label", { class: "field" }, h("span", {}, "Or a path"), path),
   ], [h("button", { onclick: () => s.close() }, "Cancel"),
-    h("button", { title: tipOf("project.clone"), onclick: () => { s.close(); void cloneRepo(); } }, "Clone a repository…"),
+    h("button", { title: tipOf("project.clone"), onclick: () => { s.close(); void cloneRepo("", wsFilter); } }, "Clone a repository…"),
     h("button", { class: "primary", onclick: () => path.value.trim() && void add(path.value.trim()) }, "Add")]);
   requestAnimationFrame(() => path.focus());
   conn.request({ t: "discover", refresh: false }).then((r) => {

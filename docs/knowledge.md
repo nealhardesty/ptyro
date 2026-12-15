@@ -232,7 +232,8 @@ repositories without you cloning them:
 
 ```sh
 ptyro ingest gh:acme --profile work            # every repository, listed with work's gh login
-ptyro ingest gh:acme --only api,web            # only these (--except: all but these)
+ptyro ingest gh:acme --only api,web            # only these (--except: all but these; both: these, less those)
+ptyro ingest gh:acme --include 'docs/**,*.md'  # only these files of each (--exclude, --once: as a folder's)
 ptyro kb ls                                    # github.com/acme, with its repositories under it
 ptyro kb rm acme/old-thing                     # leave one out from now on
 ptyro project clone acme/api                   # work on one: a full clone, added as a project
@@ -397,7 +398,7 @@ The same, to look at.
   profile's: the wall above); everything is every profile's at once, merged into one list,
   each row naming whose it is (`@work`). `◆` marks the profile of where you are, which the
   Library opens on (a row's History opens on everything). While a search is typed each tab
-  says how many of the best hits it would show; otherwise how much of its own is new in the
+  says how many hits its list would show (`30+`: a full list); otherwise how much of its own is new in the
   last day. TUI: `[` / `]` step, `0` is everything, `p` picks (`kb.lens`). Web: the buttons,
   kept in the address (`#/library?as=work`, `?as=all`). CLI: `--as PROFILE` on `recall`, `kb
   recent`, `kb notes` and `kb ls` (`all`, the default from your terminal, is everything).
@@ -540,7 +541,8 @@ Settings → Knowledge in the TUI and on the web; `[kb]` in the config.
 | `code` | on: source code is read too, found by its words. It makes `kb.db` several times larger |
 | `commits` | off: commit messages are not read |
 | `sync_every` | how often every project and folder is looked at again (`1h`) |
-| `default_branch_only` | off: a repository is read on whatever branch its checkout is on |
+| `default_branch_only` | on as it comes: a repository's checkout is read only while it is on its default branch (`main`, `master`; commits not pushed yet are fine). Off: on whatever branch it is on |
+| `github_every` | how often a GitHub account you read is listed again, and a repository whose default branch moved cloned again (`6h`; a minute or more) |
 | `[agents.NAME] kb` | off: nothing of this agent's sessions, and no tools for it |
 | `[knowledge] enabled` in a repository's `.ptyro.toml` | off: nothing of this project. A repository can keep itself out, never in |
 | `[knowledge] comments`, `commits`, `include`, `exclude` there | narrow what is read of this project; `code = true` reads its code too |

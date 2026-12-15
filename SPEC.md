@@ -1205,20 +1205,39 @@ How the wire stays compatible both ways, with nothing kept for the dead fields:
   v0.0.10 becomes "the scratchpad's editor" and still shows the old project file; quit it
   (`:q`) and the next `C-q ;` starts the global one.
 
-**[built 2026-12-14] Protocol 1.69** (additive; the Library's lens, KB6.1, §25.10, §25.14):
-`profile?` on `KbRecent`, `KbNotes` and `KbRoots` (as `KbSearch.profile`: only what that
-profile may see; it narrows, never widens), `KbSearch.by_profile` asking for `KbHits.by_profile`
-(the best 100 hits counted by their profile, `[KbProfileCount{profile?, items, today}]`), and
-`KbStatusInfo.profiles` (items by profile, with those of the last 24 hours). An older daemon
-ignores the fields and answers unfiltered, with no counts: the strip shows no numbers and the
-lens does not narrow. An older client sends none and sees what it saw.
-**[built 2026-12-14] Protocol 1.69** (additive): whose a root is, and a removal that waits
-(§25.6.3, §25.9; KB6.4–6.7). New `KbPlace { root, profile, machine }` (a profile, `all`, or
-`auto`) → `KbPlaced { root }`; `KbSync` gains `confirm_removal` (default false);
-`KbRootInfo` gains `seen_by` (a profile, `all`, or none while held); a root's `options` carry
-`place` and the passes' `facts`. Both need `full` from a device and are refused to an agent's
-session. An older daemon refuses `kb_place` as unknown and ignores `confirm_removal`; an older
-client ignores the new fields.
+**[built 2026-12-14] Protocol 1.69** (additive; KB6: the Library's lens, GitHub accounts,
+cloning one's repository, whose a root is, and a removal that waits). Four parts:
+
+- *The lens* (KB6.1, §25.10, §25.14). `profile?` on `KbRecent`, `KbNotes` and `KbRoots` (as
+  `KbSearch.profile`: only what that profile may see; it narrows, never widens: an agent's
+  session is held to its own wall whatever it names). `KbSearch.by_profile` asks for
+  `KbHits.by_profile`: this machine's best `COUNT_DEPTH` (300) hits within the caller's own
+  wall, counted by their profile, `[KbProfileCount{profile?, items, today}]` (`today` is 0
+  there). With no lens that one search is the list too. `KbStatusInfo.profiles` counts the
+  items by profile, `today` those of the last 24 hours. An older daemon ignores the fields and
+  answers unfiltered, with no counts: the strip shows no numbers and the lens does not narrow.
+  An older client sends none and sees what it saw.
+
+- *GitHub accounts* (KB6.2, §25.6.6). `RootKind::Account`; a root's `options.github`
+  (`RootGithub{owner, repo?, only, except, listed_ms?, projects, url?, branch?, cloned?,
+  failure?}`, `failure` a `GhFailure`: `network`, `sign_in`, `access` or `stalled`). `KbIngest` of the
+  path `gh:OWNER` adds an account. `RootKind` reads a kind it doesn't know as `unknown` (an
+  older client is not broken by a newer daemon's kind). An older daemon refuses `gh:` as a
+  path that isn't there; an older client shows an account and its repositories as folders.
+
+- *Cloning one as a project* (KB6.3, §10.1a). New `ProjectClone{repo, into?, workspace?,
+  pin?, no_pin, plan}` → `Project` (cloned and registered), or with `plan` → `ClonePlan{into,
+  path?, pin?}` (where it would go and as whom). `no_pin` clones it unpinned whatever the
+  daemon would pin it to. Needs `full` from a device. An older daemon refuses
+  `project_clone` as unknown.
+
+- *Whose a root is, and a removal that waits* (KB6.4–6.7, §25.6.3, §25.9). New `KbPlace{root,
+  profile, machine?}` (a profile, `all`, or `auto`) → `KbPlaced{root}`; `KbSync` gains
+  `confirm_removal` (default false); `KbRootInfo` gains `seen_by` (a profile, `all`, or none
+  while held; held items carry the profile `(held)`, which no lens shows); a root's `options` carry `place` and the passes' `facts`
+  (`RootFacts{placed, held, owner, branch_read_ms, off_branch, waiting, confirmed}`). Both need
+  `full` from a device and are refused to an agent's session. An older daemon refuses
+  `kb_place` as unknown and ignores `confirm_removal`; an older client ignores the new fields.
 
 **[built 2026-12-11] Protocol 1.68** (additive): an agent's conversation as its scrollback
 (§5.4a). `ReadScrollback` gains `view` (`auto`, the default, | `terminal` | `conversation`), and
@@ -11711,9 +11730,9 @@ profile`).
   focused) session's profile, else its project's pin, else the workspace's; the web's, the
   sidebar's tab when it is one of this computer's profiles, else the `main` workspace's. A
   row's history (`kb.history`) opens on everything: the row says what.
-- While a search is typed each tab says how many of the best 100 hits it would show
-  (`KbHits.by_profile`, §25.14), so one look says where the answers are and one key goes
-  there; otherwise how much of the profile's own is of the last 24 hours
+- While a search is typed each tab says how many hits its list would show, up to the list's
+  30 and `30+` beyond, 0 when nothing is found (`KbHits.by_profile`, counted over the best 300,
+  §25.14), so one look says where the answers are and one key goes there; otherwise how much of the profile's own is of the last 24 hours
   (`KbStatusInfo.profiles`).
 - Search, the history, Notes and Sources all follow it (`profile` on each request, 1.69).
 - **TUI:** the strip is the line under the title: ` as  ◆ personal  default  work  ∗
@@ -11930,7 +11949,8 @@ KB1.14): `enabled`, `sessions`, `private`, `tools`, `scope`, `meaning`, `retain_
 `redact` (a pattern that isn't a regex is refused the same way) and `exclude`; (KB2)
 `remember`; (KB3) `projects`, `comments`, `code`, `commits`, `sync_every` (a duration of a
 minute or more); (KB4) `shell` (`off`, `commands` or `output`: another word is refused when
-the file loads), `shell_skip`, `shell_output_days`; (KB5) `inject`**.
+the file loads), `shell_skip`, `shell_output_days`; (KB5) `inject`; (KB6)
+`default_branch_only`, `github_every` (a duration of a minute or more)**.
 
 ```toml
 [kb]
@@ -11951,6 +11971,8 @@ inject = false            # offer up to three pointers when a prompt matches (§
 meaning = false           # also search by meaning; downloads a 31 MB model once (§25.8)
 retain_days = 0           # sessions and commands older than this are deleted; 0: never
 sync_every = "1h"
+default_branch_only = true  # a checkout is read only on its default branch (§25.6.3, KB6.4)
+github_every = "6h"       # a GitHub account's repositories are listed again (§25.6.6)
 max_file = "1MiB"
 redact = []               # more patterns to redact (regexes)
 exclude = []              # more paths never to ingest (globs)
@@ -11986,11 +12008,15 @@ exclude = []              # more paths never to ingest (globs)
   the profile asked for: a request only ever narrows. An agent's session still may not name
   another machine; your lens may (it is passed on, so the machine shows what that profile sees
   there). `KbSearch.by_profile` (off unless asked; the Library asks, the CLI and the agents'
-  tool don't) runs the same search again for its best 100 hits within the caller's own wall
-  and counts them by the profile they are stamped with: `KbHits.by_profile`,
-  `[KbProfileCount{profile?, items}]`, `profile: None` for those of no profile. This
-  machine's hits only. A tab's number is `KbProfileCount::seen_by`: its own and those of no
-  profile; everything's is all of them. `KbStatusInfo.profiles` is the same by profile over
+  tool don't) searches once more, deeper than any list, for the best `COUNT_DEPTH` (300) hits
+  within the caller's own wall, and counts them by the profile they are stamped with:
+  `KbHits.by_profile`, `[KbProfileCount{profile?, items, today}]` (`today` 0 here),
+  `profile: None` for those of no profile. With no lens (everything) that one search is the
+  list as well, cut to its `limit`: one search, one embedding. This machine's hits only (the
+  Library doesn't ask while another machine alone is searched). A tab's number is
+  `KbProfileCount::seen_by`, its own and those of no profile (everything's is all of them),
+  shown up to the list's length (30) and `30+` beyond: what that lens's list would show. A
+  search with no hits counts 0 on every tab. `KbStatusInfo.profiles` is the same by profile over
   the whole of `kb.db`, with `today` (an item's own time, its end, else its start, else when
   it was read, in the last 24 hours); empty for an agent that asks.
 
