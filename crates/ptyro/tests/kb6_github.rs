@@ -541,6 +541,8 @@ async fn a_repository_cloned_as_a_project_is_read_from_the_checkout_and_its_copy
 
     // A project the knowledge base doesn't read is no reason not to clone it.
     assert!(g.w.cli(&["config", "set", "kb.projects", "false"]).status.success());
+    // (Once the daemon has it: the projects' own roots go.)
+    g.settled("projects not read", |r| !r.iter().any(|x| x["kind"] == "project")).await;
     assert!(g.w.cli(&["kb", "sync", "github.com/acme"]).status.success());
     g.settled("cloned for the knowledge base again", |r| {
         r.iter().any(|x| x["name"] == "acme/app" && x["files"].as_u64() > Some(0))
