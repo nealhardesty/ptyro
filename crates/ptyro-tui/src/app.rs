@@ -6071,9 +6071,9 @@ impl App {
             self.focus = Focus::Pane;
             match &mut self.over {
                 Some(crate::over::Over::Library(_)) => match m.kind {
-                    K::Down(crossterm::event::MouseButton::Left) => self.library_mouse(y, None),
-                    K::ScrollUp => self.library_mouse(y, Some(true)),
-                    K::ScrollDown => self.library_mouse(y, Some(false)),
+                    K::Down(crossterm::event::MouseButton::Left) => self.library_mouse(x, y, None),
+                    K::ScrollUp => self.library_mouse(x, y, Some(true)),
+                    K::ScrollDown => self.library_mouse(x, y, Some(false)),
                     _ => {}
                 },
                 Some(crate::over::Over::Home(_)) => match m.kind {

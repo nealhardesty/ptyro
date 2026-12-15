@@ -464,6 +464,7 @@ pub async fn project(ctx: &Ctx, cmd: ProjectCmd) -> Result<i32, Error> {
                 into: into.clone(),
                 workspace: workspace.clone(),
                 pin: pin.clone(),
+                no_pin: false,
                 plan,
             };
             if dry_run {

@@ -597,3 +597,77 @@ async fn a_lens_shows_that_profiles_and_no_ones_and_counts_by_profile() {
     assert_eq!((home.items, home.today), (1, 0), "three days old");
     assert_eq!(of(None).unwrap().items, 1);
 }
+
+/// KB6.1: a profile a request names never widens an agent's own wall. Whatever `KbSearch`,
+/// `KbRead`, `KbRecent`, `KbNotes` or `KbRoots` says, an agent of `work` is answered as
+/// `work`; with no wall of its own (you), the request's lens is the wall.
+#[test]
+fn a_lens_never_widens_an_agents_own_wall() {
+    let work = super::super::search::KbScope::of("profile", "work", None);
+    let home = Some("home".to_owned());
+    let mut asks = vec![
+        Request::KbRead { addr: "k:ab12".into(), before: None, after: None, profile: home.clone() },
+        Request::KbNotes { project: None, writer: None, profile: home.clone() },
+        Request::KbRoots { machine: None, profile: home.clone() },
+    ];
+    let mut s = search("hopper");
+    if let Request::KbSearch { profile, .. } = &mut s {
+        *profile = home.clone();
+    }
+    asks.push(s);
+    let mut r = recent_all();
+    if let Request::KbRecent { profile, .. } = &mut r {
+        *profile = home.clone();
+    }
+    asks.push(r);
+    for req in &asks {
+        let asked = super::asked_wall(req);
+        assert_eq!(asked.as_ref().and_then(|a| a.profile.as_deref()), Some("home"), "{req:?}");
+        assert_eq!(super::wall(Some(&work), asked.as_ref()), Some(&work), "{req:?}");
+        assert_eq!(super::wall(None, asked.as_ref()), asked.as_ref(), "{req:?}");
+    }
+}
+
+/// KB6.1: each tab's number is what that lens's list would show. The count looks deeper
+/// than a list, so a lens whose hits rank below the others' is still counted whole; with no
+/// lens one search is both the list and the count.
+#[tokio::test]
+async fn the_counts_look_deeper_than_a_list_and_no_lens_searches_once() {
+    let t = tempfile::tempdir().unwrap();
+    let d = daemon(&t, "");
+    let now = ptyro_core::now_ms();
+    // 120 of work's and 5 of home's, every one about the hopper: more than a request may
+    // list (`MAX_LIMIT`, 100).
+    for i in 0..120 {
+        let s = session(&format!("session://claude/w{i}"), "the hopper jams at work", now);
+        d.kb_ingest(s).await.unwrap();
+    }
+    for i in 0..5 {
+        let mut s = session(&format!("session://claude/h{i}"), "the hopper jams at home", now);
+        s.stamp.profile = Some("home".into());
+        d.kb_ingest(s).await.unwrap();
+    }
+    let counted = |profile: Option<&str>, limit: u32| {
+        let mut req = search("hopper");
+        if let Request::KbSearch { profile: p, by_profile, limit: l, .. } = &mut req {
+            (*p, *by_profile, *l) = (profile.map(str::to_owned), true, Some(limit));
+        }
+        req
+    };
+    let Reply::KbHits { hits, by_profile, .. } = ask(&d, counted(None, 10)).await.unwrap() else {
+        panic!()
+    };
+    // The list is as long as asked; the counts are of every hit, past the list.
+    assert_eq!(hits.len(), 10);
+    let of =
+        |p: Option<&str>| by_profile.iter().find(|c| c.profile.as_deref() == p).map(|c| c.items);
+    assert_eq!((of(Some("work")), of(Some("home"))), (Some(120), Some(5)));
+    // Under a lens the same: the counts are everyone's, the list the lens's.
+    let Reply::KbHits { hits, by_profile: lensed, .. } =
+        ask(&d, counted(Some("home"), 10)).await.unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(hits.len(), 5);
+    assert_eq!(lensed, by_profile);
+}

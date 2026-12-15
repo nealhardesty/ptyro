@@ -624,6 +624,9 @@ pub enum Request {
         workspace: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pin: Option<String>,
+        /// (1.69): clone without a pin.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        no_pin: bool,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         plan: bool,
     },
@@ -943,9 +946,9 @@ pub enum Request {
         /// Only what happened in this worktree (its id; 1.63).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         worktree: Option<String>,
-        /// Count the best 100 hits by the profile they are stamped with, whatever `profile`
-        /// says (1.69, the Library's lens, SPEC §25.10): `KbHits.by_profile`. Within the
-        /// caller's own wall, as everything else.
+        /// Count the best `COUNT_DEPTH` (300) hits by the profile they are stamped with,
+        /// whatever `profile` says (1.69, the Library's lens, SPEC §25.10): `KbHits.by_profile`.
+        /// Within the caller's own wall, as everything else.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         by_profile: bool,
     },
@@ -1645,7 +1648,7 @@ pub enum Reply {
         /// (1.57): `laptop2 is offline since 10:02`, `laptop3 didn't answer within 5s`.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         left_out: Vec<String>,
-        /// The best 100 hits counted by the profile they are stamped with (1.69, asked by
+        /// The best `COUNT_DEPTH` (300) hits counted by the profile they are stamped with (1.69, asked by
         /// `KbSearch.by_profile`): this machine's, within the caller's own wall. A profile's
         /// lens shows its own and those of no profile (`profile: None`).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]

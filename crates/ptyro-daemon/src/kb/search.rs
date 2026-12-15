@@ -11,7 +11,8 @@
 use std::collections::HashMap;
 
 use ptyro_core::kb::search::{
-    HitKind, KbDoc, KbHit, KbHits, KbSearch, LIMIT, MAX_LIMIT, Query, parse_kb_query, rank,
+    COUNT_DEPTH, HitKind, KbDoc, KbHit, KbHits, KbSearch, LIMIT, MAX_LIMIT, Query, parse_kb_query,
+    rank,
 };
 use ptyro_core::kb::{ItemKind, KbItem, Writer};
 use ptyro_core::{Error, lookup, now_ms};
@@ -177,9 +178,11 @@ impl Daemon {
             session: ask.session.clone(),
             worktree: ask.worktree.clone(),
         };
+        // (`COUNT_DEPTH`: the Library's count of each lens; a request asks for at most
+        // `MAX_LIMIT`, which `handle_kb` holds it to.)
         let limit = match ask.limit {
             0 => LIMIT,
-            n => n.min(MAX_LIMIT),
+            n => n.min(COUNT_DEPTH),
         } as usize;
         // No words: the newest items, newest first (nothing to rank by), as `KbRecent` lists.
         if q.fts.is_empty() {
