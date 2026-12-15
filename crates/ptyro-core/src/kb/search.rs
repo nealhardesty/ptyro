@@ -264,6 +264,10 @@ pub struct KbSearch {
 pub const LIMIT: u32 = 20;
 /// The most it returns.
 pub const MAX_LIMIT: u32 = 100;
+/// How deep the Library's count of each lens looks (1.69, `KbHits.by_profile`, SPEC §25.10):
+/// ten times the 30 a Library list shows, so a lens's own hits are counted whole up to its
+/// list's length even where other profiles' hits rank above them. This machine's alone.
+pub const COUNT_DEPTH: u32 = 300;
 
 /// One hit (SPEC §25.8).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -524,7 +528,7 @@ pub struct KbCount {
 }
 
 /// How much one profile's items hold (1.69, the Library's lens, SPEC §25.10): in a
-/// search's best 100 hits (`KbHits.by_profile`: `items` is hits, `today` 0), or in the
+/// search's best [`COUNT_DEPTH`] hits (`KbHits.by_profile`: `items` is hits, `today` 0), or in the
 /// whole knowledge base (`KbStatusInfo.profiles`: `today` is those of the last 24 hours).
 /// `profile: None`: the items of no profile, which every profile sees.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

@@ -9,7 +9,8 @@
 //! process), never from the request.
 
 use ptyro_core::kb::search::{
-    KbCount, KbHit, KbListed, KbProfileCount, KbSearch, KbSkipped, KbStatusInfo, LIMIT, MAX_LIMIT,
+    COUNT_DEPTH, KbCount, KbHit, KbListed, KbProfileCount, KbSearch, KbSkipped, KbStatusInfo,
+    LIMIT, MAX_LIMIT,
 };
 use ptyro_core::kb::{ItemKind, KbItem};
 use ptyro_core::sync::MutexExt;
@@ -95,20 +96,9 @@ impl Daemon {
         // A profile named in the request: another machine asking for an agent of its own
         // (§25.11), or the Library's lens (§25.10, 1.69), which shows what that profile's
         // agents see. What the request says only narrows: a caller's own wall comes first.
-        let asked = match &req {
-            Request::KbSearch { profile: Some(p), .. }
-            | Request::KbRead { profile: Some(p), .. }
-            | Request::KbRecent { profile: Some(p), .. }
-            | Request::KbNotes { profile: Some(p), .. }
-            | Request::KbRoots { profile: Some(p), .. } => {
-                // (`*`: an agent elsewhere that sees every profile, held items never.)
-                let profile = (p != ptyro_core::kb::EVERY_AGENT).then(|| p.clone());
-                Some(KbScope { profile, ..KbScope::default() })
-            }
-            _ => None,
-        };
+        let asked = asked_wall(&req);
         let agent = own.is_some();
-        let scope = own.as_ref().or(asked.as_ref());
+        let scope = wall(own.as_ref(), asked.as_ref());
         // A wall that is a workspace is one of this machine's: nothing is asked elsewhere.
         let walled = scope.is_some_and(|s| s.workspace.is_some());
         let stays = |m: &str| {
@@ -167,20 +157,37 @@ impl Daemon {
                         kinds: kinds.clone(),
                         since_ms,
                         before_ms,
-                        limit: limit.unwrap_or(0),
+                        // (A request asks for at most `MAX_LIMIT`; only the count below
+                        // looks deeper.)
+                        limit: limit.unwrap_or(0).min(MAX_LIMIT),
                         here,
                         session: session.clone(),
                         worktree: worktree.clone(),
                     };
-                    if by_profile {
-                        // Every profile's share of the best 100, whatever the lens: within
-                        // the caller's own wall alone.
-                        let all = KbSearch { limit: MAX_LIMIT, ..ask.clone() };
-                        if let Ok(found) = self.kb_search(all, own.as_ref()).await {
+                    // Every profile's share of the best `COUNT_DEPTH` hits, whatever the
+                    // lens, within the caller's own wall alone: deep enough that a lens's
+                    // own list (its own hits and those of no profile) is counted whole up to
+                    // the list's length. With no lens, that one search is the list as well.
+                    let deep = KbSearch { limit: COUNT_DEPTH, ..ask.clone() };
+                    let shown = match ask.limit {
+                        0 => LIMIT,
+                        n => n,
+                    } as usize;
+                    let searched = if !by_profile {
+                        self.kb_search(ask, scope).await
+                    } else if asked.is_none() {
+                        self.kb_search(deep, scope).await.map(|mut found| {
+                            counted = count_by_profile(&found.hits);
+                            found.hits.truncate(shown);
+                            found
+                        })
+                    } else {
+                        if let Ok(found) = self.kb_search(deep, own.as_ref()).await {
                             counted = count_by_profile(&found.hits);
                         }
-                    }
-                    match self.kb_search(ask, scope).await {
+                        self.kb_search(ask, scope).await
+                    };
+                    match searched {
                         Ok(mut found) => {
                             self.kb_named(&mut found.hits);
                             words_only = found.words_only;
@@ -718,6 +725,28 @@ fn interleave_by<T>(lists: Vec<Vec<T>>, at: impl Fn(&T) -> u64) -> Vec<T> {
         round.sort_by_key(|h| std::cmp::Reverse(at(h)));
         out.extend(round);
     }
+}
+
+/// The wall a request names (`profile`, 1.69): what that profile's agents see.
+fn asked_wall(req: &Request) -> Option<KbScope> {
+    match req {
+        Request::KbSearch { profile: Some(p), .. }
+        | Request::KbRead { profile: Some(p), .. }
+        | Request::KbRecent { profile: Some(p), .. }
+        | Request::KbNotes { profile: Some(p), .. }
+        | Request::KbRoots { profile: Some(p), .. } => {
+            // (`*`: an agent elsewhere that sees every profile, held items never.)
+            let profile = (p != ptyro_core::kb::EVERY_AGENT).then(|| p.clone());
+            Some(KbScope { profile, ..KbScope::default() })
+        }
+        _ => None,
+    }
+}
+
+/// The wall a request is answered within: the caller's own (an agent's session's) whatever
+/// the request names, which only narrows what you, with none, see.
+fn wall<'a>(own: Option<&'a KbScope>, asked: Option<&'a KbScope>) -> Option<&'a KbScope> {
+    own.or(asked)
 }
 
 /// Hits counted by the profile they are stamped with (`KbHits.by_profile`), those of no

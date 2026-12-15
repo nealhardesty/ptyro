@@ -104,6 +104,7 @@ fn status(enabled: bool) -> KbStatusInfo {
         enabled,
         sessions: true,
         path: "/d/kb.db".into(),
+        notes: "/d/kb/notes".into(),
         bytes: 4096,
         kinds: if enabled {
             vec![KbCount { kind: ItemKind::Session, items: 2, chunks: 7 }]
@@ -976,11 +977,11 @@ fn a_click_selects_the_wheel_moves_and_a_paste_is_a_search() {
     opened(app);
     let shown = screen(app);
     let y = shown.lines().position(|l| l.contains("the hopper jams")).unwrap() as u16;
-    app.library_mouse(y, None);
+    app.library_mouse(40, y, None);
     assert_eq!(lib(app).sel, 1);
-    app.library_mouse(0, Some(true));
+    app.library_mouse(0, 0, Some(true));
     assert_eq!(lib(app).sel, 0);
-    app.library_mouse(0, Some(false));
+    app.library_mouse(0, 0, Some(false));
     assert_eq!(lib(app).sel, 1);
     asked(app);
     app.on_paste("retry\npolicy".into());
@@ -2106,8 +2107,17 @@ fn the_account_form_has_every_option_and_says_whats_wrong() {
     app.picked(Target::GithubAccount, Purpose::KbIngest);
     let Some(Overlay::Form(form)) = &app.overlay else { panic!("the account form") };
     let keys: Vec<&str> = form.fields.iter().map(|f| f.key.as_str()).collect();
-    assert_eq!(keys, ["owner", "only", "except", "profile", "comments", "code", "commits"]);
+    assert_eq!(
+        keys,
+        [
+            "owner", "only", "except", "profile", "include", "exclude", "comments", "code",
+            "commits", "once"
+        ]
+    );
     assert_eq!(form.make, crate::form::Make::KbAccount);
+    // "Seen by" left as it is: the profiles' rules say whose each repository is.
+    assert_eq!(form.fields[3].value(), "");
+    assert!(screen(app).contains("whose the profiles' rules say"), "{}", screen(app));
     // No account: the form stays, and says why.
     press(app, "<Enter>");
     assert!(matches!(app.overlay, Some(Overlay::Form(_))), "the form stays");
@@ -2129,14 +2139,18 @@ fn the_account_form_has_every_option_and_says_whats_wrong() {
 
 #[test]
 fn a_library_row_read_from_an_accounts_clone_clones_its_repository() {
+    let repos = "/d/kb/repos";
     assert_eq!(
-        sources::repo_of_uri("file:///d/kb/repos/acme/api/docs/x.md"),
+        sources::repo_of_uri("file:///d/kb/repos/acme/api/docs/x.md", repos),
         Some("acme/api".into())
     );
-    assert_eq!(sources::repo_of_uri("file:///d/kb/repos/acme/.api.part-1/x.md"), None);
-    assert_eq!(sources::repo_of_uri("file:///d/kb/repos/acme"), None);
-    assert_eq!(sources::repo_of_uri("file:///src/app/README.md"), None);
-    assert_eq!(sources::repo_of_uri("session://x"), None);
+    assert_eq!(sources::repo_of_uri("file:///d/kb/repos/acme/.api.part-1/x.md", repos), None);
+    assert_eq!(sources::repo_of_uri("file:///d/kb/repos/acme", repos), None);
+    assert_eq!(sources::repo_of_uri("file:///src/app/README.md", repos), None);
+    assert_eq!(sources::repo_of_uri("session://x", repos), None);
+    // A folder of yours that is only called `kb/repos` is no clone of ptyro's.
+    assert_eq!(sources::repo_of_uri("file:///home/me/kb/repos/acme/api/x.md", repos), None);
+    assert_eq!(sources::repo_of_uri("file:///d/kb/reposx/acme/api/x.md", repos), None);
 
     let T { mut app, _home } = t();
     let app = &mut app;
@@ -2295,4 +2309,300 @@ fn the_strip_has_no_tab_for_what_is_held() {
     let defined = vec!["default".to_owned(), "work".to_owned()];
     assert_eq!(lib(app).lenses(&defined), ["default", "work"]);
     assert!(!screen(app).contains("(held)"), "{}", screen(app));
+}
+
+/// Sets a text field of the form shown.
+fn fill(app: &mut App, key: &str, v: &str) {
+    let Some(Overlay::Form(form)) = &mut app.overlay else { panic!("a form") };
+    let Some(crate::form::Field { kind: crate::form::Kind::Text { value, .. }, .. }) =
+        form.fields.iter_mut().find(|f| f.key == key)
+    else {
+        panic!("{key}: no text field")
+    };
+    *value = v.into();
+}
+
+fn form(app: &App) -> &crate::form::Form {
+    let Some(Overlay::Form(form)) = &app.overlay else { panic!("a form") };
+    form
+}
+
+/// Review (KB6, lens #3): the account form sends which files of every repository, and once,
+/// as a folder's does; which repositories (`only` with `except`: those, less these).
+#[test]
+fn the_account_form_sends_its_files_and_once() {
+    let T { mut app, _home } = t();
+    let app = &mut app;
+    app.picked(Target::GithubAccount, Purpose::KbIngest);
+    fill(app, "owner", "@acme");
+    fill(app, "only", "api, web");
+    fill(app, "except", "web");
+    fill(app, "include", "docs/**, *.md");
+    fill(app, "exclude", "vendor/**");
+    let Some(Overlay::Form(f)) = &mut app.overlay else { panic!() };
+    f.choose("once", "yes");
+    let spec = sources::account_spec(form(app), Some(&ptyro_core::config::Kb::default())).unwrap();
+    assert_eq!(spec.path, "gh:acme");
+    let o = &spec.options;
+    assert_eq!(
+        (o.include.as_slice(), o.exclude.as_slice()),
+        (&["docs/**".to_owned(), "*.md".to_owned()][..], &["vendor/**".to_owned()][..])
+    );
+    assert!(o.once);
+    let g = o.github.as_ref().unwrap();
+    assert_eq!(
+        (g.only.clone(), g.except.clone()),
+        (vec!["api".to_owned(), "web".to_owned()], vec!["web".to_owned()])
+    );
+    // The switches left as the settings have them say nothing.
+    assert_eq!((o.comments, o.code, o.commits), (None, None, None));
+    assert!(!g.all, "off: an account read already keeps what it had");
+    // Every repository: `--all`.
+    let Some(Overlay::Form(f)) = &mut app.overlay else { panic!() };
+    f.choose("all", "yes");
+    let spec = sources::account_spec(form(app), Some(&ptyro_core::config::Kb::default())).unwrap();
+    assert!(spec.options.github.unwrap().all);
+    assert_eq!(spec.profile, None, "the profiles' rules");
+}
+
+/// Review (KB6, lens #4): the clone form's "none" clones it unpinned (`no_pin`), whatever the
+/// daemon would pin it to; a profile is a pin.
+#[test]
+fn the_clone_forms_none_sends_no_pin() {
+    let T { mut app, _home } = t();
+    let app = &mut app;
+    two_profiles(app);
+    reply(
+        app,
+        Pending::ClonePlan("acme/api".into()),
+        Reply::ClonePlan { into: "/home/me/src".into(), path: None, pin: Some("work".into()) },
+    );
+    assert_eq!(form(app).get("pin"), "work", "the daemon's choice first");
+    let pinned = sources::clone_request(form(app));
+    assert!(
+        matches!(pinned, Request::ProjectClone { pin: Some(p), no_pin: false, .. } if p == "work")
+    );
+    let Some(Overlay::Form(f)) = &mut app.overlay else { panic!() };
+    f.choose("pin", sources::NO_PIN);
+    assert!(
+        screen(app).contains("none (cloned as the default profile, unpinned)"),
+        "{}",
+        screen(app)
+    );
+    let bare = sources::clone_request(form(app));
+    assert!(matches!(bare, Request::ProjectClone { pin: None, no_pin: true, .. }), "{bare:?}");
+    // No pin the daemon would choose: "none" is shown first.
+    app.overlay = None;
+    reply(
+        app,
+        Pending::ClonePlan("acme/api".into()),
+        Reply::ClonePlan { into: "/home/me/src".into(), path: None, pin: None },
+    );
+    assert!(matches!(
+        sources::clone_request(form(app)),
+        Request::ProjectClone { no_pin: true, .. }
+    ));
+}
+
+/// Review (KB6, lens #5): `kb.place` and `kb.confirm` from the palette with the Library shut
+/// (or on another tab) open Sources, where the one is picked; they act on no hidden root.
+#[test]
+fn place_and_confirm_from_the_palette_open_sources() {
+    for action in ["kb.place", "kb.confirm"] {
+        let mut t = t();
+        let app = &mut t.app;
+        run(app, action);
+        assert_eq!(lib(app).tab, Tab::Sources, "{action}");
+        assert!(toast(app).starts_with("select what"), "{action}: {}", toast(app));
+        assert!(app.overlay.is_none(), "{action}: nothing picked yet");
+        // Open on Search with a row selected: Sources again, nothing placed or removed.
+        let mut t = self::t();
+        let app = &mut t.app;
+        opened(app);
+        asked(app);
+        run(app, action);
+        assert_eq!(lib(app).tab, Tab::Sources, "{action}");
+        assert!(
+            !asked(app).iter().any(|p| matches!(p, Pending::KbPlaced | Pending::KbSynced)),
+            "{action}"
+        );
+    }
+}
+
+/// Review (KB6, lens #6): `P` on a linked machine's root offers that machine's profiles, by
+/// their names there; never this computer's.
+#[test]
+fn p_offers_the_profiles_of_the_machine_the_root_is_on() {
+    let mut t = t();
+    let app = &mut t.app;
+    let p = |name: &str, machine: Option<&str>| -> ptyro_core::model::ProfileInfo {
+        serde_json::from_value(json!({
+            "name": name, "label": name, "machine": machine, "defined": true, "isolate": false,
+            "dirs": {}, "vars": [],
+        }))
+        .unwrap()
+    };
+    app.profiles = vec![p("work", None), p("laptop2:home", Some("laptop2"))];
+    opened(app);
+    press(app, "3");
+    lib_mut(app).machine = Some("laptop2".into());
+    let n = lib(app).asked;
+    reply(
+        app,
+        Pending::KbRows(n),
+        Reply::KbRoots { roots: vec![root("R1", "notes", "folder", "ok", json!({}))] },
+    );
+    lib_mut(app).sel = 0;
+    press(app, "P");
+    let Some(Overlay::Picker { palette, purpose: Purpose::KbPlace { machine, .. } }) = &app.overlay
+    else {
+        panic!("a pick")
+    };
+    assert_eq!(machine.as_deref(), Some("laptop2"));
+    let offered: Vec<&str> =
+        (0..palette.filtered.len()).map(|i| palette.item(i).label.as_str()).collect();
+    assert_eq!(offered, ["home", "all", "auto"]);
+    // An account holds nothing itself: placed by its repositories.
+    app.overlay = None;
+    lib_mut(app).sources[0].root.kind = ptyro_core::kb::RootKind::Account;
+    press(app, "P");
+    assert!(app.overlay.is_none());
+    assert!(toast(app).contains("place each of its repositories"), "{}", toast(app));
+}
+
+/// Review (KB6, lens #7): where you are is one of this computer's profiles: a workspace whose
+/// profile isn't one here falls through to `default`.
+#[test]
+fn where_you_are_is_only_one_of_this_computers_profiles() {
+    let mut t = t();
+    let app = &mut t.app;
+    two_profiles(app);
+    let ws = |profile: &str| -> ptyro_core::model::WorkspaceInfo {
+        serde_json::from_value(json!({
+            "id": "w1", "machine": null, "name": "main", "profile": profile, "notify": "all",
+            "projects": [], "created_ms": 0,
+        }))
+        .unwrap()
+    };
+    app.workspace = "main".into();
+    app.workspaces = vec![ws("work")];
+    assert_eq!(app.library_here(), "work");
+    app.workspaces = vec![ws("laptop2:work")];
+    assert_eq!(app.library_here(), "default", "another machine's profile isn't where you are here");
+}
+
+/// Review (KB6, lens #9 and #2): a search that finds nothing says 0 on every tab, not what is
+/// new today; a tab whose list would be full says `30+`.
+#[test]
+fn the_counts_are_0_when_nothing_is_found_and_30_plus_when_the_list_is_full() {
+    let mut t = t();
+    let app = &mut t.app;
+    two_profiles(app);
+    opened(app);
+    let mut s = status(true);
+    s.profiles = vec![ptyro_core::kb::search::KbProfileCount {
+        profile: Some("work".into()),
+        items: 9,
+        today: 2,
+    }];
+    reply(app, Pending::KbStatus, Reply::KbStatus { status: s });
+    press(app, "/zqxw");
+    let n = lib(app).asked;
+    let none = Reply::KbHits {
+        hits: Vec::new(),
+        words_only: None,
+        left_out: Vec::new(),
+        by_profile: Vec::new(),
+    };
+    reply(app, Pending::KbRows(n), none);
+    let shown = screen(app);
+    for want in ["◆ default 0", "work 0", "∗ everything 0"] {
+        assert!(shown.contains(want), "{want:?} in\n{shown}");
+    }
+    assert!(!shown.contains("+2 today"), "{shown}");
+    press(app, "<BS>");
+    let n = lib(app).asked;
+    let count = |profile: Option<&str>, items| ptyro_core::kb::search::KbProfileCount {
+        profile: profile.map(str::to_owned),
+        items,
+        today: 0,
+    };
+    let hits = vec![hit("7F3K", 1, "retry policy for the feeder", "add a retry")];
+    let by_profile = vec![count(None, 2), count(Some("default"), 140), count(Some("work"), 5)];
+    reply(
+        app,
+        Pending::KbRows(n),
+        Reply::KbHits { hits, words_only: None, left_out: Vec::new(), by_profile },
+    );
+    let shown = screen(app);
+    for want in ["◆ default 30+", "work 7", "∗ everything 30+"] {
+        assert!(shown.contains(want), "{want:?} in\n{shown}");
+    }
+    // Searched on another machine alone: its counts aren't this computer's, none are asked.
+    lib_mut(app).machine = Some("laptop2".into());
+    assert!(matches!(lib(app).request(None), Request::KbSearch { by_profile: false, .. }));
+    lib_mut(app).machine = Some("here".into());
+    assert!(matches!(lib(app).request(None), Request::KbSearch { by_profile: true, .. }));
+}
+
+/// Review (KB6, lens #12): a click on a tab of the strip looks through it.
+#[test]
+fn a_click_on_a_tab_of_the_strip_looks_through_it() {
+    let mut t = t();
+    let app = &mut t.app;
+    two_profiles(app);
+    opened(app);
+    // A click on the list selects a row.
+    let shown = screen(app);
+    let y = shown.lines().position(|l| l.contains("the hopper jams")).unwrap() as u16;
+    app.library_mouse(40, y, None);
+    assert_eq!(lib(app).sel, 1);
+    // One on a tab looks through it.
+    let (y, line) = shown.lines().enumerate().find(|(_, l)| l.contains("∗ everything")).unwrap();
+    let col = |word: &str| line[..line.find(word).unwrap()].chars().count() as u16;
+    app.library_mouse(col(" work ") + 2, y as u16, None);
+    assert_eq!(lib(app).lens.as_deref(), Some("work"));
+    app.library_mouse(col("∗ everything") + 1, y as u16, None);
+    assert_eq!(lib(app).lens, None);
+}
+
+/// Review (KB6, lens #12): on a narrow terminal the strip keeps everything, the lens and where
+/// you are, and says how many tabs it left out; `]` still reaches them.
+#[test]
+fn a_narrow_strip_keeps_everything_the_lens_and_where_you_are() {
+    let mut t = sized(100, 30);
+    let app = &mut t.app;
+    let p = |name: &str| -> ptyro_core::model::ProfileInfo {
+        serde_json::from_value(json!({
+            "name": name, "label": name, "defined": true, "isolate": false, "dirs": {}, "vars": [],
+        }))
+        .unwrap()
+    };
+    app.profiles =
+        ["default", "personal-cl-claude", "commandlink", "research-lab", "zeta"].map(p).to_vec();
+    opened(app);
+    let line =
+        |app: &App| screen(app).lines().find(|l| l.contains(" as ")).unwrap_or_default().to_owned();
+    let shown = line(app);
+    assert!(shown.contains("◆ default") && shown.contains("∗ everything"), "{shown}");
+    assert!(shown.contains(" … "), "says some were left out: {shown}");
+    // `]` to the last profile: the lens is kept on the strip, with where you are.
+    press(app, "]]]]");
+    assert_eq!(lib(app).lens.as_deref(), Some("zeta"));
+    let shown = line(app);
+    assert!(shown.contains(" zeta ") && shown.contains("◆ default"), "{shown}");
+}
+
+/// Review (KB6, test gap): while the search box is typed in, `[`, `]`, `0` and `p` are text,
+/// not the strip's keys.
+#[test]
+fn while_typing_the_strips_keys_are_text() {
+    let mut t = t();
+    let app = &mut t.app;
+    two_profiles(app);
+    opened(app);
+    press(app, "/a[b]0p");
+    assert_eq!(lib(app).query, "a[b]0p");
+    assert_eq!(lib(app).lens.as_deref(), Some("default"), "the lens didn't move");
+    assert!(app.overlay.is_none(), "no pick");
 }

@@ -46,6 +46,12 @@ impl Library {
     }
 }
 
+/// A form's "Seen by" left as it is: the profiles' rules (`match`) say whose it is.
+const RULES: &str = "whose the profiles' rules say";
+
+/// The clone form's "none": cloned without a pin (`project clone` with no `--pin`, 1.69).
+pub(crate) const NO_PIN: &str = "\u{0}none";
+
 /// The roots as the tab lists them: each GitHub account's repositories under it, in their
 /// order, the rest as the daemon gave them.
 pub(super) fn arrange(roots: Vec<KbRootInfo>) -> Vec<KbRootInfo> {
@@ -74,10 +80,12 @@ pub(super) fn repo_of(r: &KbRootInfo) -> Option<String> {
 }
 
 /// The repository (`owner/repo`) whose clone holds the file at `uri`, if one does: an
-/// account's clones are in ptyro's data folder, `kb/repos/<owner>/<repo>/…`.
-pub(crate) fn repo_of_uri(uri: &str) -> Option<String> {
+/// account's clones are in ptyro's data folder, `<repos>/<owner>/<repo>/…`, where `repos` is
+/// that folder (`<data>/kb/repos`, see [`Library::repos_dir`]). A folder of yours that only
+/// happens to be called `kb/repos` is not one.
+pub(crate) fn repo_of_uri(uri: &str, repos: &str) -> Option<String> {
     let path = uri.strip_prefix("file://")?;
-    let (_, rest) = path.split_once("/kb/repos/")?;
+    let rest = path.strip_prefix(repos.trim_end_matches('/'))?.strip_prefix('/')?;
     let mut parts = rest.split('/');
     let (owner, repo) = (parts.next()?, parts.next()?);
     (!owner.is_empty() && !repo.is_empty() && !repo.starts_with('.') && parts.next().is_some())
@@ -190,7 +198,8 @@ pub(super) fn shells(l: &Library) -> Option<&'static str> {
 /// The keys, for the foot of the panel.
 pub(super) fn keys(app: &App, l: &Library) -> String {
     let mut keys = vec!["i read a folder", "s look again", "S at all of them", "x stop reading it"];
-    if l.root().is_some_and(|r| r.root.profile.is_none()) {
+    // (An account holds nothing itself: its repositories are placed, each.)
+    if l.root().is_some_and(|r| r.root.profile.is_none() && r.root.kind != RootKind::Account) {
         keys.push("P whose it is");
     }
     if l.root().is_some_and(|r| r.waiting() > 0) {
@@ -199,7 +208,7 @@ pub(super) fn keys(app: &App, l: &Library) -> String {
     let repo = l.root().is_some_and(|r| repo_of(r).is_some());
     let c = if repo { "c clone it as a project" } else { "c shell commands" };
     keys.extend(["b agents' history", "t keep sessions", c, "o their output"]);
-    keys.extend(["j/k move", "y path"]);
+    keys.extend(["j/k move", "y path", "[ ] as", "0 everything"]);
     if !app.machines.is_empty() {
         keys.push("Tab machine");
     }
@@ -465,6 +474,65 @@ pub(super) fn spec_of(form: &Form, here: bool, kb: Option<&ptyro_core::config::K
     }
 }
 
+/// The account form's spec: what `ptyro ingest gh:OWNER` takes. `kb`: the settings its
+/// switches are shown from (`None`: another machine's, so every switch says what it shows).
+/// `Err`: what is wrong with a field.
+pub(crate) fn account_spec(
+    form: &Form,
+    kb: Option<&ptyro_core::config::Kb>,
+) -> Result<RootSpec, (&'static str, String)> {
+    let owner =
+        form.get("owner").trim().trim_start_matches("gh:").trim_start_matches('@').to_owned();
+    let ok = !owner.is_empty() && owner.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+    if !ok {
+        return Err(("owner", format!("{owner:?} isn't a GitHub account's name (like acme)")));
+    }
+    let list = |key: &str| -> Vec<String> {
+        form.get(key).split(',').map(str::trim).filter(|g| !g.is_empty()).map(Into::into).collect()
+    };
+    let on = |key: &str| !form.get(key).is_empty();
+    let said = |key: &str, set: fn(&ptyro_core::config::Kb) -> bool| {
+        Some(on(key)).filter(|v| kb.map(set) != Some(*v))
+    };
+    Ok(RootSpec {
+        path: format!("gh:{owner}"),
+        name: None,
+        project: None,
+        profile: form.opt("profile"),
+        options: RootOptions {
+            include: list("include"),
+            exclude: list("exclude"),
+            comments: said("comments", |kb| kb.comments),
+            code: said("code", |kb| kb.code),
+            commits: said("commits", |kb| kb.commits),
+            once: on("once"),
+            github: Some(ptyro_core::kb::RootGithub {
+                owner,
+                only: list("only"),
+                except: list("except"),
+                all: on("all"),
+                ..Default::default()
+            }),
+            ..RootOptions::default()
+        },
+    })
+}
+
+/// The clone form's request: "none" clones it unpinned (`no_pin`), whatever the daemon would
+/// pin it to.
+pub(crate) fn clone_request(form: &Form) -> Request {
+    let pin = form.opt("pin");
+    let no_pin = pin.as_deref() == Some(NO_PIN);
+    Request::ProjectClone {
+        repo: form.get("repo").trim().to_owned(),
+        into: form.opt("into"),
+        workspace: form.opt("workspace"),
+        pin: pin.filter(|_| !no_pin),
+        no_pin,
+        plan: false,
+    }
+}
+
 /// What a read that was asked for will take, as the command says it.
 fn planned(name: &str, path: &str, plan: &KbPlan) -> String {
     let again = if plan.existing { " (read already: looked at again)" } else { "" };
@@ -580,13 +648,20 @@ impl App {
     /// roots, each profile for all of them too.
     pub(super) fn sources_place(&mut self) {
         let shown = self.library().is_some_and(|l| l.tab == Tab::Sources);
-        let Some(l) = self.library() else { return };
-        let Some(r) = l.root().cloned() else {
+        // (From the palette with the Library shut, or on another tab: Sources, to pick one.)
+        let Some(r) = self.library().filter(|_| shown).and_then(Library::root).cloned() else {
             if !shown {
                 self.library_tab(Tab::Sources);
             }
             return self.toast("select what to place here, then P");
         };
+        let Some(l) = self.library() else { return };
+        if r.root.kind == RootKind::Account {
+            return self.toast(format!(
+                "{} holds nothing itself: place each of its repositories (under it)",
+                r.root.name
+            ));
+        }
         if let Some(own) = &r.root.profile {
             let how = match r.root.kind {
                 RootKind::Project => "pinned to",
@@ -612,10 +687,23 @@ impl App {
             key: None,
             target: Target::Path(value.into()),
         };
-        let mut items: Vec<Item> = self
+        // The profiles of the machine the root is on: this one's, or a linked machine's by
+        // their names there (`laptop2:work` is `work` on laptop2).
+        let names: Vec<(String, String)> = self
             .profiles
             .iter()
-            .map(|p| item(p.name.clone(), p.label.clone(), p.name.clone()))
+            .filter(|p| p.machine == machine)
+            .map(|p| {
+                let name = match &machine {
+                    Some(m) => p.name.strip_prefix(&format!("{m}:")).unwrap_or(&p.name).to_owned(),
+                    None => p.name.clone(),
+                };
+                (name, p.label.clone())
+            })
+            .collect();
+        let mut items: Vec<Item> = names
+            .iter()
+            .map(|(name, label)| item(name.clone(), label.clone(), name.clone()))
             .collect();
         items.push(item(PLACE_ALL.into(), "every profile's agents".into(), PLACE_ALL.into()));
         items.push(item(
@@ -625,11 +713,11 @@ impl App {
         ));
         if group.len() > 1 {
             let o = owner.unwrap_or_default();
-            for p in &self.profiles {
+            for (name, label) in &names {
                 items.push(item(
-                    format!("{} · all {} held of {o}", p.name, group.len()),
-                    p.label.clone(),
-                    format!("{GROUP}{}", p.name),
+                    format!("{name} · all {} held of {o}", group.len()),
+                    label.clone(),
+                    format!("{GROUP}{name}"),
                 ));
             }
             items.push(item(
@@ -672,11 +760,12 @@ impl App {
     /// `p`: remove what a pass kept of the selected root for you to confirm (KB6.7).
     pub(super) fn sources_confirm(&mut self) {
         let shown = self.library().is_some_and(|l| l.tab == Tab::Sources);
-        let Some(l) = self.library() else { return };
+        // (From the palette with the Library shut, or on another tab: Sources, to pick one.)
+        let Some(l) = self.library().filter(|_| shown) else {
+            self.library_tab(Tab::Sources);
+            return self.toast("select what waits to be removed here, then p");
+        };
         let Some(r) = l.root() else {
-            if !shown {
-                self.library_tab(Tab::Sources);
-            }
             return self.toast("select what waits to be removed here, then p");
         };
         if r.waiting() == 0 {
@@ -829,13 +918,7 @@ impl App {
                 .filter(|p| p.machine.is_none())
                 .map(|p| (p.slug.clone(), p.slug.clone())),
         );
-        let mut profiles = vec![(String::new(), "every profile's agents".to_owned())];
-        profiles.extend(
-            self.profiles
-                .iter()
-                .filter(|p| p.machine.is_none())
-                .map(|p| (p.name.clone(), format!("{} [{}]", p.name, p.label))),
-        );
+        let profiles = self.profile_options(RULES);
         let mut fields = vec![
             Field::required(
                 "path",
@@ -851,7 +934,7 @@ impl App {
                 "Seen by",
                 profiles,
                 0,
-                "Whose agents may find it with recall (you always find it)",
+                "Whose agents may find it with recall (you always find it). Left to the rules, one they don't place is held until you place it",
             ),
             Field::text(
                 "include",
@@ -928,7 +1011,7 @@ impl App {
     /// The account's form: everything `ptyro ingest gh:OWNER` takes.
     pub(crate) fn open_account_form(&mut self) {
         let kb = &self.config.kb;
-        let profiles = self.profile_options("every profile's agents (gh signed in as default)");
+        let profiles = self.profile_options(RULES);
         let mut fields = vec![
             Field::required(
                 "owner",
@@ -938,22 +1021,40 @@ impl App {
             ),
             Field::text(
                 "only",
-                "Only",
-                "(every repository)",
-                "Only these repositories: names, comma separated",
+                "Repositories",
+                "(every one)",
+                "Only these repositories: names, comma separated (with Not these: these, less those)",
             ),
             Field::text(
                 "except",
-                "Not",
+                "Not these",
                 "(none)",
                 "All but these repositories: names, comma separated",
+            ),
+            Field::yes_no(
+                "all",
+                "Every repository",
+                false,
+                "Read again: start again from every repository (with Not these: all but those), forgetting the account's Repositories and Not these; off keeps what it had where these are empty",
             ),
             Field::choice(
                 "profile",
                 "Seen by",
                 profiles,
                 0,
-                "Whose agents may find it, and whose gh login lists and clones it (you always find it)",
+                "Whose agents may find it, and whose gh login lists and clones it (you always find it). Left to the rules, each repository goes by its owner, and one they don't place is held until you place it",
+            ),
+            Field::text(
+                "include",
+                "Files",
+                "(every file)",
+                "Only files that match, in every repository: globs like docs/** or *.md, comma separated",
+            ),
+            Field::text(
+                "exclude",
+                "Not files",
+                "(none)",
+                "Not the files that match: globs, comma separated",
             ),
             Field::yes_no(
                 "comments",
@@ -967,7 +1068,18 @@ impl App {
                 kb.code,
                 "Read source code itself too, found by its words (it makes the knowledge base large)",
             ),
-            Field::yes_no("commits", "Commits", kb.commits, "Read each repository's newest commit"),
+            Field::yes_no(
+                "commits",
+                "Commits",
+                kb.commits,
+                "Read each repository's commit messages",
+            ),
+            Field::yes_no(
+                "once",
+                "Only now",
+                false,
+                "List and read it now, and never look at it again",
+            ),
         ];
         fields.extend(
             self.machine_field(
@@ -982,44 +1094,8 @@ impl App {
 
     /// The account form's ⏎. `Err`: what is wrong with a field.
     pub(crate) fn account_submit(&mut self, form: &Form) -> Result<(), (&'static str, String)> {
-        let owner =
-            form.get("owner").trim().trim_start_matches("gh:").trim_start_matches('@').to_owned();
-        let ok = !owner.is_empty() && owner.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
-        if !ok {
-            return Err(("owner", format!("{owner:?} isn't a GitHub account's name (like acme)")));
-        }
         let machine = form.opt("machine");
-        let kb = machine.is_none().then_some(&self.config.kb);
-        let list = |key: &str| -> Vec<String> {
-            form.get(key)
-                .split(',')
-                .map(str::trim)
-                .filter(|g| !g.is_empty())
-                .map(Into::into)
-                .collect()
-        };
-        let on = |key: &str| !form.get(key).is_empty();
-        let said = |key: &str, set: fn(&ptyro_core::config::Kb) -> bool| {
-            Some(on(key)).filter(|v| kb.map(set) != Some(*v))
-        };
-        let spec = RootSpec {
-            path: format!("gh:{owner}"),
-            name: None,
-            project: None,
-            profile: form.opt("profile"),
-            options: RootOptions {
-                comments: said("comments", |kb| kb.comments),
-                code: said("code", |kb| kb.code),
-                commits: said("commits", |kb| kb.commits),
-                github: Some(ptyro_core::kb::RootGithub {
-                    owner,
-                    only: list("only"),
-                    except: list("except"),
-                    ..Default::default()
-                }),
-                ..RootOptions::default()
-            },
-        };
+        let spec = account_spec(form, machine.is_none().then_some(&self.config.kb))?;
         self.request(Pending::KbIngested(machine.clone()), Request::KbIngest { spec, machine });
         Ok(())
     }
@@ -1043,7 +1119,13 @@ impl App {
     /// The clone form: everything `ptyro project clone` takes, the folder and the pin the
     /// daemon would choose shown.
     pub(crate) fn open_clone_form(&mut self, repo: String, into: String, pin: Option<String>) {
-        let profiles = self.profile_options("none (cloned as the default profile)");
+        // The first choice is the pin the daemon would choose; "none" clones it unpinned.
+        let mut profiles = self.profile_options("");
+        profiles.remove(0);
+        profiles.insert(
+            0,
+            (NO_PIN.to_owned(), "none (cloned as the default profile, unpinned)".to_owned()),
+        );
         let at = pin.and_then(|p| profiles.iter().position(|o| o.0 == p)).unwrap_or(0);
         let fields = vec![
             Field::required(
@@ -1090,15 +1172,7 @@ impl App {
             return Err(("repo", "say which repository: owner/repo or its URL".into()));
         }
         self.toast(format!("cloning {repo}…"));
-        let req = Request::ProjectClone {
-            repo,
-            into: form.opt("into"),
-            workspace: form.opt("workspace"),
-            pin: form.opt("pin"),
-            no_pin: false,
-            plan: false,
-        };
-        self.request(Pending::ProjectAdded(None), req);
+        self.request(Pending::ProjectAdded(None), clone_request(form));
         Ok(())
     }
 

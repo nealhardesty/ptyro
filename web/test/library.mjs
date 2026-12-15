@@ -3,7 +3,7 @@
 // are in a text, an address's parts, what forgetting names, and the daemon's question.
 //   node web/test/library.mjs
 import assert from "node:assert/strict";
-import { PAGE, SHELL_OUTPUT_ASK, TIERS, asksFirst, byProject, lensOf, lensTabs, profileCss, seenBy, todayOf, whose, withLens, clock, conversation, day, forgetAddr, found, historyRequest, historyText, ingestRequest, keepDraft, kindsOffered, lit, matched, noDraft, noFilters, noteDraft, noteRequest, notesRequest, offered, planLine, question, request, rootBad, rootBusy, rootHolds, rootReads, rootState, rootsRequest, saveRequest, searching, shellsKept, snippetParts, split, tagsOf, tiersOf, when, wroteBy, accountRequest, accountTakes, arrangeRoots, cloneRequest, repoOf, repoOfUri, rootHeld, rootSeen, rootWaiting, placeGroups, placeRequest, confirmRequest } from "../dist/libkit.js";
+import { PAGE, SHELL_OUTPUT_ASK, TIERS, asksFirst, byProject, lensOf, lensTabs, profileCss, seenBy, todayOf, whose, withLens, clock, conversation, day, forgetAddr, found, historyRequest, historyText, ingestRequest, keepDraft, kindsOffered, lit, matched, noDraft, noFilters, noteDraft, noteRequest, notesRequest, offered, planLine, question, request, rootBad, rootBusy, rootHolds, rootReads, rootState, rootsRequest, saveRequest, searching, shellsKept, snippetParts, split, tagsOf, tiersOf, when, wroteBy, accountRequest, accountTakes, arrangeRoots, cloneRequest, NO_PIN, LIST, countLabel, reposDir, repoOf, repoOfUri, rootHeld, rootSeen, rootWaiting, placeGroups, placeRequest, confirmRequest } from "../dist/libkit.js";
 
 const DAY = 86_400_000;
 const f = (o = {}) => ({ ...noFilters(), ...o });
@@ -29,7 +29,7 @@ assert.ok(!("machine" in request(f({ machine: "here" }), 0)));
 assert.deepEqual(request(f({ query: "  retry policy ", kind: "comment", project: "p1", since: "7d" }), 0),
   { t: "kb_search", query: "retry policy since:7d", project: "p1", kinds: ["comment"], limit: 30, machines: true, by_profile: true });
 assert.deepEqual(request(f({ query: "retry", machine: "laptop2" }), 0),
-  { t: "kb_search", query: "retry", project: null, kinds: [], limit: 30, machines: false, machine: "laptop2", by_profile: true });
+  { t: "kb_search", query: "retry", project: null, kinds: [], limit: 30, machines: false, machine: "laptop2", by_profile: false });
 assert.equal(request(f({ query: "retry", machine: "here" }), 0).machine, "here");
 // Review D3: the computer keeps a search within a row's history to that row (the page used to
 // filter what was found against the first page of the history, and said "Nothing matches").
@@ -253,7 +253,6 @@ assert.deepEqual(question("Forget 1 item: session “why? because”? The text i
 assert.deepEqual(question("Forget 2 items: session “a”, session “b”? The text is deleted."), ["Forget 2 items: session “a”, session “b”?", "The text is deleted."]);
 assert.equal(question("no question here"), null);
 
-console.log("ok");
 
 // Review D7: keeping what commands print is asked first wherever the page switches it on: the
 // Library's switch and the settings' pick say the same words.
@@ -315,17 +314,47 @@ assert.equal(whose(null), "@every profile");
   assert.equal(repoOf(list[2]), null, "an account is no repository");
   assert.equal(accountTakes({ owner: "a" }), "Every repository (not archived ones or forks)");
   assert.equal(accountTakes({ owner: "a", only: ["x"], except: ["y"] }), "Only x, not y");
-  assert.equal(repoOfUri("file:///d/kb/repos/acme/api/docs/x.md"), "acme/api");
-  assert.equal(repoOfUri("file:///d/kb/repos/acme/.api.part-1/x.md"), null);
-  assert.equal(repoOfUri("file:///src/app/README.md"), null);
-  assert.equal(repoOfUri("session://x"), null);
+  const repos = reposDir("/d/kb/notes");
+  assert.equal(repos, "/d/kb/repos");
+  assert.equal(reposDir(""), null);
+  assert.equal(repoOfUri("file:///d/kb/repos/acme/api/docs/x.md", repos), "acme/api");
+  assert.equal(repoOfUri("file:///d/kb/repos/acme/.api.part-1/x.md", repos), null);
+  assert.equal(repoOfUri("file:///src/app/README.md", repos), null);
+  assert.equal(repoOfUri("session://x", repos), null);
+  // A folder of yours that is only called kb/repos is no clone of ptyro's.
+  assert.equal(repoOfUri("file:///home/me/kb/repos/acme/api/x.md", repos), null);
+  assert.equal(repoOfUri("file:///d/kb/reposx/acme/api/x.md", repos), null);
+  assert.equal(repoOfUri("file:///d/kb/repos/acme/api/x.md", null), null, "where they are isn't known yet");
   // The form's defaults send nothing but the account; what was changed is sent.
   assert.deepEqual(accountRequest({ owner: " gh:acme ", only: "", except: "", profile: "", comments: true, code: false, commits: true }, TIERS),
     { t: "kb_ingest", spec: { path: "gh:acme", options: { github: { owner: "acme", only: [], except: [] } } } });
   assert.deepEqual(accountRequest({ owner: "acme", only: "api, web", except: "old", profile: "work", comments: false, code: true, commits: true, machine: "laptop2" }, TIERS),
     { t: "kb_ingest", spec: { path: "gh:acme", profile: "work", options: { github: { owner: "acme", only: ["api", "web"], except: ["old"] }, comments: false, code: true, commits: true } }, machine: "laptop2" });
   assert.throws(() => accountRequest({ owner: "acme/x" }), /isn't a GitHub account/);
+  // Every repository: `--all` (with Not these: all but those).
+  assert.deepEqual(accountRequest({ owner: "acme", only: "", except: "old", profile: "", all: true }, TIERS),
+    { t: "kb_ingest", spec: { path: "gh:acme", options: { github: { owner: "acme", only: [], except: ["old"], all: true } } } });
+  // Which files of every repository, and once: as a folder's.
+  assert.deepEqual(accountRequest({ owner: "acme", include: "docs/**, *.md", exclude: "vendor/**", once: true }, TIERS).spec.options,
+    { github: { owner: "acme", only: [], except: [] }, include: ["docs/**", "*.md"], exclude: ["vendor/**"], once: true });
   assert.deepEqual(cloneRequest({ repo: "acme/api" }, true), { t: "project_clone", repo: "acme/api", into: null, workspace: null, pin: null, plan: true });
   assert.deepEqual(cloneRequest({ repo: " acme/api ", into: "~/code", workspace: "main", pin: "" }),
     { t: "project_clone", repo: "acme/api", into: "~/code", workspace: "main", pin: null, plan: false });
+  // "None" clones it unpinned, whatever the computer would pin it to.
+  assert.deepEqual(cloneRequest({ repo: "acme/api", pin: NO_PIN }),
+    { t: "project_clone", repo: "acme/api", into: null, workspace: null, pin: null, plan: false, no_pin: true });
+  assert.equal(cloneRequest({ repo: "acme/api", pin: "work" }).no_pin, undefined);
 }
+// A tab says what its list would show: up to a full list, then `+`. Another machine's search
+// alone has no counts of this computer's.
+assert.equal(LIST, 30);
+assert.equal(countLabel(0), "0");
+assert.equal(countLabel(29), "29");
+assert.equal(countLabel(30), "30+");
+assert.equal(countLabel(250), "30+");
+assert.equal(request(f({ query: "retry" }), 0).by_profile, true);
+assert.equal(request(f({ query: "retry", machine: "here" }), 0).by_profile, true);
+assert.equal(request(f({ query: "retry", machine: "laptop2" }), 0).by_profile, false);
+assert.equal(request(f({ query: "retry" }), 0).limit, LIST);
+
+console.log("ok");

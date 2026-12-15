@@ -44,6 +44,17 @@ use crate::ui::fg;
 /// A search starts at this many characters, as the web's does; fewer is the
 /// history.
 const MIN_QUERY: usize = 3;
+/// How many hits a search lists: a tab of the strip counts up to this many, then says `+`.
+const LIST: u32 = 30;
+
+/// A tab of the strip as it was drawn: its screen row, its columns, and its lens (`None`:
+/// everything).
+struct StripTab {
+    y: u16,
+    from: u16,
+    to: u16,
+    lens: Option<String>,
+}
 /// The narrowest panel that shows the selected row's text beside the list.
 const TWO_COLUMNS: u16 = 80;
 /// How many rows a page key moves.
@@ -111,8 +122,12 @@ pub struct Library {
     /// The profile of where you are (the selected row's session's, else its project's pin,
     /// else the workspace's): `◆` on the strip, and the lens the Library opens on.
     pub here: Option<String>,
-    /// How many of a search's best 100 hits each profile has (`KbHits.by_profile`).
+    /// How many of a search's best hits each profile has (`KbHits.by_profile`).
     pub counts: Vec<ptyro_core::kb::search::KbProfileCount>,
+    /// The search's counts are in: an answer that had none (no hits) says 0 on every tab.
+    pub counted: bool,
+    /// Where each tab of the strip was drawn, for a click.
+    strip_drawn: RefCell<Vec<StripTab>>,
     /// The filter `Tab` is on (`None`: the list has the keys).
     pub chip: Option<Filter>,
     pub rows: Rows,
@@ -276,6 +291,8 @@ impl Library {
             reader: None,
             meaning_asked: false,
             drawn: RefCell::new(Vec::new()),
+            counted: false,
+            strip_drawn: RefCell::new(Vec::new()),
         }
     }
 
@@ -328,17 +345,26 @@ impl Library {
     /// The selected row is from a GitHub account's repository, cloned by the knowledge base
     /// on this computer: that repository (`owner/repo`), which `c` clones as a project.
     fn selected_repo(&self) -> Option<String> {
+        let repos = self.repos_dir()?;
         match &self.rows {
             _ if self.tab == Tab::Sources => None,
             Rows::Hits(h) => h
                 .get(self.sel)
                 .filter(|h| h.machine.is_none())
-                .and_then(|h| sources::repo_of_uri(&h.uri)),
+                .and_then(|h| sources::repo_of_uri(&h.uri, &repos)),
             Rows::History(i) => i
                 .get(self.sel)
                 .filter(|i| i.addr.starts_with("k:"))
-                .and_then(|i| sources::repo_of_uri(&i.item.uri)),
+                .and_then(|i| sources::repo_of_uri(&i.item.uri, &repos)),
         }
+    }
+
+    /// Where the knowledge base clones a GitHub account's repositories on the computer whose
+    /// Library this is: `<data>/kb/repos`, beside the notes folder the status names.
+    pub(crate) fn repos_dir(&self) -> Option<String> {
+        let notes = self.status.as_ref().map(|s| s.notes.as_str()).filter(|n| !n.is_empty())?;
+        let kb = std::path::Path::new(notes).parent()?;
+        Some(kb.join("repos").to_string_lossy().into_owned())
     }
 
     /// The selected row is a note of this computer's: its item's address. (`⏎` edits it.)
@@ -398,7 +424,7 @@ impl Library {
                 kinds: self.kind.into_iter().collect(),
                 since_ms: None,
                 before_ms: None,
-                limit: Some(30),
+                limit: Some(LIST),
                 here,
                 // Every linked machine that is up searches its own too, unless one is picked.
                 machines: self.machine.is_none(),
@@ -406,8 +432,9 @@ impl Library {
                 profile,
                 session,
                 worktree,
-                // Each tab of the strip says how many hits that profile has.
-                by_profile: true,
+                // Each tab of the strip says how many hits that profile has: this machine's
+                // own, so not while another machine alone is searched.
+                by_profile: self.machine.as_deref().is_none_or(|m| m == "here"),
             };
         }
         let kinds = self.kind.map(|k| k.stored().0).into_iter().collect();
@@ -769,21 +796,33 @@ impl App {
     }
 
     /// The profile of where you are: the selected (or focused) session's, else its
-    /// project's pin, else the workspace's.
+    /// project's pin, else the workspace's. Only one of this computer's profiles counts
+    /// (`kb.db` here holds no other machine's): a session, a project or a workspace of a
+    /// linked machine falls through, and in the end `default`.
     pub(crate) fn library_here(&self) -> String {
+        let local = self.library_profiles();
+        let ours = |p: &str| local.iter().any(|l| l == p);
         let session = match (self.focus, self.selected_row()) {
             (Focus::Sidebar, Some(Row::Session(id) | Row::Quick(id))) => Some(id),
             (Focus::Sidebar, _) => None,
             _ => self.focused_session(),
         };
-        if let Some(s) = session.and_then(|id| self.session(id)) {
+        if let Some(s) = session.and_then(|id| self.session(id))
+            && s.machine.is_none()
+            && ours(&s.profile)
+        {
             return s.profile.clone();
         }
-        let project = self.context().0;
-        if let Some(pin) = project.and_then(|p| self.project(&p)).and_then(|p| p.pin.clone()) {
+        let project =
+            self.context().0.and_then(|p| self.project(&p)).filter(|p| p.machine.is_none());
+        if let Some(pin) = project.and_then(|p| p.pin.clone()).filter(|p| ours(p)) {
             return pin;
         }
-        self.workspace_profile()
+        let ws = self.workspace_profile();
+        if ours(&ws) {
+            return ws;
+        }
+        ptyro_core::model::DEFAULT_PROFILE.to_owned()
     }
 
     /// This machine's profiles, as they are defined.
@@ -879,6 +918,7 @@ impl App {
             }
             Ok(Reply::KbHits { hits, words_only, left_out, by_profile }) => {
                 l.counts = by_profile;
+                l.counted = true;
                 l.left_out = left_out;
                 l.words_only = words_only;
                 l.rows = Rows::Hits(hits);
@@ -1570,10 +1610,22 @@ impl App {
         self.library_ask();
     }
 
-    /// The mouse over the Library: the wheel moves (or scrolls the reader), a click selects.
-    pub(crate) fn library_mouse(&mut self, y: u16, up: Option<bool>) {
+    /// The mouse over the Library: the wheel moves (or scrolls the reader), a click selects;
+    /// a click on a tab of the strip looks through it.
+    pub(crate) fn library_mouse(&mut self, x: u16, y: u16, up: Option<bool>) {
         self.dirty = true;
         let Some(l) = self.library_mut() else { return };
+        if up.is_none() && l.reader.is_none() {
+            let tab = l
+                .strip_drawn
+                .borrow()
+                .iter()
+                .find(|t| t.y == y && (t.from..t.to).contains(&x))
+                .map(|t| t.lens.clone());
+            if let Some(lens) = tab {
+                return self.library_lens(lens);
+            }
+        }
         match (up, &mut l.reader) {
             (Some(up), Some(r)) => {
                 r.view.settle_focus();
@@ -1601,6 +1653,7 @@ impl App {
 
 pub(crate) fn draw(app: &App, f: &mut Frame<'_>, area: Rect, l: &Library) {
     l.drawn.borrow_mut().clear();
+    l.strip_drawn.borrow_mut().clear();
     if area.height < 4 || area.width < 20 {
         return;
     }
@@ -1641,7 +1694,8 @@ pub(crate) fn draw(app: &App, f: &mut Frame<'_>, area: Rect, l: &Library) {
         return draw_off(app, f, area, l);
     }
     // What you are searching against: a tab a profile, and everything.
-    f.render_widget(Paragraph::new(strip(app, l)), Rect { y: area.y + 1, height: 1, ..area });
+    let strip_at = Rect { y: area.y + 1, height: 1, ..area };
+    f.render_widget(Paragraph::new(strip(app, l, strip_at)), strip_at);
     let area = Rect { y: area.y + 1, height: area.height.saturating_sub(1), ..area };
     // The search box; over the notes, where they are; over the sources, what they are.
     let box_line = if l.tab == Tab::Sources {
@@ -1755,12 +1809,18 @@ pub(crate) fn draw(app: &App, f: &mut Frame<'_>, area: Rect, l: &Library) {
 }
 
 /// The strip: `◆` where you are, each profile in its colour, the lens reversed. While a
-/// search is typed each tab says how many of the best hits it would show; else how much of
-/// that profile's is of the last 24 hours.
-fn strip(app: &App, l: &Library) -> Line<'static> {
+/// search is typed each tab says how many hits its list would show (`30+`: a full list);
+/// else how much of that profile's is of the last 24 hours. Too narrow for every tab, it
+/// keeps everything, the lens and where you are, and says how many it left out (`[` `]`
+/// reach them). Where each tab was drawn is kept, for a click.
+fn strip(app: &App, l: &Library, area: Rect) -> Line<'static> {
     let t = &app.theme;
     let dim = fg(app, t.dim);
-    let counting = l.searching() && l.tab == Tab::Search && !l.counts.is_empty();
+    // (An answer with hits but no counts is an older daemon's, or another machine's alone:
+    // no numbers then. One with no hits is 0 on every tab.)
+    let no_hits = matches!(&l.rows, Rows::Hits(h) if h.is_empty());
+    let counting =
+        l.searching() && l.tab == Tab::Search && l.counted && (!l.counts.is_empty() || no_hits);
     let today = |p: &str| {
         l.status
             .iter()
@@ -1768,32 +1828,68 @@ fn strip(app: &App, l: &Library) -> Line<'static> {
             .find(|c| c.profile.as_deref() == Some(p))
             .map_or(0, |c| c.today)
     };
-    let mut out = vec![Span::styled(" as ", dim)];
-    let tab =
-        |out: &mut Vec<Span<'static>>, name: String, color: Color, on: bool, n: Option<String>| {
-            let mut st = fg(app, color);
-            if on {
-                st = st.add_modifier(Modifier::BOLD | Modifier::REVERSED);
-            }
-            out.push(Span::styled(format!(" {name} "), st));
-            if let Some(n) = n {
-                out.push(Span::styled(format!("{n} "), dim));
-            }
-            out.push(Span::raw(" "));
-        };
+    let shown = |n: u64| {
+        if n >= u64::from(LIST) { format!("{LIST}+") } else { n.to_string() }
+    };
+    // Each tab: (its lens, its label, its colour, its number), everything last.
+    let mut tabs: Vec<(Option<String>, String, Color, Option<String>)> = Vec::new();
     for p in l.lenses(&app.library_profiles()) {
         let color = crate::ui::profile_color(app, &p).unwrap_or(t.text);
         let mark = if l.here.as_deref() == Some(p.as_str()) { "◆ " } else { "" };
         let n = if counting {
-            Some(KbProfileCount::seen_by(&l.counts, Some(&p)).to_string())
+            Some(shown(KbProfileCount::seen_by(&l.counts, Some(&p))))
         } else {
             Some(today(&p)).filter(|n| *n > 0).map(|n| format!("+{n} today"))
         };
-        let on = l.lens.as_deref() == Some(p.as_str());
-        tab(&mut out, format!("{mark}{p}"), color, on, n);
+        tabs.push((Some(p.clone()), format!("{mark}{p}"), color, n));
     }
-    let n = counting.then(|| KbProfileCount::seen_by(&l.counts, None).to_string());
-    tab(&mut out, "∗ everything".into(), t.accent, l.lens.is_none(), n);
+    let n = counting.then(|| shown(KbProfileCount::seen_by(&l.counts, None)));
+    tabs.push((None, "∗ everything".into(), t.accent, n));
+    let width = |tab: &(Option<String>, String, Color, Option<String>)| {
+        let n = tab.3.as_ref().map_or(0, |n| n.chars().count() + 1);
+        tab.1.chars().count() + 2 + n + 1
+    };
+    // Too narrow: drop the tabs that are neither the lens, where you are, nor everything,
+    // from the end, until the rest fit with a note of how many went.
+    let room = area.width as usize;
+    let keep = |tab: &(Option<String>, String, Color, Option<String>)| {
+        tab.0.is_none() || tab.0 == l.lens || tab.0 == l.here
+    };
+    let mut dropped = 0;
+    let total = |tabs: &[(Option<String>, String, Color, Option<String>)], dropped: usize| {
+        4 + tabs.iter().map(width).sum::<usize>() + if dropped > 0 { 6 } else { 0 }
+    };
+    while total(&tabs, dropped) > room {
+        let Some(at) = tabs.iter().rposition(|tab| !keep(tab)) else { break };
+        tabs.remove(at);
+        dropped += 1;
+    }
+    let mut out = vec![Span::styled(" as ", dim)];
+    let mut x = area.x + 4;
+    let mut drawn = l.strip_drawn.borrow_mut();
+    drawn.clear();
+    let last = tabs.len().saturating_sub(1);
+    for (i, (lens, label, color, n)) in tabs.into_iter().enumerate() {
+        if i == last && dropped > 0 {
+            out.push(Span::styled(format!("+{dropped} … "), dim));
+            x += format!("+{dropped} … ").chars().count() as u16;
+        }
+        let mut st = fg(app, color);
+        if lens == l.lens {
+            st = st.add_modifier(Modifier::BOLD | Modifier::REVERSED);
+        }
+        let text = format!(" {label} ");
+        let w = text.chars().count() as u16;
+        drawn.push(StripTab { y: area.y, from: x, to: x + w, lens });
+        out.push(Span::styled(text, st));
+        x += w;
+        if let Some(n) = n {
+            x += n.chars().count() as u16 + 1;
+            out.push(Span::styled(format!("{n} "), dim));
+        }
+        out.push(Span::raw(" "));
+        x += 1;
+    }
     Line::from(out)
 }
 

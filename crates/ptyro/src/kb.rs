@@ -313,37 +313,60 @@ fn wrote(who: Option<&str>) -> Option<Writer> {
 }
 
 /// `--as`: the profile whose agents' view to show (`None`: everything, the default, and
-/// `all`). A name no profile here has is refused with the ones there are. Unless the output
-/// is JSON, the first line (on stderr, so a pipe gets the hits alone) says what is searched,
-/// as the Library's strip does (SPEC §25.10).
+/// `all`). A name no profile has on the machine asked (`machine`: a linked one's, by its
+/// names there; else this one's) is refused with the ones there are. Unless the output is
+/// JSON, the first line (on stderr, so a pipe gets the hits alone) says what is searched,
+/// as the Library's strip does (SPEC §25.10). Inside an agent's session the daemon holds
+/// it to that agent's own wall, whatever `--as` says: the line says that instead.
 pub(crate) async fn lens(
     c: &ptyro_client::Client,
     as_: Option<String>,
     json: bool,
+    machine: Option<&str>,
 ) -> Result<Option<String>, Error> {
     let profile = as_.filter(|p| p != "all");
+    let far = machine.filter(|m| *m != "here");
     if let Some(p) = &profile {
-        let names: Vec<String> = match c.request(Request::ProfileList).await? {
-            Reply::Profiles { profiles } => {
-                profiles.into_iter().filter(|x| x.machine.is_none()).map(|x| x.name).collect()
-            }
+        let profiles = match c.request(Request::ProfileList).await? {
+            Reply::Profiles { profiles } => profiles,
             r => return Err(unexpected(r)),
         };
-        if !names.contains(p) {
+        let names: Vec<String> = profiles
+            .into_iter()
+            .filter(|x| x.machine.as_deref() == far)
+            .map(|x| match far {
+                Some(m) => x.name.strip_prefix(&format!("{m}:")).unwrap_or(&x.name).to_owned(),
+                None => x.name,
+            })
+            .collect();
+        // (A linked machine whose profiles aren't known here says so itself.)
+        if !names.contains(p) && (far.is_none() || !names.is_empty()) {
+            let there = far.map_or(String::new(), |m| format!(" on {m}"));
             return Err(Error::invalid(format!(
-                "no profile is called {p:?}: {} (or `all`, everything)",
+                "no profile{there} is called {p:?}: {} (or `all`, everything)",
                 names.join(", ")
             )));
         }
     }
     if !json && std::io::stderr().is_terminal() {
-        eprintln!("{}", lens_line(profile.as_deref()));
+        eprintln!("{}", lens_line(profile.as_deref(), in_agent()));
     }
     Ok(profile)
 }
 
-/// What a lens searches, in a line.
-pub(crate) fn lens_line(profile: Option<&str>) -> String {
+/// Run by an agent in a ptyro session: the daemon shows it what its own profile's agents
+/// see, whatever `--as` asks.
+fn in_agent() -> bool {
+    std::env::var_os("PTYRO_SESSION_ID").is_some()
+}
+
+/// What a lens searches, in a line. `agent`: asked from inside an agent's session.
+pub(crate) fn lens_line(profile: Option<&str>, agent: bool) -> String {
+    if agent {
+        return "as this session's agent: what its profile's agents see (`--as` changes nothing \
+                inside an agent's session)"
+            .to_owned();
+    }
     match profile {
         Some(p) => {
             format!("as {}: what its agents see (its own, and what is no profile's)", printable(p))
@@ -444,7 +467,7 @@ pub async fn recall(ctx: &Ctx, mut a: RecallArgs) -> Result<i32, Error> {
         query.push_str(&format!(" by:{by}"));
     }
     let c = ctx.connect(true).await?;
-    let profile = lens(&c, a.as_.take(), a.json).await?;
+    let profile = lens(&c, a.as_.take(), a.json, a.machine.as_deref()).await?;
     let req = Request::KbSearch {
         query,
         project: a.project,
@@ -546,7 +569,7 @@ pub async fn run(ctx: &Ctx, cmd: Option<KbCmd>, json: bool) -> Result<i32, Error
         KbCmd::Recent { kind, project, machine, wrote: who, as_, limit, json } => {
             let kinds = kinds(kind.as_deref(), ItemKind::parse, ItemKind::ALL, ItemKind::as_str)?;
             let c = ctx.connect(true).await?;
-            let profile = lens(&c, as_, json).await?;
+            let profile = lens(&c, as_, json, machine.as_deref()).await?;
             let req = Request::KbRecent {
                 kinds,
                 project,
@@ -1054,7 +1077,7 @@ async fn notes(
     json: bool,
 ) -> Result<i32, Error> {
     let c = ctx.connect(true).await?;
-    let profile = lens(&c, as_, json).await?;
+    let profile = lens(&c, as_, json, None).await?;
     let req = Request::KbNotes { project, writer: wrote(who.as_deref()), profile };
     let mut items = match ask(ctx, &c, req).await? {
         Reply::KbItems { items } => items,
@@ -1252,5 +1275,14 @@ mod tests {
             status_text(&broken),
             "knowledge base: on, but kb.db is damaged: move it aside\n"
         );
+    }
+
+    /// `--as`'s line: the lens, everything, or (inside an agent's session) the agent's own.
+    #[test]
+    fn the_lens_line_says_what_is_searched() {
+        assert!(lens_line(Some("work"), false).starts_with("as work: what its agents see"));
+        assert!(lens_line(None, false).starts_with("everything"));
+        let agent = lens_line(Some("work"), true);
+        assert!(agent.contains("this session's agent") && agent.contains("changes nothing"));
     }
 }

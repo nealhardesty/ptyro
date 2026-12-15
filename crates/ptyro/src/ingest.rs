@@ -436,7 +436,7 @@ pub async fn list(
     json: bool,
 ) -> Result<i32, Error> {
     let c = ctx.connect(true).await?;
-    let profile = crate::kb::lens(&c, as_, json).await?;
+    let profile = crate::kb::lens(&c, as_, json, machine.as_deref()).await?;
     let all = roots_as(ctx, &c, &machine, profile).await?;
     if json {
         println!("{}", serde_json::to_string_pretty(&all).unwrap_or_default());
