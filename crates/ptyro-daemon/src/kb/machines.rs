@@ -73,7 +73,8 @@ impl Daemon {
         }
     }
 
-    /// A request about roots (`KbRoots`, `KbIngest`, `KbSync`, `KbRemove`, `KbHistory`) that
+    /// A request about roots (`KbRoots`, `KbIngest`, `KbSync`, `KbRemove`, `KbPlace`,
+    /// `KbHistory`) that
     /// names a linked machine: asked there, and its answer. `Err`: the request, which is this
     /// machine's own. Only you may: an agent's session (`agent`) is told so.
     pub(super) async fn kb_roots_far(
@@ -82,10 +83,11 @@ impl Daemon {
         agent: bool,
     ) -> Result<Result<Reply, Request>, Error> {
         let named = match &mut req {
-            Request::KbRoots { machine }
+            Request::KbRoots { machine, .. }
             | Request::KbSync { machine, .. }
             | Request::KbIngest { machine, .. }
             | Request::KbRemove { machine, .. }
+            | Request::KbPlace { machine, .. }
             | Request::KbHistory { machine, .. } => machine.take(),
             _ => None,
         };

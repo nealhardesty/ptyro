@@ -33,7 +33,7 @@ pub struct Version {
 }
 
 /// This build's protocol version. A different `major` is rejected (SPEC §6.3).
-pub const PROTO: Version = Version { major: 1, minor: 68 };
+pub const PROTO: Version = Version { major: 1, minor: 69 };
 
 /// Requests an older ptyro answered and this one no longer has (the pare-down, 2026-11-17;
 /// chats, 2026-12-08): the request's `t`, what went, and when. A client that still sends one is
@@ -294,6 +294,8 @@ pub enum ScreenFormat {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+// Short-lived wire messages: boxing the big variant (a root's options) would buy nothing.
+#[allow(clippy::large_enum_variant)]
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum Request {
     Spawn {
@@ -605,6 +607,29 @@ pub enum Request {
         /// again (1.53).
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         separate: bool,
+    },
+    /// Clone a repository and register it as a project (1.69, `ptyro project clone`, SPEC
+    /// §10.1a): `OWNER/REPO` is cloned with `gh` under the profile's own login, a URL with git;
+    /// whole, into `into` (default: `projects.clone_into`, else the folder that holds most of
+    /// your projects), added to `workspace` and pinned to `pin` (default: the profile of the
+    /// GitHub account the knowledge base reads it for, if it does). The knowledge base reads
+    /// the new checkout from then on and drops its shallow copy. → `Project`. With `plan`:
+    /// nothing is cloned, and `ClonePlan` says where it would go and as whom (`repo` may then
+    /// be empty: the folder alone).
+    ProjectClone {
+        repo: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        into: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        workspace: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pin: Option<String>,
+        /// Pin it to no profile, whatever account the knowledge base reads it for (1.69,
+        /// `--no-pin`): it is cloned as the default profile. Not with `pin`.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        no_pin: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        plan: bool,
     },
     ProjectList,
     ProjectGet {
@@ -922,6 +947,11 @@ pub enum Request {
         /// Only what happened in this worktree (its id; 1.63).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         worktree: Option<String>,
+        /// Count the best `COUNT_DEPTH` (300) hits by the profile they are stamped with,
+        /// whatever `profile` says (1.69, the Library's lens, SPEC §25.10): `KbHits.by_profile`.
+        /// Within the caller's own wall, as everything else.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        by_profile: bool,
     },
     /// Open an address a search gave (1.54): `k:7f3k/12` with `before` and `after` of its
     /// neighbours (`None`: 2 each), or `k:7f3k`, the item from its start (`after`: how many
@@ -964,6 +994,10 @@ pub enum Request {
         /// Only what you wrote (`user`), or what agents did (`agent`; 1.58).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         writer: Option<ptyro_core::kb::Writer>,
+        /// Only what that profile may see (1.69, the Library's lens): its items and those of
+        /// no profile, as `KbSearch.profile`. It narrows, never widens.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        profile: Option<String>,
     },
     /// Forget items for good (1.54, SPEC §25.12): their text is deleted and zeroed, and their
     /// URIs are never kept again. `addrs` (addresses or ids), or every item `query` finds (its
@@ -1081,6 +1115,10 @@ pub enum Request {
         project: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         writer: Option<ptyro_core::kb::Writer>,
+        /// Only the notes that profile may see (1.69, the Library's lens): its own and those
+        /// seen by every profile.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        profile: Option<String>,
     },
     /// A note's file as it is, for editing (1.58). → `KbNoteText`.
     KbNoteRead {
@@ -1097,6 +1135,21 @@ pub enum Request {
         /// A linked machine's instead of this one's (1.60, SPEC §25.11): its name.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         machine: Option<String>,
+        /// What a root's pass kept for you to confirm (`KbRootInfo`'s `waiting`) is removed by
+        /// this one (1.69, KB6.7): the roots named, or every one that waits.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        confirm_removal: bool,
+    },
+    /// Say whose agents see a root that has no profile of its own (1.69, KB6.5, `ptyro kb
+    /// place`): a profile's name, `all` (every profile's), or `auto` (the profiles' `match`
+    /// rules, which hold a root they don't place). Its items change hands at once.
+    /// → `KbPlaced`.
+    KbPlace {
+        root: String,
+        profile: String,
+        /// A linked machine's instead of this one's: its name.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        machine: Option<String>,
     },
     /// The roots (1.59, SPEC §25.6.3): every project and folder that is read into the
     /// knowledge base, with what each holds and how it stands. → `KbRoots`.
@@ -1104,6 +1157,10 @@ pub enum Request {
         /// A linked machine's instead of this one's (1.60, SPEC §25.11): its name.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         machine: Option<String>,
+        /// Only the roots whose files that profile may see (1.69, the Library's lens): its
+        /// own and those of no profile.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        profile: Option<String>,
     },
     /// Read a folder or a file into the knowledge base and keep reading it (1.59, `ptyro
     /// ingest PATH`). A path that is a root already, or inside one, is read again instead
@@ -1442,6 +1499,15 @@ pub enum Reply {
     Projects {
         projects: Vec<ProjectInfo>,
     },
+    /// Where `ProjectClone { plan: true }` would clone (1.69): the folder it goes into, the
+    /// whole path (when a repository was named), and the profile it would be pinned to.
+    ClonePlan {
+        into: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pin: Option<String>,
+    },
     Scripts {
         scripts: ScriptsInfo,
     },
@@ -1583,6 +1649,11 @@ pub enum Reply {
         /// (1.57): `laptop2 is offline since 10:02`, `laptop3 didn't answer within 5s`.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         left_out: Vec<String>,
+        /// The best `COUNT_DEPTH` (300) hits counted by the profile they are stamped with (1.69, asked by
+        /// `KbSearch.by_profile`): this machine's, within the caller's own wall. A profile's
+        /// lens shows its own and those of no profile (`profile: None`).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        by_profile: Vec<ptyro_core::kb::search::KbProfileCount>,
     },
     /// What an address opened (1.54): the item, and the pieces asked for in its order. `at`:
     /// the piece the address named; `stale`: it named one the item no longer has, and the
@@ -1661,6 +1732,10 @@ pub enum Reply {
     KbIngested {
         root: ptyro_core::kb::KbRootInfo,
         plan: ptyro_core::kb::KbPlan,
+    },
+    /// A root was placed (1.69): as it is now.
+    KbPlaced {
+        root: ptyro_core::kb::KbRootInfo,
     },
     /// A root is being removed (1.59): what it held, which goes in the background.
     KbRemoved {
@@ -2340,6 +2415,7 @@ mod tests {
             profile: Some("work".into()),
             session: Some("01JB0000000000000000000S01".into()),
             worktree: Some("w1".into()),
+            by_profile: true,
         });
         // 1.63: a search within a row's history, and a note written again from the text it
         // was read as; an older client's messages say neither.
@@ -2371,6 +2447,7 @@ mod tests {
             limit: None,
             machine: Some("laptop2".into()),
             writer: Some(Writer::User),
+            profile: Some("work".into()),
         });
         round_trip(Request::KbNote {
             text: "we chose X because Y".into(),
@@ -2385,17 +2462,37 @@ mod tests {
         round_trip(Request::KbNotes {
             project: Some("_global".into()),
             writer: Some(Writer::Agent),
+            profile: None,
         });
+        // 1.69: the Library's lens. An older client's message is everything.
+        round_trip(Request::KbNotes { project: None, writer: None, profile: Some("work".into()) });
+        round_trip(Request::KbRoots { machine: None, profile: Some("work".into()) });
+        let m: Request = serde_json::from_str(r#"{"t":"kb_notes"}"#).unwrap();
+        assert!(matches!(m, Request::KbNotes { profile: None, .. }));
         round_trip(Request::KbNoteRead { addr: "k:7f3k".into() });
-        round_trip(Request::KbSync { roots: vec!["docs".into()], machine: None });
+        round_trip(Request::KbSync {
+            roots: vec!["docs".into()],
+            machine: None,
+            confirm_removal: false,
+        });
+        round_trip(Request::KbSync { roots: vec![], machine: None, confirm_removal: true });
+        round_trip(Request::KbPlace {
+            root: "docs".into(),
+            profile: "all".into(),
+            machine: Some("laptop2".into()),
+        });
         let m: Request = serde_json::from_str(r#"{"t":"kb_sync"}"#).unwrap();
-        assert_eq!(m, Request::KbSync { roots: Vec::new(), machine: None });
-        round_trip(Request::KbRoots { machine: None });
+        assert_eq!(m, Request::KbSync { roots: Vec::new(), machine: None, confirm_removal: false });
+        round_trip(Request::KbRoots { machine: None, profile: None });
         // 1.60: a linked machine's roots; an older client's message is this machine's.
-        round_trip(Request::KbRoots { machine: Some("laptop2".into()) });
+        round_trip(Request::KbRoots { machine: Some("laptop2".into()), profile: None });
         let m: Request = serde_json::from_str(r#"{"t":"kb_roots"}"#).unwrap();
-        assert_eq!(m, Request::KbRoots { machine: None });
-        round_trip(Request::KbSync { roots: Vec::new(), machine: Some("laptop2".into()) });
+        assert_eq!(m, Request::KbRoots { machine: None, profile: None });
+        round_trip(Request::KbSync {
+            roots: Vec::new(),
+            machine: Some("laptop2".into()),
+            confirm_removal: false,
+        });
         let m: Request =
             serde_json::from_str(r#"{"t":"kb_remove","root":"docs","machine":"laptop2"}"#).unwrap();
         assert!(
@@ -2458,8 +2555,10 @@ mod tests {
             chunks: 9,
             progress: Some((1, 4)),
             removing: false,
+            seen_by: Some("work".into()),
         };
         round_trip(Reply::KbRoots { roots: vec![root.clone()] });
+        round_trip(Reply::KbPlaced { root: root.clone() });
         round_trip(Reply::KbIngested {
             root,
             plan: ptyro_core::kb::KbPlan {
@@ -2646,6 +2745,15 @@ mod tests {
             }],
             words_only: Some("by words only: meaning search is off".into()),
             left_out: vec!["laptop2 is offline since 10:02".into()],
+            // 1.69: the best hits counted by whose they are.
+            by_profile: vec![
+                ptyro_core::kb::search::KbProfileCount { profile: None, items: 2, today: 0 },
+                ptyro_core::kb::search::KbProfileCount {
+                    profile: Some("work".into()),
+                    items: 5,
+                    today: 0,
+                },
+            ],
         });
         round_trip(Reply::KbDoc {
             item: listed.clone(),
@@ -2714,6 +2822,11 @@ mod tests {
                         project: Some("api".into()),
                     }],
                 }],
+                profiles: vec![ptyro_core::kb::search::KbProfileCount {
+                    profile: Some("work".into()),
+                    items: 9,
+                    today: 2,
+                }],
             },
         });
         // 1.61: what is kept of shells; a daemon from before says nothing of it. 1.62: nor
@@ -2746,7 +2859,7 @@ mod tests {
             matches!(m, Request::KbNote { title: None, project: None, profile: None, replaces: None, addr: None, ref tags, .. } if tags.is_empty())
         );
         let (m, _): (Request, _) = decode(br#"{"t":"kb_notes"}"#).unwrap();
-        assert_eq!(m, Request::KbNotes { project: None, writer: None });
+        assert_eq!(m, Request::KbNotes { project: None, writer: None, profile: None });
         // A status from a daemon that says less still reads.
         let (m, _): (Reply, _) =
             decode(br#"{"t":"kb_status","status":{"enabled":false}}"#).unwrap();

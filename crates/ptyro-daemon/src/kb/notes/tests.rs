@@ -32,7 +32,7 @@ async fn noted(d: &Arc<Daemon>, req: Request) -> (KbListed, PathBuf) {
 }
 
 async fn notes(d: &Arc<Daemon>, project: Option<&str>, writer: Option<Writer>) -> Vec<String> {
-    let req = Request::KbNotes { project: project.map(str::to_owned), writer };
+    let req = Request::KbNotes { project: project.map(str::to_owned), writer, profile: None };
     match ask(d, req).await.unwrap() {
         Reply::KbItems { items } => items.into_iter().map(|i| i.item.uri).collect(),
         r => panic!("{r:?}"),
@@ -191,7 +191,9 @@ async fn what_is_written_changed_or_deleted_by_hand_is_found() {
 
     // `KbSync` is the same reading, asked for.
     let Reply::KbSynced { notes: n, changed, removed, .. } =
-        ask(&d, Request::KbSync { roots: Vec::new(), machine: None }).await.unwrap()
+        ask(&d, Request::KbSync { roots: Vec::new(), machine: None, confirm_removal: false })
+            .await
+            .unwrap()
     else {
         panic!()
     };
@@ -381,7 +383,7 @@ async fn a_note_called_v1_dot_dot_v2_is_a_note() {
         .unwrap();
     d.kb_notes_sync().await.unwrap();
     let Reply::KbItems { items } =
-        ask(&d, Request::KbNotes { project: None, writer: None }).await.unwrap()
+        ask(&d, Request::KbNotes { project: None, writer: None, profile: None }).await.unwrap()
     else {
         panic!()
     };

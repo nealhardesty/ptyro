@@ -33,6 +33,30 @@ pub enum ProjectCmd {
         #[arg(long)]
         separate: bool,
     },
+    /// Clone a repository and register it as a project: `owner/repo` (with `gh`, signed in
+    /// as the profile) or any git URL; whole, into a folder of its own name
+    Clone {
+        /// `owner/repo`, or its URL (`https://github.com/owner/repo`, `git@…`, any git URL)
+        repo: String,
+        /// The folder it goes in (default: `projects.clone_into`, else the folder that holds
+        /// most of your projects)
+        #[arg(long, value_name = "DIR")]
+        into: Option<PathBuf>,
+        /// Add it to this workspace (default: the one the TUI showed last)
+        #[arg(short, long, add = ArgValueCandidates::new(crate::complete::workspaces))]
+        workspace: Option<String>,
+        /// Pin it to this profile, whose `gh` login and git identity clone it (default: the
+        /// profile of the GitHub account the knowledge base reads it for, if it does)
+        #[arg(long, value_name = "PROFILE", add = ArgValueCandidates::new(crate::complete::profiles))]
+        pin: Option<String>,
+        /// Pin it to no profile (it is cloned as the default profile), whatever account the
+        /// knowledge base reads it for
+        #[arg(long, conflicts_with = "pin")]
+        no_pin: bool,
+        /// Say where it would go and as whom, and clone nothing
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// List projects
     Ls {
         #[arg(long)]
@@ -423,6 +447,43 @@ pub async fn project(ctx: &Ctx, cmd: ProjectCmd) -> Result<i32, Error> {
                 other => other?,
             };
             let Reply::Project { info, notes: n } = reply else {
+                return Err(Error::internal("unexpected reply"));
+            };
+            println!("{}", info.slug);
+            eprintln!("project {} at {}", info.slug, info.root.display());
+            notes(&n);
+            Ok(0)
+        }
+        ProjectCmd::Clone { repo, into, workspace, pin, no_pin, dry_run } => {
+            // A folder as the daemon knows it: whole (a remote daemon's are its own).
+            let into = match into {
+                Some(p) if p.is_relative() && !p.starts_with("~") && ctx.remote.is_none() => {
+                    Some(current_dir()?.join(p))
+                }
+                other => other,
+            };
+            let into = into.map(|p| p.to_string_lossy().into_owned());
+            let req = |plan| Request::ProjectClone {
+                repo: repo.clone(),
+                into: into.clone(),
+                workspace: workspace.clone(),
+                pin: pin.clone(),
+                no_pin,
+                plan,
+            };
+            if dry_run {
+                let Reply::ClonePlan { into, path, pin } = c.request(req(true)).await? else {
+                    return Err(Error::internal("unexpected reply"));
+                };
+                println!("{}", path.as_deref().unwrap_or(&into));
+                let who = pin.map_or("as the default profile, not pinned".to_owned(), |p| {
+                    format!("as {p}, pinned to it")
+                });
+                eprintln!("{repo} would be cloned into {into}, {who}");
+                return Ok(0);
+            }
+            eprintln!("cloning {repo}…");
+            let Reply::Project { info, notes: n } = c.request(req(false)).await? else {
                 return Err(Error::internal("unexpected reply"));
             };
             println!("{}", info.slug);

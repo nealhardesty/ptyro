@@ -12,11 +12,11 @@ import type { Item } from "./kit.js";
 import { againWords, currentTab, newShell, newTask, openQuickShell, allSessions, startAgain } from "./sessions.js";
 import { tabProfile } from "./machine.js";
 import type { Session } from "./screen.js";
-import { historyOf } from "./library.js";
+import { cloneRepo, historyOf } from "./library.js";
 
 const ACTIONS = {
   "projects": "Projects and their worktrees, with what each is doing",
-  "project.add": "Add a repository: pick from the ones found on this computer, or give its path",
+  "project.add": "Add a repository: pick from the ones found on this computer, give its path, or clone one",
   "project.show": "A project's page: its branches, scripts, configuration and pin",
   "project.remove": "Forget a project (its worktrees stay on disk)",
   "project.trust": "Trust the project's scripts as they are now, so they run",
@@ -135,7 +135,9 @@ function addProject(): void {
     h("label", { class: "field" }, h("span", {}, "If a project whose directory is gone is this repository, moved"), moved),
     h("p", { class: "intro" }, "Repositories found on this computer:"), list,
     h("label", { class: "field" }, h("span", {}, "Or a path"), path),
-  ], [h("button", { onclick: () => s.close() }, "Cancel"), h("button", { class: "primary", onclick: () => path.value.trim() && void add(path.value.trim()) }, "Add")]);
+  ], [h("button", { onclick: () => s.close() }, "Cancel"),
+    h("button", { title: tipOf("project.clone"), onclick: () => { s.close(); void cloneRepo("", wsFilter); } }, "Clone a repository…"),
+    h("button", { class: "primary", onclick: () => path.value.trim() && void add(path.value.trim()) }, "Add")]);
   requestAnimationFrame(() => path.focus());
   conn.request({ t: "discover", refresh: false }).then((r) => {
     const known = new Set([...data.projects.values()].map((p) => p.root));

@@ -54,6 +54,40 @@ macro_rules! words {
             }
         }
     };
+    // The same, with a last variant that stands for any word this version doesn't know (a
+    // newer daemon's, or a newer client's): read, it is that one, never an error.
+    ($(#[$doc:meta])* $name:ident { $($(#[$vdoc:meta])* $variant:ident => $word:literal),+ $(,)? } else $(#[$odoc:meta])* $other:ident => $oword:literal) => {
+        $(#[$doc])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        pub enum $name {
+            $($(#[$vdoc])* $variant,)+
+            $(#[$odoc])*
+            #[serde(other)]
+            $other,
+        }
+
+        impl $name {
+            /// Every one this version knows (not the stand-in).
+            pub const ALL: &'static [$name] = &[$($name::$variant),+];
+
+            /// The word stored for it.
+            pub fn as_str(self) -> &'static str {
+                match self { $($name::$variant => $word,)+ $name::$other => $oword }
+            }
+
+            /// The kind a stored word names: one this version doesn't know is the stand-in.
+            pub fn parse(word: &str) -> Option<Self> {
+                Some(match word { $($word => $name::$variant,)+ _ => $name::$other })
+            }
+        }
+
+        impl std::fmt::Display for $name {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str(self.as_str())
+            }
+        }
+    };
 }
 
 pub mod offer;
@@ -135,7 +169,12 @@ words! {
         Project => "project",
         Folder => "folder",
         File => "file",
-    }
+        /// A GitHub account's repositories (`ptyro ingest gh:OWNER`, 1.69, §25.6.6): it reads
+        /// no file of its own; each repository it lists is a `folder` root under it.
+        Account => "account",
+    } else
+    /// A kind a newer ptyro made: listed, never read or written by this one.
+    Other => "other"
 }
 
 words! {
@@ -246,6 +285,177 @@ pub struct RootOptions {
     /// Read now and never again.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub once: bool,
+    /// A GitHub account, or one of its repositories (1.69, §25.6.6).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub github: Option<RootGithub>,
+    /// Whose agents see it, as you placed it (1.69, `ptyro kb place`, KB6.5): a profile's
+    /// name, or [`PLACE_ALL`]. `None`: the profiles' `match` rules say, and a root they don't
+    /// place is held. A root with a profile of its own (a pin, `ingest --profile`) needs none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub place: Option<String>,
+    /// What the passes found and keep between them (1.69): never asked for.
+    #[serde(skip_serializing_if = "RootFacts::is_empty")]
+    pub facts: RootFacts,
+}
+
+/// What a root knows of GitHub (`root.options.github`, §25.6.6): an account (`repo` is
+/// `None`) or one of its repositories, cloned shallow into ptyro's data folder.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RootGithub {
+    /// The account: a user or an organization (`acme`).
+    pub owner: String,
+    /// A repository of the account: its name (`app`). `None`: the account itself.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repo: Option<String>,
+    /// The account: only these repositories (none: all of them).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub only: Vec<String>,
+    /// The account: all but these.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub except: Vec<String>,
+    /// Asked of `ingest gh:OWNER` again (1.69, `--all`): every repository from now on, its
+    /// `only` and `except` cleared. (Without it, an ingest that names neither keeps them.)
+    /// Never kept.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub all: bool,
+    /// The account: when its repositories were last listed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub listed_ms: Option<u64>,
+    /// The account: its repositories that are read from your own checkout instead (they are
+    /// projects of yours), each `repo=project`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub projects: Vec<String>,
+    /// A repository: where it is on GitHub (`https://github.com/acme/app`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// A repository: its default branch.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// A repository: the head of its default branch when it was cloned. It is cloned again
+    /// when GitHub's head moves.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cloned: Option<String>,
+    /// A repository: what kind of failure its last clone had (the root's error says it).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub failure: Option<GhFailure>,
+    /// A repository: when its last clone failed, and how many failed in a row. A clone that
+    /// failed is tried again between listings only when it may have been the network's
+    /// fault, and less often each time.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub failed_ms: Option<u64>,
+    #[serde(skip_serializing_if = "no_tries")]
+    pub tries: u32,
+}
+
+fn no_tries(n: &u32) -> bool {
+    *n == 0
+}
+
+impl RootGithub {
+    /// `acme/app`, or `acme` for the account.
+    pub fn full_name(&self) -> String {
+        match &self.repo {
+            Some(r) => format!("{}/{r}", self.owner),
+            None => self.owner.clone(),
+        }
+    }
+
+    /// Whether the account takes `repo` (its `only` and `except`, case ignored as GitHub
+    /// does).
+    pub fn takes(&self, repo: &str) -> bool {
+        let is = |l: &Vec<String>| l.iter().any(|r| r.eq_ignore_ascii_case(repo));
+        (self.only.is_empty() || is(&self.only)) && !is(&self.except)
+    }
+}
+
+words! {
+    /// Why cloning a repository of an account failed (§25.6.6).
+    GhFailure {
+        /// GitHub could not be reached.
+        Network => "network",
+        /// `gh` is not signed in, or its login was refused.
+        SignIn => "sign_in",
+        /// The repository or the account is not there for this login.
+        Access => "access",
+        /// The clone wrote nothing for 45 seconds and was stopped.
+        Stalled => "stalled",
+    }
+}
+
+impl RootOptions {
+    /// The options as a request gives them, over a root's own: what you choose is the
+    /// request's, the placement and the facts stay the root's.
+    pub fn chosen(&self, root: &RootOptions) -> RootOptions {
+        RootOptions { place: root.place.clone(), facts: root.facts.clone(), ..self.clone() }
+    }
+}
+
+/// `kb place ROOT all`: every profile's agents see it.
+pub const PLACE_ALL: &str = "all";
+/// The profile a held root's items carry (KB6.5): no profile is called that, so no agent's
+/// search and no profile's view holds them; you see them, marked held.
+pub const HELD: &str = "(held)";
+/// The profile an agent's search names when it asks another machine with no profile wall
+/// (`kb.scope = "all"`, 1.69, §25.11): every profile's items, never a held one. (An older
+/// machine takes it for a profile of that name and answers only what is no profile's:
+/// narrower, never wider.)
+pub const EVERY_AGENT: &str = "*";
+
+/// What the passes over a root found, kept in its options (1.69, SPEC §25.6.3).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RootFacts {
+    /// The profile its items carry now: a name, [`HELD`], or `*` for every profile. `None`:
+    /// none was given yet (they carry the root's own).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub placed: Option<String>,
+    /// Why it is held: no profile's rules place it, or several do (KB6.5).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub held: Option<String>,
+    /// Who owns its remote (`github.com/acme`), which "Place them" groups by.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+    /// When it was last read on its default branch (KB6.4).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub branch_read_ms: Option<u64>,
+    /// The branch its checkout is on when that is not the default one, which it is not read
+    /// on (KB6.4): `(branch, default)`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub off_branch: Option<(String, String)>,
+    /// Items a pass would have removed and kept, waiting for you to confirm (KB6.7).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub waiting: u64,
+    /// You confirmed the removal: the next pass makes it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub confirmed: bool,
+    /// How many were waiting when you confirmed: a pass that would remove many more than
+    /// that waits again (`0`: any number, as a confirmation made before this was kept).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub confirmed_of: u64,
+}
+
+impl RootFacts {
+    /// Whether a confirmation covers removing `gone` items: up to twice what was waiting
+    /// when it was given, and never fewer than [`WAIT_SLACK`] more.
+    pub fn confirms(&self, gone: u64) -> bool {
+        self.confirmed
+            && (self.confirmed_of == 0
+                || gone <= self.confirmed_of.saturating_mul(2).max(self.confirmed_of + WAIT_SLACK))
+    }
+}
+
+/// See [`RootFacts::confirms`].
+pub const WAIT_SLACK: u64 = 50;
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
+}
+
+impl RootFacts {
+    pub fn is_empty(&self) -> bool {
+        self == &Self::default()
+    }
 }
 
 /// A root as one word of a command a message offers (`` `ptyro kb sync WORD` ``): its name
@@ -337,6 +547,22 @@ pub struct KbRootInfo {
     /// It is being removed.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub removing: bool,
+    /// Whose agents see what it holds (1.69, KB6.5): a profile, `all` (every profile's), or
+    /// `None` while it is held (`held` says why).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seen_by: Option<String>,
+}
+
+impl KbRootInfo {
+    /// Why it is held, when it is (KB6.5): its items are in no agent's search.
+    pub fn held(&self) -> Option<&str> {
+        self.root.options.facts.held.as_deref()
+    }
+
+    /// How many items a pass kept for you to confirm their removal (KB6.7).
+    pub fn waiting(&self) -> u64 {
+        self.root.options.facts.waiting
+    }
 }
 
 /// What a root's first read will take, said before it is read (`KbIngested`).
@@ -358,11 +584,20 @@ pub struct KbPlan {
     /// How many files it holds when that is more than a root takes.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub over: Option<u64>,
+    /// A GitHub account (1.69, §25.6.6): who lists its repositories (`gh` as this profile).
+    /// Its repositories are listed and cloned after the reply, so nothing above is counted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
 }
 
 impl KbPlan {
     /// The plan in a line: `212 files: 40 documents, 150 source files (comments), commits`.
     pub fn line(&self) -> String {
+        if let Some(by) = &self.account {
+            return format!(
+                "its repositories, listed with `gh` as {by}, each cloned (shallow) and read as it comes"
+            );
+        }
         let n = |n: u64, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
         let mut parts = Vec::new();
         if self.documents > 0 {
@@ -469,6 +704,30 @@ mod tests {
             assert_eq!(root_word(name, "R1"), "R1", "{name:?}");
         }
         assert_eq!(root_word("it's", ""), "");
+    }
+
+    /// A kind of root a newer ptyro made is read as one this version doesn't know, by the
+    /// wire and by the file: never an error that hides every root.
+    #[test]
+    fn a_root_of_a_kind_not_known_yet_is_still_read() {
+        let kind: RootKind = serde_json::from_str("\"bucket\"").unwrap();
+        assert_eq!(kind, RootKind::Other);
+        assert_eq!(RootKind::parse("bucket"), Some(RootKind::Other));
+        assert_eq!(RootKind::parse("account"), Some(RootKind::Account));
+        assert!(!RootKind::ALL.contains(&RootKind::Other));
+        let info: RootFacts = serde_json::from_str(r#"{"confirmed":true}"#).unwrap();
+        assert!(info.confirms(1_000_000), "a confirmation of before says no number");
+    }
+
+    /// A confirmation covers about what was waiting, not a pass that would remove far more.
+    #[test]
+    fn a_confirmation_covers_what_was_waiting() {
+        let f = RootFacts { confirmed: true, confirmed_of: 60, ..RootFacts::default() };
+        assert!(f.confirms(60) && f.confirms(110) && f.confirms(120));
+        assert!(!f.confirms(121));
+        let f = RootFacts { confirmed: true, confirmed_of: 1_000, ..RootFacts::default() };
+        assert!(f.confirms(2_000) && !f.confirms(2_001));
+        assert!(!RootFacts { confirmed_of: 10, ..RootFacts::default() }.confirms(1));
     }
 
     #[test]

@@ -24,9 +24,21 @@ const POLL: Duration = Duration::from_millis(250);
 /// `ptyro ingest`'s arguments.
 #[derive(Args, Debug)]
 pub struct IngestArgs {
-    /// The folders or files to read and keep reading
+    /// The folders or files to read and keep reading; `gh:OWNER` reads a GitHub account's
+    /// repositories (each cloned shallow, and read again when its main branch moves)
     #[arg(value_name = "PATH", required_unless_present = "history")]
     paths: Vec<PathBuf>,
+    /// With `gh:OWNER`: only these repositories (comma separated, or one flag each)
+    #[arg(long, value_name = "REPO,…", value_delimiter = ',', conflicts_with = "history")]
+    only: Vec<String>,
+    /// With `gh:OWNER`: all but these repositories
+    #[arg(long, value_name = "REPO,…", value_delimiter = ',', conflicts_with = "history")]
+    except: Vec<String>,
+    /// With `gh:OWNER` read already: start again from every repository, the --only and
+    /// --except it was given before cleared (an ingest that names neither keeps them; any given
+    /// with --all apply)
+    #[arg(long, conflicts_with = "history")]
+    all: bool,
     /// What to call it in `ptyro kb ls` (default: the folder's name)
     #[arg(short, long, conflicts_with = "history")]
     name: Option<String>,
@@ -82,7 +94,17 @@ async fn roots(
     c: &ptyro_client::Client,
     machine: &Option<String>,
 ) -> Result<Vec<KbRootInfo>, Error> {
-    match ask(ctx, c, Request::KbRoots { machine: machine.clone() }).await? {
+    roots_as(ctx, c, machine, None).await
+}
+
+/// The roots that profile's agents see read (`None`: every root).
+async fn roots_as(
+    ctx: &Ctx,
+    c: &ptyro_client::Client,
+    machine: &Option<String>,
+    profile: Option<String>,
+) -> Result<Vec<KbRootInfo>, Error> {
+    match ask(ctx, c, Request::KbRoots { machine: machine.clone(), profile }).await? {
         Reply::KbRoots { roots } => Ok(roots),
         r => Err(unexpected(r)),
     }
@@ -164,8 +186,35 @@ impl IngestArgs {
                 "--agent, --since and --dry-run go with --history (`ptyro ingest --history --dry-run`)",
             ));
         }
+        let accounts = self.paths.iter().filter(|p| account(p).is_some()).count();
+        if (!self.only.is_empty() || !self.except.is_empty() || self.all) && accounts == 0 {
+            return Err(Error::invalid(
+                "--only, --except and --all name an account's repositories: `ptyro ingest gh:OWNER --only app,docs`",
+            ));
+        }
+        if accounts > 0 && (self.name.is_some() || self.project.is_some()) {
+            return Err(Error::invalid(
+                "an account's repositories are each a root of their own: --name and --project go with a folder",
+            ));
+        }
         Ok(())
     }
+}
+
+/// `gh:OWNER`: the account named.
+fn account(path: &std::path::Path) -> Option<&str> {
+    path.to_str()?.strip_prefix("gh:")
+}
+
+/// An account's repositories as their roots are now (`owner`'s).
+fn repos_of<'a>(all: &'a [KbRootInfo], owner: &str) -> Vec<&'a KbRootInfo> {
+    all.iter()
+        .filter(|r| {
+            r.root.options.github.as_ref().is_some_and(|g| {
+                g.repo.is_some() && g.owner.eq_ignore_ascii_case(owner.trim_start_matches('@'))
+            })
+        })
+        .collect()
 }
 
 pub async fn run(ctx: &Ctx, a: IngestArgs) -> Result<i32, Error> {
@@ -181,6 +230,7 @@ pub async fn run(ctx: &Ctx, a: IngestArgs) -> Result<i32, Error> {
         code: a.code.then_some(true),
         commits: a.no_commits.then_some(false),
         once: a.once,
+        ..RootOptions::default()
     };
     if a.name.is_some() && a.paths.len() > 1 {
         return Err(Error::invalid("--name names one root: give one path with it"));
@@ -191,7 +241,8 @@ pub async fn run(ctx: &Ctx, a: IngestArgs) -> Result<i32, Error> {
         // A path as the daemon knows it: whole. (A remote daemon's paths are its own, and so
         // are a linked machine's.)
         let here = ctx.remote.is_none() && a.machine.is_none();
-        let path = if path.is_relative() && !path.starts_with("~") && here {
+        let owner = account(&path).map(str::to_owned);
+        let path = if path.is_relative() && !path.starts_with("~") && here && owner.is_none() {
             std::env::current_dir().map_err(|e| Error::internal(e.to_string()))?.join(path)
         } else {
             path
@@ -201,7 +252,16 @@ pub async fn run(ctx: &Ctx, a: IngestArgs) -> Result<i32, Error> {
             name: a.name.clone(),
             project: a.project.clone(),
             profile: a.profile.clone(),
-            options: options.clone(),
+            options: RootOptions {
+                github: owner.as_ref().map(|o| ptyro_core::kb::RootGithub {
+                    owner: o.clone(),
+                    only: a.only.clone(),
+                    except: a.except.clone(),
+                    all: a.all,
+                    ..Default::default()
+                }),
+                ..options.clone()
+            },
         };
         let req = Request::KbIngest { spec, machine: a.machine.clone() };
         let (root, plan) = match ask(ctx, &c, req).await? {
@@ -220,12 +280,49 @@ pub async fn run(ctx: &Ctx, a: IngestArgs) -> Result<i32, Error> {
             let line = format!("{} ({}): {}", root.root.name, root.root.path, plan.line());
             eprintln!("{}", printable(&line));
         }
-        let all = settled(ctx, &c, std::slice::from_ref(&root.root.id), &a.machine).await?;
-        let Some(now) = all.into_iter().find(|r| r.root.id == root.root.id) else {
+        let mut all = settled(ctx, &c, std::slice::from_ref(&root.root.id), &a.machine).await?;
+        // An account: then its repositories, each cloned and read.
+        if let Some(owner) = &owner {
+            let ids: Vec<String> =
+                repos_of(&all, owner).iter().map(|r| r.root.id.clone()).collect();
+            if !ids.is_empty() {
+                all = settled(ctx, &c, &ids, &a.machine).await?;
+            }
+        }
+        let Some(now) = all.iter().find(|r| r.root.id == root.root.id).cloned() else {
             let name = printable(&root.root.name);
             return Err(Error::new(ErrorCode::NotFound, format!("{name} is gone")));
         };
         let name = printable(&now.root.name);
+        if let Some(owner) = &owner {
+            let repos = repos_of(&all, owner);
+            if a.json {
+                out.push(json!({ "root": now, "plan": plan, "repositories": repos }));
+                continue;
+            }
+            if let (RootState::Error, Some(e)) = (&now.root.state, &now.root.error) {
+                eprintln!("{name} could not be listed: {}", printable(e));
+                code = 1;
+                continue;
+            }
+            println!("read {name}: {}", plural(repos.len() as u64, "repository", "repositories"));
+            for r in &repos {
+                let rn = printable(&r.root.name);
+                match (&r.root.state, &r.root.error) {
+                    (RootState::Error | RootState::Missing, e) => {
+                        let why = e.as_deref().map(printable);
+                        println!("  {rn}: {}", why.as_deref().unwrap_or("it could not be cloned"));
+                        code = 1;
+                    }
+                    (_, Some(e)) => println!("  {rn}: {} ({})", holds(r), printable(e)),
+                    _ => println!("  {rn}: {}", holds(r)),
+                }
+            }
+            if let Some(note) = &now.root.error {
+                eprintln!("  {}", printable(note));
+            }
+            continue;
+        }
         if a.json {
             out.push(json!({ "root": now, "plan": plan }));
             continue;
@@ -332,9 +429,15 @@ async fn history(ctx: &Ctx, a: IngestArgs) -> Result<i32, Error> {
 }
 
 /// `ptyro kb ls`.
-pub async fn list(ctx: &Ctx, machine: Option<String>, json: bool) -> Result<i32, Error> {
+pub async fn list(
+    ctx: &Ctx,
+    machine: Option<String>,
+    as_: Option<String>,
+    json: bool,
+) -> Result<i32, Error> {
     let c = ctx.connect(true).await?;
-    let all = roots(ctx, &c, &machine).await?;
+    let profile = crate::kb::lens(&c, as_, json, machine.as_deref()).await?;
+    let all = roots_as(ctx, &c, &machine, profile).await?;
     if json {
         println!("{}", serde_json::to_string_pretty(&all).unwrap_or_default());
         return Ok(0);
@@ -352,11 +455,17 @@ pub async fn list(ctx: &Ctx, machine: Option<String>, json: bool) -> Result<i32,
             (true, _) => "removing".to_owned(),
             (_, Some((done, of))) if of > 0 => format!("{done}/{of}"),
             (_, Some(_)) => "waiting".to_owned(),
+            _ if r.held().is_some() => "held".to_owned(),
             _ => r.root.state.to_string(),
         };
         let mut about = vec![holds(r)];
         about.extend(r.root.synced_ms.map(|t| format!("read {} ago", ago(t))));
-        about.extend(r.root.profile.as_ref().map(|p| format!("profile {p}")));
+        about.extend(
+            r.seen_by
+                .as_ref()
+                .filter(|p| *p != ptyro_core::kb::PLACE_ALL)
+                .map(|p| format!("profile {p}")),
+        );
         about.push(r.root.path.clone());
         println!(
             "{:wide$}  {:7}  {:8}  {}",
@@ -377,11 +486,12 @@ pub async fn sync(
     ctx: &Ctx,
     named: Vec<String>,
     machine: Option<String>,
+    confirm_removal: bool,
     json: bool,
 ) -> Result<i32, Error> {
     let c = ctx.connect(true).await?;
     let all_of_it = named.is_empty();
-    let req = Request::KbSync { roots: named.clone(), machine: machine.clone() };
+    let req = Request::KbSync { roots: named.clone(), machine: machine.clone(), confirm_removal };
     let (notes, changed, removed, n) = match ask(ctx, &c, req).await? {
         Reply::KbSynced { notes, changed, removed, roots } => (notes, changed, removed, roots),
         r => return Err(unexpected(r)),
@@ -424,6 +534,38 @@ pub async fn sync(
             }
             _ => println!("{name}: {}", holds(r)),
         }
+    }
+    Ok(0)
+}
+
+/// `ptyro kb place ROOT PROFILE|all|auto`.
+pub async fn place(
+    ctx: &Ctx,
+    root: String,
+    profile: String,
+    machine: Option<String>,
+    json: bool,
+) -> Result<i32, Error> {
+    let c = ctx.connect(true).await?;
+    let req = Request::KbPlace { root, profile, machine };
+    let r = match ask(ctx, &c, req).await? {
+        Reply::KbPlaced { root } => root,
+        r => return Err(unexpected(r)),
+    };
+    if json {
+        println!("{}", serde_json::to_string_pretty(&r).unwrap_or_default());
+        return Ok(0);
+    }
+    let name = printable(&r.root.name);
+    match (&r.seen_by, r.held()) {
+        (Some(p), _) if p == ptyro_core::kb::PLACE_ALL => {
+            println!("{name}: every profile's agents see it")
+        }
+        (Some(p), _) => println!("{name}: profile {}'s agents see it", printable(p)),
+        (None, why) => println!(
+            "{name}: held, seen by no agent: {}",
+            printable(why.unwrap_or("no profile's rules take it"))
+        ),
     }
     Ok(0)
 }

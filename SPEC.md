@@ -1205,6 +1205,40 @@ How the wire stays compatible both ways, with nothing kept for the dead fields:
   v0.0.10 becomes "the scratchpad's editor" and still shows the old project file; quit it
   (`:q`) and the next `C-q ;` starts the global one.
 
+**[built 2026-12-14] Protocol 1.69** (additive; KB6: the Library's lens, GitHub accounts,
+cloning one's repository, whose a root is, and a removal that waits). Four parts:
+
+- *The lens* (KB6.1, §25.10, §25.14). `profile?` on `KbRecent`, `KbNotes` and `KbRoots` (as
+  `KbSearch.profile`: only what that profile may see; it narrows, never widens: an agent's
+  session is held to its own wall whatever it names). `KbSearch.by_profile` asks for
+  `KbHits.by_profile`: this machine's best `COUNT_DEPTH` (300) hits within the caller's own
+  wall, counted by their profile, `[KbProfileCount{profile?, items, today}]` (`today` is 0
+  there). With no lens that one search is the list too. `KbStatusInfo.profiles` counts the
+  items by profile, `today` those of the last 24 hours. An older daemon ignores the fields and
+  answers unfiltered, with no counts: the strip shows no numbers and the lens does not narrow.
+  An older client sends none and sees what it saw.
+
+- *GitHub accounts* (KB6.2, §25.6.6). `RootKind::Account`; a root's `options.github`
+  (`RootGithub{owner, repo?, only, except, listed_ms?, projects, url?, branch?, cloned?,
+  failure?}`, `failure` a `GhFailure`: `network`, `sign_in`, `access` or `stalled`). `KbIngest` of the
+  path `gh:OWNER` adds an account. `RootKind` reads a kind it doesn't know as `unknown` (an
+  older client is not broken by a newer daemon's kind). An older daemon refuses `gh:` as a
+  path that isn't there; an older client shows an account and its repositories as folders.
+
+- *Cloning one as a project* (KB6.3, §10.1a). New `ProjectClone{repo, into?, workspace?,
+  pin?, no_pin, plan}` → `Project` (cloned and registered), or with `plan` → `ClonePlan{into,
+  path?, pin?}` (where it would go and as whom). `no_pin` clones it unpinned whatever the
+  daemon would pin it to. Needs `full` from a device. An older daemon refuses
+  `project_clone` as unknown.
+
+- *Whose a root is, and a removal that waits* (KB6.4–6.7, §25.6.3, §25.9). New `KbPlace{root,
+  profile, machine?}` (a profile, `all`, or `auto`) → `KbPlaced{root}`; `KbSync` gains
+  `confirm_removal` (default false); `KbRootInfo` gains `seen_by` (a profile, `all`, or none
+  while held; held items carry the profile `(held)`, which no lens shows); a root's `options` carry `place` and the passes' `facts`
+  (`RootFacts{placed, held, owner, branch_read_ms, off_branch, waiting, confirmed}`). Both need
+  `full` from a device and are refused to an agent's session. An older daemon refuses
+  `kb_place` as unknown and ignores `confirm_removal`; an older client ignores the new fields.
+
 **[built 2026-12-11] Protocol 1.68** (additive): an agent's conversation as its scrollback
 (§5.4a). `ReadScrollback` gains `view` (`auto`, the default, | `terminal` | `conversation`), and
 `ScrollbackDoc` gains `source` (`terminal`, the default, | `conversation` | `stored`). An older
@@ -2666,6 +2700,34 @@ modes and other-workspace badges.
 - Projects may be added to workspaces; adding from inside the TUI uses a fuzzy directory picker
   seeded from `~/src`, `~/dev`, `~/code`, `~/projects` and configured `discover_roots` (scan depth
   3, `.git` detection, cached).
+
+**[built 2026-12-14, KB6.3; protocol 1.69] §10.1a `ptyro project clone OWNER/REPO|URL [--into DIR]
+[-w WORKSPACE] [--pin PROFILE | --no-pin] [--dry-run]`** (`ProjectClone`; `plan: true` answers `ClonePlan
+{into, path, pin}`, which the forms show before anything is cloned).
+- A full clone of the repository into `<into>/<repo>`: `owner/repo` and GitHub URLs with `gh repo
+  clone` (signed in as the profile), any other URL with `git clone`, both with the profile's
+  environment (its `gh` login and git identity, §10.10). A clone that writes nothing for 45 s is
+  stopped; a failed one leaves nothing behind (only what it made: the folder, and `--into` if it
+  made that) and says what kind of failure it was. While it clones, git runs no code of the
+  repository (`core.hooksPath` is the null device and `core.fsmonitor` false, for that command
+  only, through `GIT_CONFIG_*` after the profile's own pairs; nothing is written to the clone's
+  config). A repository that starts with `-` is refused, and a URL is given to git after `--`.
+- `--into` defaults to **`projects.clone_into`** (Settings → Worktrees); empty, it is the folder
+  that holds most of your registered projects, else your home folder; it must be a whole path
+  (`/…` or `~/…`: the configuration refuses anything else, saying so). The clone's folder is
+  claimed first, whole (`create_dir`): one that is there already, or that another clone just
+  claimed, is refused (`Conflict`), with `ptyro project add` to register it instead.
+- The clone is added as a project (in `-w`, else as `project add` does) and pinned to `--pin`,
+  which defaults to the profile of the knowledge base's GitHub account for that owner (§25.6.6).
+  `--no-pin` (`no_pin`, 1.69) pins it to none whatever that account's is, and it is cloned as the
+  default profile; with `--pin` it is refused.
+- When the knowledge base reads the repository as part of an account, it reads your checkout
+  from then on and drops the shallow copy and its items.
+- TUI: `project.clone` (the palette, a workspace's row menu, `+ clone a repository…` in
+  `project.add`'s picker, `c` on a repository in the Library's Sources or on a Library row read
+  from one): a form with every option. Web: Projects ＋ → Clone a repository…, a repository's
+  sheet in Sources → Clone as a project…, a Library page read from one → ⋯ → Clone its
+  repository….
 
 **[built M3]**
 - The main checkout is found through `--git-common-dir`, so `project add` from inside a linked
@@ -11023,6 +11085,57 @@ Chats were never copied into `kb.db`: search read `chat.db` beside it. They were
   findable. A pass stats every file and reads only those whose size or time changed, then
   compares hashes. A file that is gone loses its item. A root whose path is gone becomes
   `missing` and keeps its items until it is back or removed. `--once` reads now and never again.
+- **Dated by the last commit** (KB6.6, R-KB-18; built 2026-12-14). In a git root, a file's
+  item is dated by the last commit of what is checked out that changed it: one `git log
+  --no-merges --relative --name-only` over the newest 5,000 commits
+  (`ptyro_git::Git::file_dates`), path → time, newest first, run again only when `HEAD` moved
+  (the dates are kept per root, in memory, by the commit they are of), and never for a pass
+  that reads no file (a checkout kept as it was, below) or for `ingest`'s plan. In a shallow
+  clone the boundary commits (`.git/shallow`) date nothing: such a commit holds every file it
+  had, changed or not (*review, 2026-12-14*). A file whose text is not what
+  `HEAD` has (`git diff --name-only --relative HEAD`, staged or not: `changed_files`), or that
+  none of those commits touched, takes its own time. The date is in the file's cursor, so a
+  commit that changes it reads that file again, and every file is read once more after the
+  upgrade. `since:`, `before:` and the history then place a document on the day it changed, not
+  the day it was read. A file dated anew with the same text has its pieces and their vectors'
+  copy dated anew with it, so `since:`/`before:` (which go by a piece's date) agree with the
+  item's (*review*).
+- **Read on its default branch only** (KB6.4, R-KB-16, `kb.default_branch_only`, on; built
+  2026-12-14; owner, 2026-12-14: unpushed commits are fine, no "level with origin"). A pass
+  over a git root looks at the branch its checkout is on and the default one
+  (`Git::default_branch`: `origin/HEAD`, else `main`/`master`, else the current branch). Where
+  the remote never said its `HEAD` (`Git::told_default_branch` is none), the note says the
+  default is a guess and offers `git remote set-head origin -a` (*review*). On
+  another branch, or a detached head, it reads no file and removes none: what was read on the
+  default branch stays, and the root says "on feat/x: kept as of main, 2h ago"
+  (`facts.off_branch`). A root never read on its default branch (`facts.branch_read_ms` is
+  none) reads its files' **names** only, and says "on side: only its files' names are read
+  until it is on main"; back on it, every file is read (the cursor's `p` marks a name-only
+  read). Commits are read from the default branch's own ref as before. Off, a branch is read
+  as it is, and is still not read *on its default branch*: `branch_read_ms` is set only by a
+  pass on the default branch, whatever the setting. A root an older ptyro read whole (a file
+  item whose cursor has no date) counts as read there: off it, its text is kept, never cut down
+  to names, and `branch_read_ms` takes its last pass's time (*review*).
+- **A removal that waits** (KB6.7, R-KB-19; built 2026-12-14). A pass that would delete more
+  than 50 files' items of a root (`WAIT_OVER`), and more than a quarter of them, deletes none
+  of those whose file is **gone from the disk** (what your rules or a project's own file now
+  leave out, and all of a project that keeps itself out, goes at once: *review*),
+  and the root says "waiting to remove N files that went from the disk, until you confirm it"
+  (no command in it: the daemon's words are every client's, each offers its own way)
+  (`facts.waiting`). What is new or changed is read meanwhile. `KbSync.confirm_removal`
+  (1.69; `kb sync --confirm-removal`, `p`/`kb.confirm` in the TUI's Sources, Remove the N that
+  went… on the web) sets `facts.confirmed`, with how many waited (`facts.confirmed_of`), on the
+  roots named (or every one that waits), and their next pass removes them and spends it. A
+  pass that would remove more than twice that, and more than 50 over it
+  (`RootFacts::confirms`), waits again instead. A root whose folder is gone is `missing`, as
+  before. Confirming needs `full` from a device and is refused to an agent's session.
+- **What the passes keep** is in the root's `options` JSON, beside your options, as
+  `RootFacts` (`placed`, `held`, `owner`, `branch_read_ms`, `off_branch`, `waiting`,
+  `confirmed`, `confirmed_of`; no migration). A request's options never set them
+  (`RootOptions::chosen`). Every change to a root's row that is not a whole new root (a pass's
+  end, a placement, a confirmation) reads and writes it in one step (`KbDb::update_root`), so
+  none is lost to another made meanwhile (*review*). A root of a kind a newer ptyro made reads
+  as `RootKind::Other`: listed, never read or written.
 - **Not in KB3:** web pages, PDFs, Office files, images (§25.18).
 
 #### 25.6.4 Notes (KB2; built 2026-11-20: what differs is in §25's "As built" list)
@@ -11101,6 +11214,78 @@ command an *agent* runs is in its transcript's tool titles.
     and is asked about before the web switches it on.
 - **`off`** keeps neither, and the gate refuses what still arrives (`Skip::ShellsOff`). What
   was kept stays until it is forgotten.
+
+#### 25.6.6 GitHub accounts **[built 2026-12-14, KB6.2; protocol 1.69]**
+
+A GitHub user's or organization's repositories, read without cloning them by hand (R-KB-15,
+from orch's repository sources).
+
+- **`ptyro ingest gh:OWNER [--only a,b] [--except a,b] [--all] [--profile P]`** (`KbIngest` whose
+  `spec.path` is `gh:OWNER`; `options.github = {owner, only, except}`). It makes one root of
+  kind **`account`**, named `github.com/OWNER`, at `<data>/kb/repos/<owner>`. The account root
+  reads no file: each repository is a `folder` root of its own under it, named `OWNER/REPO`, at
+  `<data>/kb/repos/<owner>/<repo>`, with `options.github = {owner, repo, url, branch, cloned,
+  failure, failed_ms, tries}`, the account's profile, and what the account was asked to read
+  (its globs, comments, code, commits: never its placement or its passes' facts, which each root
+  has of its own). An account is made with the options a request chooses, never a placement or
+  facts (`RootOptions::chosen`). Asking for the same account again lists it now and changes what
+  it names: `--only` replaces `only`, `--except` replaces `except`, and what it doesn't name
+  stays (a repository `kb rm` left out stays out); **`--all`** (`options.github.all`, never kept)
+  clears both first, so `--all --except a` is every repository but `a`. Another profile than the
+  one it has is refused. `--only`/`--except`/`--all` without a `gh:` path, and
+  `--name`/`--project` with one, are refused.
+- **Listing.** `gh api graphql --paginate` of `repositoryOwner(login).repositories(ownerAffiliations:
+  OWNER)`, name order: each repository's name, URL, whether it is archived or a fork, its default
+  branch and that branch's head. `gh` runs with the profile's environment (its own
+  `GH_CONFIG_DIR`, §10.10; `default` when the account has no profile) and
+  `GH_PROMPT_DISABLED=1`, and is given 120 s. The login is given with `-f owner=…` (as it is: `-F`
+  would read `@file` and make `1234` a number). An account GitHub has none of (the query's
+  `repositoryOwner` is `null`: renamed, deleted, mistyped) says "no account OWNER on GitHub
+  (renamed or deleted?)" (`access`). Archived repositories, forks, empty ones, those
+  `--only`/`--except` leave out, and **those that are a project of yours the knowledge base
+  reads** (a local project whose `remote_url` is `github.com/OWNER/REPO`, any URL form, while
+  `kb.projects` is on and its `.ptyro.toml` doesn't keep it out) are not cloned: the last are
+  read from your checkout, never twice. The account's row says what was left out and why ("not read: 2
+  archived, 1 fork", "read from your checkout: app (as project app)"). A repository no longer
+  wanted (left out, archived, deleted on GitHub, now a project) loses its root, its items and its
+  clone.
+- **Cloning.** `gh repo clone OWNER/REPO <dir>/.<repo>.part-<id> -- --depth 1 --single-branch
+  --branch <default>`, swapped in for the old clone only when it worked. Git runs no code of the
+  repository (`core.hooksPath` the null device, `core.fsmonitor` false, through `GIT_CONFIG_*`
+  for the command) and no git-lfs download (`GIT_LFS_SKIP_SMUDGE=1`). A repository is cloned
+  again only when its default branch's head moved (`options.github.cloned` is the head the clone
+  checked out, `git rev-parse HEAD` in it: GitHub's may have moved since the listing); a clone
+  deleted by hand is made again at the next pass. What the listing doesn't say (a URL, a branch)
+  the root keeps. Each account pass first removes what an earlier one left half made
+  (`.<repo>.part-<id>`, `.<repo>.old-<id>`). Its root is then read like
+  any folder (§25.6.3), its documents, names, comments and commits.
+- **When.** The account is listed when it is added, when `kb sync` names it (or it is ingested
+  again), and otherwise every **`kb.github_every`** (default `6h`, at least a minute; Settings →
+  Knowledge). Between listings a pass over it only re-clones what went missing, and a clone that
+  failed: never one that failed for want of access or a sign-in (the next listing tries it), and
+  otherwise after 5 minutes, twice as long after each failure in a row (`failed_ms`, `tries`), at
+  most 6 hours; three network failures in a row stop it there too. A pass over a repository
+  with no clone asks for its account's listing only when it never failed. A listing that failed
+  leaves the account in `error`, saying why, until one works.
+- **Failures**, each said on the repository's row with its kind (`options.github.failure`:
+  `network`, `sign_in`, `access`, `stalled`): a clone that writes nothing for **45 s** is killed
+  with its process group (`stalled`); **three network failures in a row** stop the pass, the
+  rest waiting for the next one. Not signed in says the fix: `ptyro profile login <profile> gh`;
+  an SSH key GitHub refused (`Permission denied (publickey)`) is a sign-in too, and says to add
+  the key or `gh config set git_protocol https`. `gh` missing says how to install it. A repository whose clone failed keeps what an earlier
+  clone read.
+- **Removing.** `kb rm` of the account drops it, every repository's root and items, and
+  `<data>/kb/repos/<owner>`. A pass cloning at the time stops at its next repository and keeps
+  nothing it cloned; the removal runs after it (removals and passes run one at a time) and takes
+  what that pass made too. A repository's clone goes with its root, after its rows, so nothing
+  clones it again meanwhile. `kb rm` of one repository adds it to the account's `except`, so it
+  is not cloned again.
+- **Clients.** Sources (TUI and web) lists the account with its repositories under it (`repo`,
+  `↳` on the web); a repository's details say its URL, branch and the head it was cloned at, and
+  offer **clone as a project** (§10.1a). The ingest picker's `+ a GitHub account…` (TUI) and
+  Sources → **A GitHub account…** (web) are the form: the account, Only, Not, Seen by, comments,
+  code, commits, the machine. A Library row read from a repository's clone offers the clone too
+  (TUI `c`, web ⋯).
 
 ### 25.7 Redaction, and what is never stored
 
@@ -11450,8 +11635,34 @@ One search, used by `ptyro recall`, the Library, the web and the agents' `recall
     `"workspace"` scope whose workspace isn't known sees nothing. `KbStatus` from behind
     the wall lists no skipped or failing sources.
   - A session's, a note's and a shell's profile is the one it ran under.
-  - A root's is its project's pin (§10.10); a project with no pin, and a folder ingested without
-    `--profile`, belong to every profile: you chose not to isolate them. **The innermost
+  - A root's is its project's pin (§10.10), or the `--profile` it was ingested with.
+    **Placed, or held** (KB6.5, R-KB-17; owner, 2026-12-14: "auto-place, hold the rest";
+    built 2026-12-14; this replaces "a project with no pin, and a folder ingested without
+    `--profile`, belong to every profile"). A root with neither takes, in this order: your
+    choice (`ptyro kb place ROOT PROFILE|all|auto`, `KbPlace` 1.69, `options.place`), else
+    the profile whose `match` rules (§11) take its remote and its path, as a session started
+    there would (`profile::claimants`). One that no profile's rules take, or several do, is
+    **held**: its items carry the profile `(held)` (`kb::HELD`), which no profile is called,
+    so no agent's search, no profile's lens and no agent's `KbRoots` holds them, not even
+    under `kb.scope = "all"` (`KbFilter`/`ItemFilter::no_held`, `KbScope::sees`); you see
+    them, marked, and your `KbRoots` lists them under any profile's lens (to place them). With one profile (only `default`), nothing is held. `all` is every
+    profile's, as before, by your choice. When a root's placement changes, its items and
+    their vectors' copy change hands at once (`KbDb::restamp_root`), nothing read again,
+    unless its text was redacted with one profile's secrets and now more see it (from a
+    profile to another, to `all` or to held): then its files' cursors and its newest commit
+    are dropped and its next pass reads it all again, redacted for whoever sees it now (held
+    and `all` are redacted with every profile's). A placement made while a pass reads the root
+    catches up when the pass ends: what it wrote under its old stamp changes hands then
+    (*review*). A root read `--once` is placed again whenever every root is looked at, and
+    placing it reads nothing again but for that redaction. The
+    pass places a root before it reads it, and `ingest` places it before it answers, so the
+    first answer says "held: …". Its note says why and how (`held: no profile's rules
+    (`match`) take it, so no agent sees it (`ptyro kb place NAME PROFILE` or `all`)`);
+    `KbRootInfo.seen_by` is the profile, `all`, or none while held, and `facts.owner`
+    (`github.com/acme`, from its remote) groups held roots in **Place them**: first in the
+    Sources tab of the TUI (`P`/`kb.place`, with "all N held of OWNER" in the pick) and the
+    web (Place it…, Place all N…). A change of the profiles or their rules has every root
+    looked at again. Placing needs `full` from a device and is refused to an agent's session. **The innermost
     root owns a file** (§25.6.3): a pinned project inside a folder that was ingested for
     everyone is the project's.
   - **You** see everything: the wall is for models. A client's search takes no profile.
@@ -11514,19 +11725,20 @@ Every command has its TUI path and its web action in the same change (§1.3), it
 
 ```text
 ptyro recall <query…> [--project P] [--kind K,…] [--since D] [--before D] [--machine M|--here]
-                      [--words|--meaning] [-n N] [--json]
+                      [--words|--meaning] [--as PROFILE|all] [-n N] [--json]
 ptyro ingest <path>… [-n NAME] [-p P] [--profile PR] [--include GLOB]… [--exclude GLOB]…
                      [--code] [--no-comments] [--no-commits] [--once] [--machine M] [--json]   # built, KB3
 ptyro ingest --history [-a claude|codex|agy] [--profile PR] [--since AGE] [--dry-run] [--machine M] [--json]   # built, KB3.6
 ptyro kb [status] [--json]              # on or off, sizes, items by kind, vectors, each root's state, what was skipped, what was offered at prompts
-ptyro kb ls [--machine M] [--json]      # the roots: name, path, counts, last read, errors
+ptyro kb ls [--machine M] [--as PROFILE|all] [--json]   # the roots: name, path, counts, last read, errors
 ptyro kb show <ref> [--context N] [--open]      # a hit with its neighbours; --open: the source (editor, resume)
-ptyro kb recent [--kind K] [--project P] [-n N] # newest first, by day: the history
-ptyro kb sync [<root>…] [--machine M]
+ptyro kb recent [--kind K] [--project P] [--as PROFILE|all] [-n N] # newest first, by day: the history
+ptyro kb sync [<root>…] [--confirm-removal] [--machine M]   # --confirm-removal: what a pass kept for you goes (§25.6.3)
+ptyro kb place <root> <profile>|all|auto [--machine M]       # whose agents see it; auto: the profiles' rules (§25.9)
 ptyro kb rm <root> [--machine M] [--yes]   # stop ingesting it and drop its items
 ptyro kb forget <ref…>|--query <q> [--yes]      # delete items and their text for good (§25.12)
 ptyro kb note [<text>|-] [--title T] [--project P] [--tag T]… [--edit]
-ptyro kb notes [--project P] [--json]
+ptyro kb notes [--project P] [--as PROFILE|all] [--json]
 ptyro new … [--private]                 # nothing of this session is kept (§25.7a); also `shells new --private`
 ```
 
@@ -11566,6 +11778,38 @@ ptyro new … [--private]                 # nothing of this session is kept (§2
 - `ingest` of a path that is already a root (or inside one) says so and syncs it. It prints what
   it will read before it reads (files by tier, commits) and then its progress.
 - `by:meaning` while meaning is off asks to switch it on.
+
+**The lens** (KB6.1, decided 2026-12-14 by the owner: "I need to know what I'm searching
+against immediately"; built 2026-12-14). `kb.db` is walled by profile (§25.9), so the Library
+says, on a line of its own, whose view it shows: a tab for each profile, which shows what that
+profile's agents may find (its items and those of no profile, the wall itself), and
+`∗ everything`, every profile's at once, which is you. **Everything is one search over every
+profile**, merged into one ranked list, each row naming whose it is (`@work`, `@every
+profile`).
+- `◆` marks the profile of where you are, and the Library opens on it: the TUI's selected (or
+  focused) session's profile, else its project's pin, else the workspace's; the web's, the
+  sidebar's tab when it is one of this computer's profiles, else the `main` workspace's. A
+  row's history (`kb.history`) opens on everything: the row says what.
+- While a search is typed each tab says how many hits its list would show, up to the list's
+  30 and `30+` beyond, 0 when nothing is found (`KbHits.by_profile`, counted over the best 300,
+  §25.14), so one look says where the answers are and one key goes there; otherwise how much of the profile's own is of the last 24 hours
+  (`KbStatusInfo.profiles`).
+- Search, the history, Notes and Sources all follow it (`profile` on each request, 1.69).
+- **TUI:** the strip is the line under the title: ` as  ◆ personal  default  work  ∗
+  everything`, each tab in its profile's colour (`[profiles.X] color`), the lens's reversed.
+  The title and the divider take the lens's colour. `[` / `]` step through it on every tab
+  (everything after the last, round), `0` is everything, `p` picks from a list on Search and
+  Notes (on Sources `p` is a root's), and `kb.lens` (the palette) opens the Library on that
+  pick. *As built*: the strip is drawn while the knowledge base is on; the profiles are this
+  machine's as the config defines them, then any that only `kb.db` still names.
+- **Web:** a row of buttons over the filters on every tab, scrolling sideways on a phone,
+  each in its profile's colour, kept in the address (`#/library?as=work`, `?as=all` for
+  everything; no `as`: where you are). `kb.lens` is its action.
+- **CLI:** `--as PROFILE` on `recall`, `kb recent`, `kb notes` and `kb ls`; `all` (and no
+  flag, from your own terminal) is everything. On a terminal the first line, on stderr so a
+  pipe gets the hits alone, says what is searched (`as work: what its agents see (its own,
+  and what is no profile's)`); a name no profile here has is refused with the ones there
+  are. From inside an agent's session the wall comes first: `--as` only narrows it.
 
 **TUI: the Library** (`C-q L`, `kb.open`; in the palette and the help). A full-sized panel
 (§11.2i). *As built (KB1.8)*: the Search tab below, with three filters (kind, project, since),
@@ -11650,7 +11894,9 @@ far file is the design, not built: its hit is read in the reader.
   an editor there (a tool session on that machine); its session resumes there.
 - **The wall holds across the link**: an agent's `recall` reaches other machines only when asked
   (`machines`), and each is given the caller's profile by name and answers with its own items of
-  that profile.
+  that profile. An agent that sees every profile (`kb.scope = "all"`) is named `*` there
+  (1.69): every profile's items, a held one never, as here; a machine from before 1.69 takes `*`
+  for a profile and answers only what is no profile's.
 - **Roots are managed on their own machine.** `ptyro ingest` acts on the daemon the client
   talks to; the TUI's and the web's form has a machine pick.
 - **Scopes** (§16.3): searching, reading and listing need `read` (a lost `read` token leaks the
@@ -11765,7 +12011,8 @@ KB1.14): `enabled`, `sessions`, `private`, `tools`, `scope`, `meaning`, `retain_
 `redact` (a pattern that isn't a regex is refused the same way) and `exclude`; (KB2)
 `remember`; (KB3) `projects`, `comments`, `code`, `commits`, `sync_every` (a duration of a
 minute or more); (KB4) `shell` (`off`, `commands` or `output`: another word is refused when
-the file loads), `shell_skip`, `shell_output_days`; (KB5) `inject`**.
+the file loads), `shell_skip`, `shell_output_days`; (KB5) `inject`; (KB6)
+`default_branch_only`, `github_every` (a duration of a minute or more)**.
 
 ```toml
 [kb]
@@ -11786,6 +12033,8 @@ inject = false            # offer up to three pointers when a prompt matches (§
 meaning = false           # also search by meaning; downloads a 31 MB model once (§25.8)
 retain_days = 0           # sessions and commands older than this are deleted; 0: never
 sync_every = "1h"
+default_branch_only = true  # a checkout is read only on its default branch (§25.6.3, KB6.4)
+github_every = "6h"       # a GitHub account's repositories are listed again (§25.6.6)
 max_file = "1MiB"
 redact = []               # more patterns to redact (regexes)
 exclude = []              # more paths never to ingest (globs)
@@ -11812,7 +12061,26 @@ exclude = []              # more paths never to ingest (globs)
 - Help text says what each switch stores: `shell = "output"` says that it keeps what your
   commands print, and `code` that it makes the index large.
 
-### 25.14 Protocol (additive; all of it is built, 1.54 to 1.63)
+### 25.14 Protocol (additive; all of it is built, 1.54 to 1.63, and 1.69)
+
+- **As built (KB6.1), protocol 1.69: the lens.** `KbRecent`, `KbNotes` and `KbRoots` take
+  `profile?`, as `KbSearch` and `KbRead` did (1.57): only what that profile's agents may see,
+  its items and those of no profile (`KbScope{profile}`); a root is shown when its files are.
+  The daemon makes the scope the caller's own wall when it has one (an agent's session), else
+  the profile asked for: a request only ever narrows. An agent's session still may not name
+  another machine; your lens may (it is passed on, so the machine shows what that profile sees
+  there). `KbSearch.by_profile` (off unless asked; the Library asks, the CLI and the agents'
+  tool don't) searches once more, deeper than any list, for the best `COUNT_DEPTH` (300) hits
+  within the caller's own wall, and counts them by the profile they are stamped with:
+  `KbHits.by_profile`, `[KbProfileCount{profile?, items, today}]` (`today` 0 here),
+  `profile: None` for those of no profile. With no lens (everything) that one search is the
+  list as well, cut to its `limit`: one search, one embedding. This machine's hits only (the
+  Library doesn't ask while another machine alone is searched). A tab's number is
+  `KbProfileCount::seen_by`, its own and those of no profile (everything's is all of them),
+  shown up to the list's length (30) and `30+` beyond: what that lens's list would show. A
+  search with no hits counts 0 on every tab. `KbStatusInfo.profiles` is the same by profile over
+  the whole of `kb.db`, with `today` (an item's own time, its end, else its start, else when
+  it was read, in the last 24 hours); empty for an agent that asks.
 
 - `KbSearch{query, project?, kinds?, since?, before?, limit, machines, here}` → `KbHits{hits}`
   (`KbHit`, §25.8). An agent's tool call carries no profile: the daemon takes it from the

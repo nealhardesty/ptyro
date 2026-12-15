@@ -144,7 +144,10 @@ const scenarios = {
     const type = (sel, text) => tab.eval(`(() => { const b = document.querySelector(${JSON.stringify(sel)}); b.value = ${JSON.stringify(text)}; b.dispatchEvent(new Event("input", { bubbles: true })); })()`);
     const press = (label) => tab.eval(`[...document.querySelectorAll("main.library button, .sheet button")].find((b) => b.textContent.startsWith(${JSON.stringify(label)})).click()`);
     ptyro("new", "-d", "-n", "lib1", "--agent", "claude");
-    ptyro("send", "lib1", "edit lib.txt zqlibrary", "--wait-ready");
+    // (Written outside the project: a turn's end reads the project, and a file of it that held
+    // the word would still be found once the session is forgotten. Whether that read happens
+    // here depends on what ran before: it comes at most every 5 minutes.)
+    ptyro("send", "lib1", "edit ../lib-out.txt zqlibrary", "--wait-ready");
     await until("the turn to be kept", () => recalled().length > 0, 20_000);
     await fresh("#/library");
     // On a phone: nothing wider than the screen, in the list or in the reader.
@@ -181,7 +184,7 @@ const scenarios = {
     await tab.waitFor("the question, in the daemon's words", `document.querySelector(".sheet h2")?.textContent.startsWith("Forget 1 item: session") && [...document.querySelectorAll(".sheet p.confirm")].some((p) => p.textContent.startsWith("The text is deleted from the knowledge base for good"))`);
     await tab.eval(`[...document.querySelectorAll(".sheet-foot .deny")].find((b) => b.textContent === "Forget").click()`);
     await until("it to be forgotten", () => recalled().length === 0);
-    await tab.waitFor("the list again, without it", `location.hash === "#/library" && !document.querySelector("main.library .rows .row mark") && document.querySelector("main.library .rows")?.textContent.includes("Nothing matches.")`);
+    await tab.waitFor("the list again, without it", `location.hash.replace(/\\?.*$/, "") === "#/library" && !document.querySelector("main.library .rows .row mark") && document.querySelector("main.library .rows")?.textContent.includes("Nothing matches.")`);
     if (!ptyro("kb").includes("1 forgotten")) throw new Error(`the status doesn't count it: ${ptyro("kb")}`);
     // A session's ⋯ → History: the Library with only what was kept of it.
     await fresh(`#/s/${encodeURIComponent(find("lib2").id)}`);
@@ -189,7 +192,7 @@ const scenarios = {
     await tab.eval(`[...document.querySelectorAll("header button")].find((b) => b.textContent === "⋯").click()`);
     await tab.waitFor("History in its menu", `[...document.querySelectorAll(".sheet .menu button")].some((b) => b.textContent.startsWith("History"))`);
     await press("History");
-    await tab.waitFor("only that session's", `location.hash === "#/library" && ${rowWith("zqsecond")} && [...document.querySelectorAll(".kb-filters button")].some((b) => b.textContent.startsWith("Only session lib2"))`);
+    await tab.waitFor("only that session's, every profile's", `location.hash === "#/library?as=all" && ${rowWith("zqsecond")} && [...document.querySelectorAll(".kb-filters button")].some((b) => b.textContent.startsWith("Only session lib2"))`);
     ptyro("kill", "lib1");
     ptyro("kill", "lib2");
   },
@@ -208,7 +211,7 @@ const scenarios = {
     const fits = async (what) => { if (!(await tab.eval(`document.documentElement.scrollWidth <= innerWidth`))) throw new Error(`${what} is wider than a phone`); };
     await tab.waitFor("the tabs", `document.querySelectorAll(".kb-tabs button").length === 3`);
     await press("Notes");
-    await tab.waitFor("the note, under what it is about", `location.hash === "#/library/notes" && ${rowWith("Web one")} && document.querySelector("main.library h3.day")?.textContent === "Global (about no project)"`);
+    await tab.waitFor("the note, under what it is about", `location.hash.replace(/\\?.*$/, "") === "#/library/notes" && ${rowWith("Web one")} && document.querySelector("main.library h3.day")?.textContent === "Global (about no project)"`);
     await tab.waitFor("who wrote it", `[...document.querySelectorAll("main.library .rows .row")].some((r) => r.textContent.includes("you ·"))`);
     await fits("the notes");
     // New note: every option the command takes, as a pick where the answers are known.
@@ -243,10 +246,10 @@ const scenarios = {
     await tab.waitFor("the question, in the daemon's words", `document.querySelector(".sheet h2")?.textContent.startsWith("Forget 1 item: note") && [...document.querySelectorAll(".sheet p.confirm")].some((p) => p.textContent.startsWith("A note's file is deleted"))`);
     await tab.eval(`[...document.querySelectorAll(".sheet-foot .deny")].find((b) => b.textContent === "Forget").click()`);
     await until("it to be gone", () => recalled("zqpageedit").length === 0);
-    await tab.waitFor("the notes again, without it", `location.hash === "#/library/notes" && ${rowWith("Web one")} && !${rowWith("From the page")}`);
+    await tab.waitFor("the notes again, without it", `location.hash.replace(/\\?.*$/, "") === "#/library/notes" && ${rowWith("Web one")} && !${rowWith("From the page")}`);
     // Who wrote it, as a filter of the search too.
     await press("Search");
-    await tab.waitFor("the search's filters", `location.hash === "#/library" && !!document.querySelector('.kb-filters select[aria-label="Wrote"]')`);
+    await tab.waitFor("the search's filters", `location.hash.replace(/\\?.*$/, "") === "#/library" && !!document.querySelector('.kb-filters select[aria-label="Wrote"]')`);
     ptyro("kb", "forget", recalled("zqwebnote")[0].addr.split("/")[0], "--yes");
   },
 
@@ -269,7 +272,7 @@ const scenarios = {
     await tab.waitFor("the tabs", `document.querySelectorAll(".kb-tabs button").length === 3`);
     await press("Sources");
     // A project is read by itself: nothing was asked for it.
-    await tab.waitFor("the project, as a root", `location.hash === "#/library/sources" && [...document.querySelectorAll("main.library .rows .row")].some((r) => r.textContent.includes("project") && r.textContent.includes("repo"))`, 20_000);
+    await tab.waitFor("the project, as a root", `location.hash.replace(/\\?.*$/, "") === "#/library/sources" && [...document.querySelectorAll("main.library .rows .row")].some((r) => r.textContent.includes("project") && r.textContent.includes("repo"))`, 20_000);
     await fits("the sources");
     // What is kept of shells (KB4): the commands, as it comes; what they print only once the
     // page has said what that stores, and switched back with one press.

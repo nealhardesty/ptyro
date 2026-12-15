@@ -19,6 +19,13 @@
 //! is the wall it is behind. A root made or removed inside another has that one looked at
 //! again, so what it kept there changes hands.
 //!
+//! **What the pass decides of a root first** (KB6): whose agents see it, by its pin, your
+//! choice (`kb place`) or the profiles' `match` rules, else it is held and its items carry
+//! [`HELD`], which no profile's search holds ([`Daemon::kb_root_placed`]); whether its checkout
+//! is on its default branch, and is read at all (`kb.default_branch_only`); and whether what
+//! it would remove is so much that it waits for you (more than [`WAIT_OVER`] items and a
+//! quarter of it). A file is dated by the last commit that changed it, else by its own time.
+//!
 //! **One pass at a time, on a task of its own**, never on the ingest queue: a folder of
 //! fifty thousand files is read between the sessions' turns, not before them. A pass that a
 //! restart interrupts leaves its root `syncing`, and the next start carries on: what was read
@@ -32,7 +39,8 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 use ptyro_core::kb::file::{self, Tiers};
 use ptyro_core::kb::ingest::{Never, Skip, Source, Stamp};
 use ptyro_core::kb::{
-    ItemKind, KbPlan, KbRoot, KbRootInfo, RootKind, RootOptions, RootSpec, RootState, Writer,
+    HELD, ItemKind, KbPlan, KbRoot, KbRootInfo, PLACE_ALL, RootKind, RootOptions, RootSpec,
+    RootState, Writer,
 };
 use ptyro_core::model::new_id;
 use ptyro_core::project::ProjectConfig;
@@ -64,10 +72,21 @@ const NEWS_EVERY: Duration = Duration::from_secs(2);
 const SKIP_DIRS: [&str; 6] = ["node_modules", "target", "dist", "build", "vendor", ".venv"];
 /// How a file is read, in its cursor: a change of it reads every file again.
 const READER: u32 = 1;
+/// A pass that would remove more items of a root than this, and more than a quarter of
+/// them, keeps them until you confirm (KB6.7).
+pub(crate) const WAIT_OVER: usize = 50;
+/// The commits whose files are dated (KB6.6): a file none of them changed takes its own time.
+const DATED_COMMITS: usize = 5_000;
+/// What a root's items carry, in its facts, when every profile may see them.
+const EVERY: &str = "*";
+
+mod github;
 
 /// The roots' part of the daemon's knowledge base.
 #[derive(Default)]
 pub(super) struct Roots {
+    /// GitHub accounts (§25.6.6).
+    github: github::Github,
     /// One pass or removal at a time.
     one: tokio::sync::Mutex<()>,
     /// Roots waiting for a pass or in one, by id.
@@ -82,6 +101,9 @@ pub(super) struct Roots {
     repeats: Mutex<HashMap<String, HashMap<u64, u64>>>,
     /// When a turn's end last had each project looked at.
     turned: Mutex<HashMap<String, Instant>>,
+    /// Per root, its files' commit dates as of a commit (KB6.6): the history is read again
+    /// only when what is checked out moves.
+    dates: Mutex<HashMap<String, Dates>>,
     /// Projects a turn just ended in, for the roots' task to look at.
     turns: Mutex<Vec<String>>,
     wake: tokio::sync::Notify,
@@ -103,6 +125,9 @@ struct Found {
     uri: String,
     mtime_ms: u64,
     size: u64,
+    /// When it last changed: its last commit's time in a repository, unless its text is not
+    /// committed; else `mtime_ms` (KB6.6).
+    at_ms: u64,
 }
 
 struct Listing {
@@ -110,6 +135,25 @@ struct Listing {
     /// How many files the root holds (more than `files` past the cap).
     total: usize,
     git: bool,
+    /// In a repository, the branch checked out (`None`: none, a detached head) and the
+    /// default one, when they are not the same (KB6.4).
+    off_branch: Option<(Option<String>, String)>,
+    /// The default branch is a guess: its remote never said which it is.
+    guessed: bool,
+    /// The files' commit dates it used, as of what commit.
+    dates: Option<Dates>,
+}
+
+/// Files' commit dates as of a commit: `(HEAD, path → time)`.
+type Dates = (String, Arc<HashMap<String, u64>>);
+
+/// Whether a listing dates its files by their commits (KB6.6).
+enum Dating {
+    /// Not at all: what is listed is only counted (a plan).
+    No,
+    /// Yes, from `prior` when it is as of the same commit; and not when the checkout is off
+    /// its default branch and `off_kept` (nothing of it is read then: it is kept as it was).
+    Yes { prior: Option<Dates>, off_kept: bool },
 }
 
 /// What is read of a root: the user's settings, the root's own options, its project's file.
@@ -124,12 +168,16 @@ struct Opts {
 }
 
 impl Opts {
-    fn cursor(&self, f: &Found) -> Value {
-        json!({
-            "mtime": f.mtime_ms,
-            "size": f.size,
-            "read": format!("{READER}{}{}", u8::from(self.tiers.comments), u8::from(self.tiers.code)),
-        })
+    /// What a file was when it was read, and how: a file whose cursor differs is read again.
+    /// `paths_only`: only its path was read (a checkout never read on its default branch).
+    fn cursor(&self, f: &Found, paths_only: bool) -> Value {
+        let how = format!(
+            "{READER}{}{}{}",
+            u8::from(self.tiers.comments),
+            u8::from(self.tiers.code),
+            if paths_only { "p" } else { "" }
+        );
+        json!({ "mtime": f.mtime_ms, "size": f.size, "at": f.at_ms, "read": how })
     }
 
     fn takes(&self, rel: &str, never: &Never) -> bool {
@@ -186,9 +234,12 @@ fn list(
     never: &Never,
     not: &[PathBuf],
     cap: usize,
+    dating: Dating,
 ) -> Result<Listing, String> {
     let path = Path::new(&root.path);
     let meta = std::fs::metadata(path).map_err(|e| format!("{}: {e}", root.path))?;
+    let mut off_branch = None;
+    let mut guessed = false;
     let (dir, rels, git) = if meta.is_file() {
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         (path.parent().unwrap_or(Path::new("/")).to_owned(), vec![name], false)
@@ -197,10 +248,37 @@ fn list(
         // In a repository, git's own list: tracked, and untracked that nothing ignores. (A
         // folder git lists nothing of is ignored there, or empty: walked.)
         match git.toplevel(path).and_then(|_| git.ls_files(path)) {
-            Ok(rels) if !rels.is_empty() => (path.to_owned(), rels, true),
+            Ok(rels) if !rels.is_empty() => {
+                let told = git.told_default_branch(path);
+                // (A repository with no remote has no default but its own: main or master.)
+                guessed = told.is_none() && git.main_remote(path).is_some();
+                if let Some(default) = told.or_else(|| git.default_branch(path)) {
+                    let on = git.current_branch(path);
+                    if on.as_deref() != Some(default.as_str()) {
+                        off_branch = Some((on, default));
+                    }
+                }
+                (path.to_owned(), rels, true)
+            }
             _ => (path.to_owned(), walk(path), false),
         }
     };
+    // In a repository, each file's last commit, unless what is on disk isn't committed. (The
+    // history is read again only when the checkout moved.)
+    let dated: Option<Dates> = match dating {
+        Dating::Yes { prior, off_kept } if git && !(off_kept && off_branch.is_some()) => {
+            let g = Git::new();
+            let head = g.rev(&dir, "HEAD").unwrap_or_default();
+            match prior {
+                Some((at, dates)) if !head.is_empty() && at == head => Some((at, dates)),
+                _ => Some((head, Arc::new(g.file_dates(&dir, DATED_COMMITS)))),
+            }
+        }
+        _ => None,
+    };
+    let changed = if dated.is_some() { Git::new().changed_files(&dir) } else { HashSet::new() };
+    let no_dates = HashMap::new();
+    let dates = dated.as_ref().map_or(&no_dates, |(_, d)| d.as_ref());
     let mut rels: Vec<String> = rels
         .into_iter()
         .filter(|r| opts.takes(r, never))
@@ -220,10 +298,14 @@ fn list(
             // (Not through a link: what it points at may be outside the root.)
             let m = std::fs::symlink_metadata(&path).ok().filter(|m| m.is_file())?;
             let mtime_ms = m.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_millis() as u64;
-            Some(Found { uri: file_uri(&path), rel, path, mtime_ms, size: m.len() })
+            let at_ms = match dates.get(&rel) {
+                Some(at) if !changed.contains(&rel) => *at,
+                _ => mtime_ms,
+            };
+            Some(Found { uri: file_uri(&path), rel, path, mtime_ms, size: m.len(), at_ms })
         })
         .collect();
-    Ok(Listing { files, total, git })
+    Ok(Listing { files, total, git, off_branch, guessed, dates: dated })
 }
 
 /// What reading one file gave.
@@ -235,14 +317,28 @@ enum Read {
     Gone,
 }
 
-fn read(f: &Found, tiers: Tiers, cursor: Value, repeats: &mut HashMap<u64, u64>) -> Read {
-    let Ok(bytes) = std::fs::read(&f.path) else { return Read::Gone };
-    if file::is_binary(&bytes) {
-        return Read::Binary;
-    }
-    let text = String::from_utf8_lossy(&bytes);
+/// `paths_only`: its path alone, not its text (KB6.4).
+fn read(
+    f: &Found,
+    tiers: Tiers,
+    cursor: Value,
+    repeats: &mut HashMap<u64, u64>,
+    paths_only: bool,
+) -> Read {
+    let text = if paths_only {
+        if !f.path.is_file() {
+            return Read::Gone;
+        }
+        String::new()
+    } else {
+        let Ok(bytes) = std::fs::read(&f.path) else { return Read::Gone };
+        if file::is_binary(&bytes) {
+            return Read::Binary;
+        }
+        String::from_utf8_lossy(&bytes).into_owned()
+    };
     let holder = hash(&f.uri);
-    let mut source = file::source(f.uri.clone(), &f.rel, &text, f.mtime_ms, tiers, |block| {
+    let mut source = file::source(f.uri.clone(), &f.rel, &text, f.at_ms, tiers, |block| {
         match repeats.get(&hash(block)) {
             Some(other) if *other != holder => true,
             _ => {
@@ -307,9 +403,18 @@ impl Daemon {
         let me = Arc::clone(self);
         tokio::spawn(async move {
             let mut events = me.events.subscribe();
+            // (The profiles and their rules place the roots: a change of them is looked at.)
             let read_by = |d: &Daemon| {
-                let kb = d.config().kb;
-                (kb.enabled, kb.projects, kb.comments, kb.code, kb.commits, kb.exclude, kb.max_file)
+                let config = d.config();
+                let kb = &config.kb;
+                let what = (kb.enabled, kb.projects, kb.comments, kb.code, kb.commits);
+                (
+                    what,
+                    kb.exclude.clone(),
+                    kb.max_file.clone(),
+                    kb.default_branch_only,
+                    config.profiles.clone(),
+                )
             };
             let mut was = read_by(&me);
             me.kb_roots_reconcile().await;
@@ -393,22 +498,70 @@ impl Daemon {
     /// every one. A root read `--once` is looked at again only when it is named. Returns how
     /// many passes were asked for.
     pub(crate) async fn kb_roots_sync(self: &Arc<Self>, named: &[String]) -> Result<u32, Error> {
+        self.kb_roots_sync_confirming(named, false).await
+    }
+
+    /// The same, and `confirm`: what each root's pass kept for you to confirm is removed by
+    /// this one (KB6.7; every root that waits, when none is named).
+    pub(crate) async fn kb_roots_sync_confirming(
+        self: &Arc<Self>,
+        named: &[String],
+        confirm: bool,
+    ) -> Result<u32, Error> {
         let db = self.kb_db()?;
-        let ids: Vec<String> = if named.is_empty() {
-            let roots = db.roots().await.map_err(store_err)?;
-            roots
+        let roots: Vec<KbRoot> = if named.is_empty() {
+            let (once, roots): (Vec<_>, Vec<_>) = db
+                .roots()
+                .await
+                .map_err(store_err)?
                 .into_iter()
-                .filter(|r| !(r.options.once && r.synced_ms.is_some()))
-                .map(|r| r.id)
-                .collect()
-        } else {
-            let mut ids = Vec::new();
-            for name in named {
-                ids.push(self.kb_root(&db, name).await?.id);
+                .partition(|r| r.options.once && r.synced_ms.is_some());
+            // A root read once is not read again, but it is placed again: the profiles' rules
+            // may have changed (its text is read again only to be redacted for more of them).
+            let mut roots = roots;
+            for r in once {
+                if r.kind == RootKind::Other || !Path::new(&r.path).exists() {
+                    continue;
+                }
+                if let (r, true) = self.kb_root_placed(&db, &r).await? {
+                    roots.push(r);
+                }
             }
-            ids
+            roots
+        } else {
+            let mut roots = Vec::new();
+            for name in named {
+                let root = self.kb_root(&db, name).await?;
+                // (An account named is listed again now, whenever it was last.)
+                if root.kind == RootKind::Account {
+                    self.kb_account_force(&root.id);
+                }
+                roots.push(root);
+            }
+            roots
         };
-        Ok(self.kb_roots_kick(ids))
+        if confirm {
+            let waiting: Vec<&KbRoot> =
+                roots.iter().filter(|r| r.options.facts.waiting > 0).collect();
+            if waiting.is_empty() && !named.is_empty() {
+                let names: Vec<&str> = roots.iter().map(|r| r.name.as_str()).collect();
+                return Err(Error::invalid(format!(
+                    "nothing of {} waits to be removed",
+                    names.join(", ")
+                )));
+            }
+            for r in waiting {
+                // (As many as wait now: a pass that would remove many more waits again.)
+                db.update_root(r.id.clone(), |r| {
+                    let facts = &mut r.options.facts;
+                    facts.confirmed = true;
+                    facts.confirmed_of = facts.waiting;
+                })
+                .await
+                .map_err(store_err)?;
+            }
+        }
+        Ok(self.kb_roots_kick(roots.into_iter().map(|r| r.id).collect()))
     }
 
     /// Ask for a pass over each of these roots, and return at once: how many were asked for
@@ -574,7 +727,10 @@ impl Daemon {
             }
         }
         inner.retain(|p| p != here && ptyro_core::os::path_starts_with(p, here));
-        inner.push(self.kb_own_dir());
+        // (An account's clone is in ptyro's own folder, and is read: §25.6.6.)
+        if !self.kb_is_clone(root) {
+            inner.push(self.kb_own_dir());
+        }
         Ok(inner)
     }
 
@@ -639,7 +795,19 @@ impl Daemon {
     async fn kb_root_pass(self: &Arc<Self>, id: &str) {
         let Ok(db) = self.kb_db() else { return };
         let Ok(Some(root)) = db.root(id.to_owned()).await else { return };
-        if let Err(e) = self.kb_root_read(&db, &root).await
+        let read = if root.kind == RootKind::Other {
+            // (A newer ptyro's: neither read nor written here.)
+            Ok(())
+        } else if root.kind == RootKind::Account {
+            self.kb_account_pass(&db, &root).await
+        } else if self.kb_is_clone(&root) && !Path::new(&root.path).exists() {
+            // Not cloned (yet, or its clone failed: its root says why): its account clones it.
+            self.kb_clone_wanted(&db, &root).await;
+            Ok(())
+        } else {
+            self.kb_root_read(&db, &root).await
+        };
+        if let Err(e) = read
             && e.code != ErrorCode::Unsupported
         {
             tracing::warn!("knowledge base: {}: {}", root.name, e.message);
@@ -658,43 +826,108 @@ impl Daemon {
                 .map_err(store_err)?;
             return Ok(());
         }
+        // Whose it is first: its items change hands now if that changed (KB6.5).
+        let (root, _) = self.kb_root_placed(db, root).await?;
+        let root = &root;
         let opts = Arc::new(self.kb_root_opts(root));
         let rules = self.kb_rules();
+        let had = db.root_items(root.id.clone()).await.map_err(store_err)?;
+        // A checkout on another branch than its default one (KB6.4) keeps what was read on
+        // that one; never read there, only its files' paths are read until it is. (A root
+        // an older ptyro read, whose cursors have no date, counts as read there: what it
+        // holds stays.)
+        let facts = &root.options.facts;
+        let whole_before = facts.branch_read_ms.is_none()
+            && had.iter().any(|i| {
+                i.kind == ItemKind::File
+                    && i.cursor
+                        .as_ref()
+                        .is_some_and(|c| c.get("read").is_some() && c.get("at").is_none())
+            });
+        let read_before = facts.branch_read_ms.is_some() || whole_before;
+        let branch_only = self.config().kb.default_branch_only;
         let listing = if opts.off {
-            Listing { files: Vec::new(), total: 0, git: false }
+            Listing {
+                files: Vec::new(),
+                total: 0,
+                git: false,
+                off_branch: None,
+                guessed: false,
+                dates: None,
+            }
         } else {
             let not = self.kb_root_not(db, root).await?;
             let (root, opts, rules) = (root.clone(), Arc::clone(&opts), Arc::clone(&rules));
-            tokio::task::spawn_blocking(move || list(&root, &opts, &rules.never, &not, MAX_FILES))
-                .await
-                .map_err(blocking)?
-                .map_err(Error::internal)?
+            let prior = self.kb.roots.dates.locked().get(&root.id).cloned();
+            let dating = Dating::Yes { prior, off_kept: branch_only && read_before };
+            tokio::task::spawn_blocking(move || {
+                list(&root, &opts, &rules.never, &not, MAX_FILES, dating)
+            })
+            .await
+            .map_err(blocking)?
+            .map_err(Error::internal)?
         };
-        let had = db.root_items(root.id.clone()).await.map_err(store_err)?;
+        if let Some(dates) = &listing.dates {
+            self.kb.roots.dates.locked().insert(root.id.clone(), dates.clone());
+        }
         let kept: HashMap<&str, &ptyro_store::kb::RootItem> =
             had.iter().map(|i| (i.uri.as_str(), i)).collect();
+        let off_branch = listing.off_branch.clone().filter(|_| branch_only);
+        let as_it_was = off_branch.is_some() && read_before;
+        let paths_only = off_branch.is_some() && !as_it_was;
         // What changed: a file whose time or size is not its item's, nor what it was when it
         // was refused.
-        let todo: Vec<&Found> = {
+        let todo: Vec<&Found> = if as_it_was {
+            Vec::new()
+        } else {
             let refused = self.kb.roots.refused.locked();
             listing
                 .files
                 .iter()
                 .filter(|f| {
-                    let cursor = opts.cursor(f);
+                    let cursor = opts.cursor(f, paths_only);
                     kept.get(f.uri.as_str()).and_then(|i| i.cursor.as_ref()) != Some(&cursor)
                         && refused.get(&f.uri) != Some(&cursor)
                 })
                 .collect()
         };
         let there: HashSet<&str> = listing.files.iter().map(|f| f.uri.as_str()).collect();
-        let gone: Vec<_> = had
+        let mut gone: Vec<_> = had
             .iter()
             .filter(|i| match i.kind {
                 ItemKind::Commit => !opts.commits || opts.off,
-                _ => !there.contains(i.uri.as_str()),
+                _ => !as_it_was && !there.contains(i.uri.as_str()),
             })
             .collect();
+        // So much would go that it waits for you (KB6.7): a folder that is half gone may be a
+        // disk that isn't there, a checkout in the middle of something. Only files that are
+        // gone from the disk wait: one your rules (or a project's own file) now leave out
+        // goes, as does all of a project that keeps itself out.
+        let files_had = had.iter().filter(|i| i.kind != ItemKind::Commit).count();
+        let lost: HashSet<&str> = if opts.off {
+            HashSet::new()
+        } else {
+            gone.iter()
+                .filter(|i| i.kind != ItemKind::Commit)
+                .filter(|i| i.uri.strip_prefix("file://").is_some_and(|p| !Path::new(p).exists()))
+                .map(|i| i.id.as_str())
+                .collect()
+        };
+        let waits = lost.len() > WAIT_OVER
+            && lost.len() * 4 > files_had
+            && !facts.confirms(lost.len() as u64);
+        if waits {
+            gone.retain(|i| !lost.contains(i.id.as_str()));
+        }
+        let after = After {
+            off_branch: off_branch.map(|(on, default)| (on.unwrap_or_default(), default)),
+            // (Read on it: on it, whatever `kb.default_branch_only` says.)
+            on_default: listing.git && listing.off_branch.is_none(),
+            read_ms: whole_before.then(|| root.synced_ms.unwrap_or_else(now_ms)),
+            waiting: if waits { lost.len() as u64 } else { 0 },
+            confirmed: facts.confirmed,
+            stamp: stamp_of(root),
+        };
         // The repository's history, when it moved.
         let commits = if opts.commits && listing.git {
             let (dir, head) = (path.clone(), root.head.clone());
@@ -706,16 +939,19 @@ impl Daemon {
         };
         let n_commits = commits.as_ref().map_or(0, |(_, c)| c.len());
         if todo.is_empty() && gone.is_empty() && n_commits == 0 {
-            return self.kb_root_done(db, root, &listing, &opts, commits.map(|(tip, _)| tip)).await;
+            let head = commits.map(|(tip, _)| tip);
+            return self.kb_root_done(db, root, &listing, &opts, head, after).await;
         }
         db.set_root_state(root.id.clone(), RootState::Syncing, None, None)
             .await
             .map_err(store_err)?;
-        let secrets = self.kb_secrets(root.profile.as_deref()).await?;
+        let profile = stamp_of(root);
+        // (A held root's text is redacted with no profile's secrets: it is nobody's yet.)
+        let secrets = self.kb_secrets(profile.as_deref().filter(|p| *p != HELD)).await?;
         let stamp = Stamp {
             root: Some(root.id.clone()),
             project: root.project.clone(),
-            ..Stamp::new(Writer::File, root.profile.clone())
+            ..Stamp::new(Writer::File, profile)
         };
         let of = (todo.len() + n_commits) as u64;
         let mut done = 0u64;
@@ -731,7 +967,7 @@ impl Daemon {
             changed.insert(item.kind);
         }
         for f in todo {
-            let cursor = opts.cursor(f);
+            let cursor = opts.cursor(f, paths_only);
             let old = kept.get(f.uri.as_str());
             let facts = Facts {
                 // (Its path inside the root: where the root itself is was your choice.)
@@ -748,9 +984,10 @@ impl Daemon {
                         uri: f.uri.clone(),
                         mtime_ms: f.mtime_ms,
                         size: f.size,
+                        at_ms: f.at_ms,
                     };
                     let (read, back) = tokio::task::spawn_blocking(move || {
-                        let read = read(&one, tiers, at, &mut repeats);
+                        let read = read(&one, tiers, at, &mut repeats, paths_only);
                         (read, repeats)
                     })
                     .await
@@ -859,10 +1096,12 @@ impl Daemon {
         if !changed.is_empty() {
             self.kb_changed(changed);
         }
-        self.kb_root_done(db, root, &listing, &opts, head).await
+        self.kb_root_done(db, root, &listing, &opts, head, after).await
     }
 
-    /// A pass ended well: the root is `ok`, as of now, with what there is to say of it.
+    /// A pass ended well: the root is `ok`, as of now, with what there is to say of it. Its
+    /// row is changed as it is now (you may have placed or confirmed it meanwhile); when it
+    /// was placed under the pass, what the pass wrote changes hands too.
     async fn kb_root_done(
         &self,
         db: &KbDb,
@@ -870,24 +1109,215 @@ impl Daemon {
         listing: &Listing,
         opts: &Opts,
         head: Option<String>,
+        after: After,
     ) -> Result<(), Error> {
-        let note = if opts.off {
-            Some("its project keeps itself out (`[knowledge] enabled = false`)".to_owned())
-        } else if listing.total > MAX_FILES {
-            Some(format!(
-                "it holds {}{} files and the first {MAX_FILES} are read: reading only some of them (include) narrows it",
-                if listing.total >= WALK_MAX { "at least " } else { "" },
-                listing.total
-            ))
-        } else {
-            None
+        let (total, off, commits, guessed) =
+            (listing.total, opts.off, opts.commits, listing.guessed);
+        let stamped = after.stamp.clone();
+        let now = db
+            .update_root(root.id.clone(), move |now| {
+                let facts = &mut now.options.facts;
+                facts.off_branch = after.off_branch.clone();
+                if after.on_default {
+                    facts.branch_read_ms = Some(now_ms());
+                } else if facts.branch_read_ms.is_none() {
+                    facts.branch_read_ms = after.read_ms;
+                }
+                facts.waiting = after.waiting;
+                // (A confirmation is spent by the pass that saw it.)
+                if after.confirmed {
+                    facts.confirmed = false;
+                    facts.confirmed_of = 0;
+                }
+                let notes = root_notes(now, total, off, guessed);
+                let head = if commits && !off { head.or(now.head.take()) } else { None };
+                now.state = RootState::Ok;
+                now.error = notes;
+                now.head = head;
+                now.synced_ms = Some(now_ms());
+            })
+            .await
+            .map_err(store_err)?;
+        // Placed while it was read: what it wrote under its old stamp follows (and is read
+        // again when its text must be redacted for more profiles).
+        if let Some((now, ())) = now
+            && stamp_of(&now) != stamped
+        {
+            let was = stamped.unwrap_or_else(|| EVERY.to_owned());
+            let to = stamp_of(&now);
+            let reread = rereads(&was, to.as_deref().unwrap_or(EVERY));
+            db.restamp_root(now.id.clone(), to, reread).await.map_err(store_err)?;
+            self.kb_changed([ItemKind::File, ItemKind::Commit]);
+            if reread && let Some(p) = self.kb.roots.passes.locked().get_mut(&now.id) {
+                p.again = true;
+            }
+        }
+        Ok(())
+    }
+
+    // ── whose a root is (KB6.5) ──────────────────────────────────────────────────────────────
+
+    /// Whose agents see `root`, and why: its own profile (a pin, `ingest --profile`), your
+    /// choice (`kb place`), else the profiles' `match` rules over its remote and its path; a
+    /// root they don't place, or place under several profiles, is held. With one profile
+    /// there is nobody to keep it from: every profile's.
+    async fn kb_root_place(&self, root: &KbRoot) -> Placed {
+        let config = self.config();
+        let remotes: Vec<String> = match root.project.as_deref().and_then(|p| self.project_by_id(p))
+        {
+            Some(p) => p.remote_url.into_iter().collect(),
+            None => {
+                let path = PathBuf::from(&root.path);
+                tokio::task::spawn_blocking(move || {
+                    let dir =
+                        if path.is_file() { path.parent().map(Path::to_owned) } else { Some(path) };
+                    dir.and_then(|d| Git::new().main_remote(&d)).map(|r| r.url)
+                })
+                .await
+                .ok()
+                .flatten()
+                .into_iter()
+                .collect()
+            }
         };
-        // (Its row as it is now: its options may have been changed under the pass.)
-        let Some(now) = db.root(root.id.clone()).await.map_err(store_err)? else { return Ok(()) };
-        let head = if opts.commits && !opts.off { head.or(now.head.clone()) } else { None };
-        let root =
-            KbRoot { state: RootState::Ok, error: note, head, synced_ms: Some(now_ms()), ..now };
-        db.put_root(root).await.map_err(store_err)
+        let owner = remotes.first().and_then(|u| remote_owner(u));
+        let of = |stamp: &str| Placed { stamp: stamp.to_owned(), held: None, owner: owner.clone() };
+        if let Some(p) = &root.profile {
+            return of(p);
+        }
+        match root.options.place.as_deref() {
+            Some(PLACE_ALL) => return of(EVERY),
+            Some(p) if ptyro_agents::profile::exists(&config, p) => return of(p),
+            Some(p) => {
+                return Placed {
+                    stamp: HELD.to_owned(),
+                    held: Some(format!("it was placed for profile {p}, which is not defined")),
+                    owner,
+                };
+            }
+            None => {}
+        }
+        if ptyro_agents::profile::names(&config).len() <= 1 {
+            return of(EVERY);
+        }
+        let claim = ptyro_agents::profile::claimants(&config, &remotes, Path::new(&root.path));
+        match claim.as_slice() {
+            [one] => of(one),
+            [] => Placed {
+                stamp: HELD.to_owned(),
+                held: Some("no profile's rules (`match`) take it".to_owned()),
+                owner,
+            },
+            many => Placed {
+                stamp: HELD.to_owned(),
+                held: Some(format!("the rules of several profiles take it ({})", many.join(", "))),
+                owner,
+            },
+        }
+    }
+
+    /// Place `root` (above), and when that changed, its items change hands at once, vectors
+    /// and all. Nothing is read again, unless its text was redacted for one profile and more
+    /// see it now (then its next pass reads it all again). Returns the root as it is now, and
+    /// whether it must be read again.
+    pub(super) async fn kb_root_placed(
+        &self,
+        db: &KbDb,
+        root: &KbRoot,
+    ) -> Result<(KbRoot, bool), Error> {
+        let placed = self.kb_root_place(root).await;
+        let stamp = placed.stamp.clone();
+        let own = root.profile.clone();
+        // Its facts first, in one step with what they were: a pass that ends meanwhile sees
+        // the new stamp, and moves what it wrote itself (`kb_root_done`).
+        let now = db
+            .update_root(root.id.clone(), move |now| {
+                let facts = &mut now.options.facts;
+                let was = facts.placed.replace(placed.stamp);
+                facts.held = placed.held;
+                facts.owner = placed.owner;
+                now.error = renoted(now);
+                was.unwrap_or_else(|| own.unwrap_or_else(|| EVERY.to_owned()))
+            })
+            .await
+            .map_err(store_err)?;
+        let Some((mut now, was)) = now else { return Ok((root.clone(), false)) };
+        if was == stamp {
+            return Ok((now, false));
+        }
+        let reread = rereads(&was, &stamp);
+        if reread {
+            // (As the restamp leaves it: its commits are read again too.)
+            now.head = None;
+        }
+        let profile = (stamp != EVERY).then(|| stamp.clone());
+        let n = db.restamp_root(root.id.clone(), profile, reread).await.map_err(store_err)?;
+        if n > 0 {
+            tracing::info!(
+                "knowledge base: {} is {} now ({n} item(s){})",
+                root.name,
+                match stamp.as_str() {
+                    EVERY => "every profile's".to_owned(),
+                    HELD => "held".to_owned(),
+                    p => format!("profile {p}'s"),
+                },
+                if reread { ", read again for its redaction" } else { "" }
+            );
+            self.kb_changed([ItemKind::File, ItemKind::Commit]);
+        }
+        Ok((now, reread))
+    }
+
+    /// **`KbPlace`** (`ptyro kb place ROOT PROFILE|all|auto`): whose agents see a root that
+    /// has no profile of its own; `auto` gives it back to the profiles' rules.
+    pub(super) async fn kb_place_root(
+        self: &Arc<Self>,
+        which: &str,
+        profile: &str,
+    ) -> Result<Reply, Error> {
+        let db = self.kb_db()?;
+        let root = self.kb_root(&db, which).await?;
+        let word = ptyro_core::kb::root_word(&root.name, &root.id);
+        if let Some(own) = &root.profile {
+            return Err(Error::invalid(match root.kind {
+                RootKind::Project => format!(
+                    "{} is pinned to profile {own}, and its pin says whose it is: `ptyro project pin {} PROFILE`, or `ptyro project unpin` it",
+                    root.name, root.name
+                ),
+                _ => format!(
+                    "{} is read for profile {own}: remove it, then ingest it again for no profile in particular",
+                    root.name
+                ),
+            }));
+        }
+        let asked = ptyro_core::lookup::key(profile.trim());
+        let place = match asked.as_str() {
+            "auto" | "" => None,
+            PLACE_ALL | "*" | "every" => Some(PLACE_ALL.to_owned()),
+            p => Some(
+                self.check_profile(Some(p.to_owned()))
+                    .map_err(|e| Error {
+                        message: format!("{}: or `all`, for every profile", e.message),
+                        ..e
+                    })?
+                    .unwrap_or_default(),
+            ),
+        };
+        let Some((root, ())) = db
+            .update_root(root.id.clone(), move |r| r.options.place = place)
+            .await
+            .map_err(store_err)?
+        else {
+            return Err(Error::new(ErrorCode::NotFound, format!("{word} is gone")));
+        };
+        // (Nothing is read again, a root read once included, unless its text must be
+        // redacted for more profiles than it was.)
+        let (root, reread) = self.kb_root_placed(&db, &root).await?;
+        if reread {
+            self.kb_roots_kick(vec![root.id.clone()]);
+        }
+        let counts = db.root_counts().await.map_err(store_err)?;
+        Ok(Reply::KbPlaced { root: self.kb_root_info(root, &counts) })
     }
 
     /// An item of a root goes, text and all, with no tombstone: its file is the truth, and a
@@ -905,6 +1335,10 @@ impl Daemon {
     async fn kb_root(&self, db: &KbDb, which: &str) -> Result<KbRoot, Error> {
         let which = which.trim();
         let mut tries = vec![which.to_owned()];
+        // (`gh:acme` is the account read as `github.com/acme`.)
+        if let Some(owner) = which.strip_prefix("gh:") {
+            tries.push(format!("github.com/{}", owner.trim_start_matches('@')));
+        }
         if ptyro_core::os::looks_like_path(which) {
             let path = ptyro_core::config::expand_home(which);
             let path = ptyro_core::os::canonicalize(&path).unwrap_or(path);
@@ -921,14 +1355,24 @@ impl Daemon {
     }
 
     /// **`KbRoots`**: every root a caller may see, with what it holds and how far its pass is.
-    pub(super) async fn kb_roots(&self, scope: Option<&KbScope>) -> Result<Vec<KbRootInfo>, Error> {
+    /// A model never sees a held root; you see them under any profile's lens, to place them.
+    pub(super) async fn kb_roots(
+        &self,
+        scope: Option<&KbScope>,
+        agent: bool,
+    ) -> Result<Vec<KbRootInfo>, Error> {
         let db = self.kb_db()?;
         let roots = db.roots().await.map_err(store_err)?;
         let counts = db.root_counts().await.map_err(store_err)?;
         let wall = scope.and_then(|s| s.profile.as_deref());
+        let sees = |r: &KbRoot| match stamp_of(r).as_deref() {
+            None => true,
+            Some(HELD) => !agent,
+            Some(own) => wall.is_none_or(|p| own == p),
+        };
         Ok(roots
             .into_iter()
-            .filter(|r| wall.is_none_or(|p| r.profile.as_deref().is_none_or(|own| own == p)))
+            .filter(|r| sees(r))
             .map(|root| self.kb_root_info(root, &counts))
             .collect())
     }
@@ -944,8 +1388,14 @@ impl Daemon {
         let progress = self.kb.roots.passes.locked().get(&root.id).map(|p| (p.done, p.of));
         let project_name =
             root.project.as_deref().and_then(|id| self.project_by_id(id)).map(|p| p.slug);
+        let seen_by = match stamp_of(&root).as_deref() {
+            None => Some(PLACE_ALL.to_owned()),
+            Some(HELD) => None,
+            Some(p) => Some(p.to_owned()),
+        };
         KbRootInfo {
             removing: self.kb.roots.removing.locked().contains(&root.id),
+            seen_by,
             root,
             project_name,
             files,
@@ -962,6 +1412,9 @@ impl Daemon {
         let asked = spec.path.trim();
         if asked.is_empty() {
             return Err(Error::invalid("say which folder or file to read"));
+        }
+        if let Some(owner) = asked.strip_prefix("gh:") {
+            return self.kb_ingest_account(spec.clone(), owner).await;
         }
         let path = ptyro_core::config::expand_home(asked);
         if !path.is_absolute() {
@@ -1016,8 +1469,11 @@ impl Daemon {
                 // Its own path, with options: they are its options from now on.
                 if r.path == text {
                     let mut changed = false;
-                    if spec.options != RootOptions::default() && spec.options != r.options {
-                        root.options = spec.options.clone();
+                    let chosen = spec.options.chosen(&r.options);
+                    if spec.options.chosen(&RootOptions::default()) != RootOptions::default()
+                        && chosen != r.options
+                    {
+                        root.options = chosen;
                         changed = true;
                     }
                     if r.kind != RootKind::Project {
@@ -1078,7 +1534,8 @@ impl Daemon {
                     path: text,
                     project,
                     profile,
-                    options: spec.options.clone(),
+                    // (What a pass finds is never the request's.)
+                    options: spec.options.chosen(&RootOptions::default()),
                     head: None,
                     state: RootState::Syncing,
                     error: None,
@@ -1091,15 +1548,19 @@ impl Daemon {
                 (root, false)
             }
         };
+        // Whose it is, said with it (a root the rules don't place is held, KB6.5).
+        let (root, _) = self.kb_root_placed(&db, &root).await?;
         // What will be read, said before it is.
         let opts = Arc::new(self.kb_root_opts(&root));
         let listing = {
             let not = self.kb_root_not(&db, &root).await?;
             let (root, opts, rules) = (root.clone(), Arc::clone(&opts), Arc::clone(&rules));
-            tokio::task::spawn_blocking(move || list(&root, &opts, &rules.never, &not, MAX_FILES))
-                .await
-                .map_err(blocking)?
-                .map_err(Error::internal)?
+            tokio::task::spawn_blocking(move || {
+                list(&root, &opts, &rules.never, &not, MAX_FILES, Dating::No)
+            })
+            .await
+            .map_err(blocking)?
+            .map_err(Error::internal)?
         };
         let (mut documents, mut sources) = (0, 0);
         for f in &listing.files {
@@ -1119,6 +1580,7 @@ impl Daemon {
             code: opts.tiers.code,
             commits: opts.commits && listing.git,
             over: (listing.total > MAX_FILES).then_some(listing.total as u64),
+            account: None,
         };
         self.kb_roots_kick(vec![root.id.clone()]);
         let counts = db.root_counts().await.map_err(store_err)?;
@@ -1154,6 +1616,7 @@ impl Daemon {
                 ),
             ));
         }
+        self.kb_remove_github(&db, &root).await?;
         self.kb_root_drop(root.clone());
         Ok(Reply::KbRemoved {
             name: root.name,
@@ -1173,6 +1636,7 @@ impl Daemon {
         tokio::spawn(async move {
             let one = me.kb.roots.one.lock().await;
             if let Ok(db) = me.kb_db() {
+                me.kb_github_dropped(&db, &root).await;
                 match db.remove_root(root.id.clone(), |_| {}).await {
                     Ok(chunks) => {
                         let _ = db.checkpoint().await;
@@ -1207,6 +1671,131 @@ impl Daemon {
             me.kb.done();
         });
     }
+}
+
+/// What one pass found that its root keeps (KB6.4, KB6.7).
+struct After {
+    /// On another branch than its default one: `(branch, default)` (`""`: none).
+    off_branch: Option<(String, String)>,
+    /// It was read on its default branch.
+    on_default: bool,
+    /// When it was read whole before this was kept (a root of an older ptyro).
+    read_ms: Option<u64>,
+    /// The profile the pass stamped its items with.
+    stamp: Option<String>,
+    /// Items kept for you to confirm their removal.
+    waiting: u64,
+    /// A confirmation was there for this pass: it is spent.
+    confirmed: bool,
+}
+
+/// Whose a root is (KB6.5): the profile its items carry ([`EVERY`] or [`HELD`] among them),
+/// why it is held, and who owns its remote.
+struct Placed {
+    stamp: String,
+    held: Option<String>,
+    owner: Option<String>,
+}
+
+/// What a root's note says (its `error` while it is `ok`): whose it is not yet, the branch it
+/// waits for, what waits to be removed, what is not read of it.
+fn root_notes(root: &KbRoot, total: usize, off: bool, guessed: bool) -> Option<String> {
+    let facts = &root.options.facts;
+    let mut notes = Vec::new();
+    if let Some(held) = held_note(root) {
+        notes.push(held);
+    }
+    if let Some((on, default)) = &facts.off_branch {
+        let on = if on.is_empty() { "no branch".to_owned() } else { on.clone() };
+        let mut note = match facts.branch_read_ms {
+            Some(at) => format!("on {on}: kept as of {default}, {} ago", ptyro_core::ago(at)),
+            None => format!("on {on}: only its files' names are read until it is on {default}"),
+        };
+        if guessed {
+            note.push_str(&format!(
+                " ({default} is a guess, as its remote never said which branch is its default: `git remote set-head origin -a` in it asks)"
+            ));
+        }
+        notes.push(note);
+    }
+    if facts.waiting > 0 {
+        notes.push(format!(
+            "waiting to remove {} file{} that went from the disk, until you confirm it",
+            facts.waiting,
+            if facts.waiting == 1 { "" } else { "s" }
+        ));
+    }
+    if off {
+        notes.push("its project keeps itself out (`[knowledge] enabled = false`)".to_owned());
+    } else if total > MAX_FILES {
+        notes.push(format!(
+            "it holds {}{} files and the first {MAX_FILES} are read: reading only some of them (include) narrows it",
+            if total >= WALK_MAX { "at least " } else { "" },
+            total
+        ));
+    }
+    (!notes.is_empty()).then(|| notes.join("; "))
+}
+
+/// The part of a root's note that says it is held.
+fn held_note(root: &KbRoot) -> Option<String> {
+    let word = ptyro_core::kb::root_word(&root.name, &root.id);
+    root.options.facts.held.as_ref().map(|why| {
+        format!("held: {why}, so no agent sees it (`ptyro kb place {word} PROFILE` or `all`)")
+    })
+}
+
+/// A root's note with its held part as its facts say now, the rest as its last pass left it
+/// (so that placing a root says so at once, with no pass). A root that failed keeps its error.
+fn renoted(root: &KbRoot) -> Option<String> {
+    if root.state != RootState::Ok {
+        return root.error.clone();
+    }
+    let rest = root.error.iter().flat_map(|e| e.split("; ")).filter(|n| !n.starts_with("held: "));
+    let notes: Vec<String> = held_note(root).into_iter().chain(rest.map(str::to_owned)).collect();
+    (!notes.is_empty()).then(|| notes.join("; "))
+}
+
+/// Whether items stamped `was` must be read again to be stamped `to` (both as
+/// [`RootFacts::placed`] says them): text redacted with one profile's secrets only, now seen
+/// by others. What was held, or every profile's, was redacted with every profile's.
+fn rereads(was: &str, to: &str) -> bool {
+    was != EVERY && was != HELD && was != to
+}
+
+/// The profile a root's items carry now: `None` for every profile's, [`HELD`] for nobody's.
+fn stamp_of(root: &KbRoot) -> Option<String> {
+    match root.options.facts.placed.as_deref() {
+        Some(EVERY) => None,
+        Some(p) => Some(p.to_owned()),
+        None => root.profile.clone(),
+    }
+}
+
+/// Who owns a remote: `github.com/acme` of `git@github.com:acme/app.git`,
+/// `https://github.com/acme/app` or `ssh://git@github.com/acme/app`. `None` for a path.
+pub(crate) fn remote_owner(url: &str) -> Option<String> {
+    let url = url.trim();
+    let rest = match url.split_once("://") {
+        Some((_, rest)) => rest.to_owned(),
+        // `user@host:owner/repo`, scp's way.
+        None => {
+            let (host, path) = url.split_once(':')?;
+            if host.contains('/') || path.starts_with('/') {
+                return None;
+            }
+            format!("{host}/{path}")
+        }
+    };
+    let rest = rest.rsplit_once('@').map_or(rest.as_str(), |(_, r)| r);
+    let mut parts = rest.split('/').filter(|p| !p.is_empty());
+    let host = parts.next()?.split(':').next()?.to_lowercase();
+    let owner = parts.next()?;
+    parts.next()?;
+    if host.is_empty() || !host.contains('.') && host != "localhost" {
+        return None;
+    }
+    Some(format!("{host}/{owner}"))
 }
 
 /// The commits to read of the repository at `dir`: its main branch's tip, and what `head`

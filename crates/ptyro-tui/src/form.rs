@@ -38,6 +38,10 @@ pub enum Make {
     KbIngest,
     /// What the agents kept before ptyro did (`KbHistory`): counted, then read.
     KbBackfill,
+    /// A GitHub account's repositories (`KbIngest` of `gh:OWNER`, §25.6.6).
+    KbAccount,
+    /// A repository cloned as a project (`ProjectClone`, §10.1a).
+    ProjectClone,
 }
 
 /// How a field goes on the command line of a [`Make::Cli`] form.
@@ -846,6 +850,14 @@ impl App {
         match form.make.clone() {
             Make::Cli(base) => return self.run_cli(&form.cli_args(&base)),
             Make::KbIngest => return self.ingest_submit(&form),
+            Make::KbAccount => match self.account_submit(&form) {
+                Ok(()) => return,
+                Err((key, e)) => form.fail(key, e),
+            },
+            Make::ProjectClone => match self.clone_submit(&form) {
+                Ok(()) => return,
+                Err((key, e)) => form.fail(key, e),
+            },
             Make::KbBackfill => match self.backfill_submit(&form) {
                 Ok(()) => return,
                 Err((key, e)) => form.fail(key, e),
@@ -1053,7 +1065,7 @@ impl App {
     }
 
     /// This machine's workspaces, `current` first.
-    fn workspace_options(&self) -> Vec<(String, String)> {
+    pub(crate) fn workspace_options(&self) -> Vec<(String, String)> {
         let mut v: Vec<(String, String)> = self
             .workspaces
             .iter()
@@ -1064,7 +1076,7 @@ impl App {
         v
     }
 
-    fn profile_options(&self, none: &str) -> Vec<(String, String)> {
+    pub(crate) fn profile_options(&self, none: &str) -> Vec<(String, String)> {
         std::iter::once((String::new(), none.to_owned()))
             .chain(
                 self.profiles

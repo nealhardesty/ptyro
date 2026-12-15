@@ -382,8 +382,24 @@ impl Git {
 
     /// `origin/HEAD`'s branch, else `main` / `master` if they exist, else the current branch.
     pub fn default_branch(&self, root: &Path) -> Option<String> {
-        if let Some(remote) = self.main_remote(root)
-            && let Ok(out) = self.run(
+        if let Some(told) = self.told_default_branch(root) {
+            return Some(told);
+        }
+        for b in ["main", "master"] {
+            if self.branch_exists(root, b) {
+                return Some(b.into());
+            }
+        }
+        self.current_branch(root)
+    }
+
+    /// The default branch as the main remote said it (`refs/remotes/<remote>/HEAD`, which a
+    /// clone sets and `git remote set-head <remote> -a` sets again): `None` where it was never
+    /// said, and [`Git::default_branch`] guesses.
+    pub fn told_default_branch(&self, root: &Path) -> Option<String> {
+        let remote = self.main_remote(root)?;
+        let out = self
+            .run(
                 root,
                 &[
                     "symbolic-ref",
@@ -392,16 +408,9 @@ impl Git {
                     &format!("refs/remotes/{}/HEAD", remote.name),
                 ],
             )
-        {
-            let full = out.trim();
-            return Some(full.split_once('/').map_or(full, |(_, b)| b).to_owned());
-        }
-        for b in ["main", "master"] {
-            if self.branch_exists(root, b) {
-                return Some(b.into());
-            }
-        }
-        self.current_branch(root)
+            .ok()?;
+        let full = out.trim();
+        Some(full.split_once('/').map_or(full, |(_, b)| b).to_owned()).filter(|b| !b.is_empty())
     }
 
     pub fn current_branch(&self, path: &Path) -> Option<String> {

@@ -174,10 +174,24 @@ panel over the panes. With nothing typed it is **the history**, by day;
 type and it is **a search**. The selected row's text is beside the list (on a terminal too
 narrow for both, the list is alone and a hit shows more of its text).
 
+**The strip** under its title says what you are searching against: a tab for each profile,
+which shows what that profile's agents may find (its own, and what is no profile's), and
+`∗ everything`, every profile's at once. `◆` marks the profile of where you are (the selected
+session's, else its project's pin, else the workspace's), and the Library opens on it; a row's
+history (`kb.history`) opens on everything. The title and the divider take the lens's colour.
+While a search is typed each tab says how many hits its list would show (`30+`: a full list;
+0 when nothing is found); otherwise how much of its own is of the last 24 hours. In everything,
+each row names its profile (`@work`). A click on a tab looks through it. On a narrow terminal
+the strip keeps `∗ everything`, the lens and `◆`, and says how many tabs it left out (`+2 …`):
+`[` and `]` still reach them.
+
 | Key | Does |
 |---|---|
 | `/` (or `i`) | type in the search box: words (all must match), `"a phrase"`, `prefix*`, `-word`, `before:30d`, `agent:codex`, `machine:laptop2`, `by:meaning`. Hits come as you type, from 3 letters. `⏎` or `↓` goes to the hits, `Esc` empties the box (the history again), `C-u` clears it |
 | `j` / `k`, `↓` / `↑`, `PgDn` / `PgUp`, `g` / `G` | move (the wheel too; a click selects) |
+| `[` / `]` | the strip: the previous / next profile's view, everything after the last (on every tab) |
+| `0` | everything: every profile's at once (on every tab) |
+| `p` | pick a profile's view, or everything, from a list (`kb.lens`; on Search and Notes) |
 | `1` / `2` / `3` | the tabs: **Search** (this table); **Notes**: the notes by project; **Sources**: what is read. Each with its own keys below |
 | `n` | write a note: a form with its text (empty: your editor opens), title, the project it is about, whose agents may see it, tags |
 | `Tab` | the filters: kind, project, since, who wrote it (you, or an agent), and with linked machines the machine (`any`: a search asks every one that is up, and the history is this computer's; `here`: this computer only; or one of them). `←` / `→` (or `Tab`) move among them, `⏎` picks from a list, `Backspace` clears one, `Esc` goes back to the list |
@@ -185,6 +199,7 @@ narrow for both, the list is alone and a hit shows more of its text).
 | `r` | go to the session it happened in (a dormant one is resumed; an exited one is shown, where `⏎` restarts it). `` Ctrl-Q ` `` comes back to the Library |
 | `y` / `Y` | copy its address (`k:7f3k/12`) / its text |
 | `d` | forget it: the daemon says what will go and asks; then its text is deleted for good and never kept again |
+| `c` | on a row read from a GitHub account's repository: clone that repository as a project of yours (`project.clone`): a form with every option `ptyro project clone` takes, where it goes and its pin shown |
 | `s` | how the knowledge base stands, as `ptyro kb` says it; again shows the selected row's text |
 | `Backspace` | in a row's history (`kb.history`): everything again |
 | `Esc` / `q` | close |
@@ -202,20 +217,27 @@ in your editor, `x` deletes it (the daemon asks first: its file goes), `/` searc
 **The Sources tab** (`3`, `kb.sources`) lists what is read into the knowledge base: every
 project (by itself, for as long as ptyro has it) and every folder or file you gave, each with
 what it holds, when it was last read, what went wrong, and how far a read of it is (it follows
-the read as it happens). The selected one is beside the list in full.
+the read as it happens). The selected one is beside the list in full. **Place them**, first
+when there is any: the projects and folders that no profile's rules (`match`) place, or that
+several do, under who owns their remote. They are held: no agent sees them until you say whose
+they are (`P`). A repository on another branch than its default one says so, and keeps what
+was read on the default branch (`kb.default_branch_only`).
 
 | Key | Does |
 |---|---|
-| `i` | read a folder or a file (`kb.ingest`): where it is (a path to type, here, or a repository found on this computer), then a form with every option `ptyro ingest` takes: name, project, whose agents may see it, only and not (globs), comments, code, commits, only now, and the machine when one is linked |
+| `i` | read a folder or a file (`kb.ingest`): where it is (a path to type, here, or a repository found on this computer), then a form with every option `ptyro ingest` takes: name, project, whose agents may see it, only and not (globs), comments, code, commits, only now, and the machine when one is linked. **`+ a GitHub account…`** in the same pick reads an account's repositories instead: its form takes the account, which repositories (and which not), whose agents see them, which files, comments, code, commits, only now, and the machine |
 | `s` (or `⏎`) / `S` | look at the selected one again now / at all of them, and the notes folder (`kb.sync`) |
 | `x` | stop reading it and drop what was kept of it (`kb.remove`): the daemon says what goes and asks. Your files aren't touched. A project's own root stays for as long as the project does |
+| `P` | whose agents see it (`kb.place`): a profile (of the machine it is on), every profile (`all`), or the profiles' rules again (`auto`); on a held one, also "all N held of its owner" at once. A project pinned to a profile, or a folder read for one, says so instead; an account is placed by its repositories, each |
+| `p` | remove what a read kept because so much of it was gone at once (`kb.confirm`; the row says "N to remove: p") |
 | `b` | read what your agents kept before ptyro did (`kb.backfill`): whose, which profile's, how far back, or only count; it counts first and asks |
 | `t` | keep agent sessions as they happen, or stop (`kb.sessions`) |
-| `c` | keep the commands you run in your shells, or stop (`kb.shell`: `commands` or `off`) |
+| `c` | keep the commands you run in your shells, or stop (`kb.shell`: `commands` or `off`). On a GitHub account's repository instead: clone it as a project of yours (`project.clone`) |
 | `o` | also keep what those commands print, or stop (`kb.shell`: `output` or `commands`); it never switches the commands on by itself |
 | `Tab` | with linked machines: whose roots are listed and acted on (roots are each machine's own) |
 | `y` | copy its path |
 | `v` | how the knowledge base stands (the Search tab's `s`) |
+| `[` / `]`, `0` | the strip, as on Search: what that profile's agents may find of what is read |
 | `1` / `2`, `/` | the other tabs; the search |
 
 **With linked machines**, a hit of another machine has its name on its row, and is read,
@@ -223,7 +245,9 @@ gone to (`r`) and forgotten there; a machine that didn't answer is named under t
 
 **Switched off** (`[kb] enabled = false`), the Library says so and `⏎` switches it on. The
 actions (`kb.open`, `kb.search`, `kb.recent`, `kb.history`, `kb.show`, `kb.forget`, `kb.status`,
-`kb.enable`, `kb.notes`, `kb.note`, `kb.sync`, `kb.sources`, `kb.ingest`, `kb.backfill`, `kb.remove`) are in the palette, and `Ctrl-Q .` in the Library lists them. `kb.show` and
+`kb.enable`, `kb.notes`, `kb.note`, `kb.sync`, `kb.sources`, `kb.ingest`, `kb.backfill`, `kb.remove`,
+`kb.place`, `kb.confirm`, `kb.lens`, `project.clone`) are in the palette (`kb.place` and
+`kb.confirm` open Sources, where you pick the one), and `Ctrl-Q .` in the Library lists them. `kb.show` and
 `kb.forget` from the palette, with nothing selected, ask for an address. The keys inside the
 Library are fixed; `Ctrl-Q L` itself is rebound like any other (`L = "kb.open"` in `[keys]`).
 

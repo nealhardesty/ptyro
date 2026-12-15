@@ -160,7 +160,14 @@ What is made of a file:
 
 And of a repository, **its commits** (`[kb] commits`, `--no-commits`): the message and the
 names of the files each changed, the newest 5,000 of its main branch at first, then the new
-ones.
+ones. A file of a repository is dated by its last commit (one you haven't committed yet, by
+its own time), so `since:7d` and the history place a document on the day it changed.
+
+**Only on its default branch** (`[kb] default_branch_only`, on). A repository is read while
+its checkout is on `main` (or `master`, or whatever its remote calls its default branch).
+Unpushed commits are fine. Switched to `feat/x`, it is not read: what was read on `main`
+stays, and the root says "on feat/x: kept as of main, 2h ago". Back on `main`, it is read
+again. One first seen on another branch has only its files' names read until then.
 
 **Which files.** In a git repository, what git tracks and what it would add: nothing that
 `.gitignore` ignores. Elsewhere, everything but hidden folders and `node_modules`, `target`,
@@ -176,9 +183,26 @@ found), and on `ptyro kb sync`. Only files whose time or size changed are read. 
 gone, or renamed, leaves. A folder that is gone is `missing`: what was read of it stays until
 it is back or you remove it. `--once` reads now and never again.
 
-**Whose it is.** A folder belongs to every profile unless you say `--profile work`; a project
-to the profile it is pinned to, else to every profile. An agent of another profile never
-finds it.
+**A large removal waits for you.** When a look would remove more than 50 files of a root,
+and more than a quarter of it, at once (a drive not mounted right, a checkout in the middle
+of something), it keeps them and says "waiting to remove N files". `ptyro kb sync NAME
+--confirm-removal` (`p` in the Sources tab; Remove the N that went… on the web) removes them.
+
+**Whose it is.** A project belongs to the profile it is pinned to; a folder, to the one you
+say with `--profile work`. Otherwise **the profiles' rules place it**: the profile whose
+`match` takes its remote and its path (as a session started there would) is its owner. With
+only one profile, it is every profile's. When no profile's rules take it, or several do, it
+is **held**: you see it, no agent finds it, until you say whose it is:
+
+```sh
+ptyro kb place wow8 work      # profile work's agents see it
+ptyro kb place wow8 all       # every profile's agents do
+ptyro kb place wow8 auto      # the rules again
+```
+
+The Sources tab (TUI and web) lists the held ones first, under **Place them**, by who owns
+their remote (`github.com/acme`), so one choice can place all of an owner's (`P` in the TUI;
+Place all N… on the web). An agent of another profile never finds what is another's.
 
 **A repository's own say**, in its `.ptyro.toml`:
 
@@ -202,6 +226,30 @@ when `[kb] projects` is off.
 belongs to the innermost one: a project pinned to a profile stays that profile's (other
 profiles' agents never see it) although `~/work` is read for everyone, and a project that
 keeps itself out (`[knowledge] enabled = false`) is not read through `~/work` either.
+
+**A GitHub account.** `ptyro ingest gh:OWNER` reads a user's or an organization's
+repositories without you cloning them:
+
+```sh
+ptyro ingest gh:acme --profile work            # every repository, listed with work's gh login
+ptyro ingest gh:acme --only api,web            # only these (--except: all but these; both: these, less those)
+ptyro ingest gh:acme --include 'docs/**,*.md'  # only these files of each (--exclude, --once: as a folder's)
+ptyro kb ls                                    # github.com/acme, with its repositories under it
+ptyro kb rm acme/old-thing                     # leave one out from now on
+ptyro project clone acme/api                   # work on one: a full clone, added as a project
+```
+
+Each repository is cloned shallow (its default branch's newest commit) into ptyro's data folder,
+`kb/repos/<owner>/<repo>`, and read like a folder; it is cloned again only when that branch moved.
+The account is listed again every six hours (`kb.github_every`), or when `kb sync` names it.
+Archived repositories, forks and empty ones are skipped, and one that is already a project of
+yours is read from your checkout, never twice. Each repository's row says what went wrong, by
+kind: `network`, `sign_in` (with the `ptyro profile login P gh` that fixes it), `access`, or
+`stalled` (a clone that wrote nothing for 45 seconds is stopped). Three network failures in a row
+stop the pass until the next. `--profile` is whose agents find it and whose `gh` login lists and
+clones it. `ptyro project clone` clones one for real next to your projects (`projects.clone_into`,
+else the folder that holds most of them), adds and pins it, and the knowledge base drops its
+shallow copy for your checkout.
 
 **A folder that is gone** keeps what was read of it (it may come back) and is named until you
 say what to do: in `ptyro kb`, `ptyro kb ls`, the Sources tab, `ptyro gc`, and `ptyro doctor`,
@@ -345,6 +393,16 @@ asks whether to load it as it is now or keep yours.
 
 The same, to look at.
 
+- **Whose view** (both): the strip under the title has a tab for each profile and `∗
+  everything`. A profile's tab shows what its agents may find (its own, and what is no
+  profile's: the wall above); everything is every profile's at once, merged into one list,
+  each row naming whose it is (`@work`). `◆` marks the profile of where you are, which the
+  Library opens on (a row's History opens on everything). While a search is typed each tab
+  says how many hits its list would show (`30+`: a full list); otherwise how much of its own is new in the
+  last day. TUI: `[` / `]` step, `0` is everything, `p` picks (`kb.lens`). Web: the buttons,
+  kept in the address (`#/library?as=work`, `?as=all`). CLI: `--as PROFILE` on `recall`, `kb
+  recent`, `kb notes` and `kb ls` (`all`, the default from your terminal, is everything).
+
 - **TUI**: `Ctrl-Q L` (`L` in the sidebar). The history by day when nothing is typed; `/`
   searches as you type; `Tab` reaches the filters (kind, project, since, and the machine when
   others are linked, and who wrote it); `⏎` opens the reader (a note or a file: your editor,
@@ -483,6 +541,8 @@ Settings → Knowledge in the TUI and on the web; `[kb]` in the config.
 | `code` | on: source code is read too, found by its words. It makes `kb.db` several times larger |
 | `commits` | off: commit messages are not read |
 | `sync_every` | how often every project and folder is looked at again (`1h`) |
+| `default_branch_only` | on as it comes: a repository's checkout is read only while it is on its default branch (`main`, `master`; commits not pushed yet are fine). Off: on whatever branch it is on |
+| `github_every` | how often a GitHub account you read is listed again, and a repository whose default branch moved cloned again (`6h`; a minute or more) |
 | `[agents.NAME] kb` | off: nothing of this agent's sessions, and no tools for it |
 | `[knowledge] enabled` in a repository's `.ptyro.toml` | off: nothing of this project. A repository can keep itself out, never in |
 | `[knowledge] comments`, `commits`, `include`, `exclude` there | narrow what is read of this project; `code = true` reads its code too |

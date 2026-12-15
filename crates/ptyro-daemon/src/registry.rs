@@ -649,7 +649,7 @@ impl Daemon {
         Ok(Reply::Project { info: p, notes: Vec::new() })
     }
 
-    fn project_pin(&self, addr: &str, pin: Option<String>) -> Result<Reply, Error> {
+    pub(crate) fn project_pin(&self, addr: &str, pin: Option<String>) -> Result<Reply, Error> {
         let mut p = self.find_project(addr)?;
         p.pin = self.check_profile(pin)?;
         self.put_project(p.clone());
@@ -831,6 +831,9 @@ impl Daemon {
                     self.undecline(&info.root);
                 }
                 Ok(reply)
+            }
+            Request::ProjectClone { repo, into, workspace, pin, no_pin, plan } => {
+                self.project_clone(repo, into, workspace, pin, no_pin, plan).await
             }
             Request::ProjectMove { addr, path } => self.project_move(&addr, path).await,
             Request::ProjectList => {

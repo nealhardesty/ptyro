@@ -651,6 +651,80 @@ fn files_and_commits_for_the_knowledge_base() {
     assert_eq!(log::parse_log("junk\x1eabcdef1\x1f12\x1fs\x1f\x1f\n\na b.txt\n").len(), 1);
 }
 
+/// A file is dated by the last commit that changed it (KB6.6): paths inside the folder asked
+/// about, the newest commit first; what is changed and not committed is said apart.
+#[test]
+fn files_dated_by_their_last_commit() {
+    let f = fixture();
+    // git, on a given day.
+    let on = |day: &str, args: &[&str]| {
+        let mut c = std::process::Command::new("git");
+        c.current_dir(&f.root).args(args);
+        for (k, v) in f.git.env.iter().flatten() {
+            c.env(k, v);
+        }
+        c.env("GIT_COMMITTER_DATE", day).env("GIT_AUTHOR_DATE", day);
+        assert!(c.output().unwrap().status.success(), "git {args:?}");
+    };
+    std::fs::create_dir_all(f.root.join("docs")).unwrap();
+    std::fs::write(f.root.join("docs/a.md"), "a\n").unwrap();
+    std::fs::write(f.root.join("b.txt"), "b\n").unwrap();
+    on("2020-01-02T00:00:00Z", &["add", "."]);
+    on("2020-01-02T00:00:00Z", &["commit", "-q", "-m", "old"]);
+    std::fs::write(f.root.join("docs/a.md"), "a again\n").unwrap();
+    on("2024-05-06T00:00:00Z", &["commit", "-q", "-am", "new"]);
+    let dates = f.git.file_dates(&f.root, 100);
+    assert_eq!(dates.get("docs/a.md"), Some(&1_714_953_600_000));
+    assert_eq!(dates.get("b.txt"), Some(&1_577_923_200_000));
+    // A folder inside the repository: its own paths.
+    let inner = f.git.file_dates(&f.root.join("docs"), 100);
+    assert_eq!(inner.keys().collect::<Vec<_>>(), ["a.md"]);
+    // The newest commits only.
+    assert!(!f.git.file_dates(&f.root, 1).contains_key("b.txt"));
+    assert!(f.git.changed_files(&f.root).is_empty());
+    std::fs::write(f.root.join("b.txt"), "changed\n").unwrap();
+    std::fs::write(f.root.join("docs/a.md"), "staged\n").unwrap();
+    f.git.run(&f.root, &["add", "docs/a.md"]).unwrap();
+    let changed = f.git.changed_files(&f.root);
+    assert!(changed.contains("b.txt") && changed.contains("docs/a.md"), "{changed:?}");
+    assert_eq!(f.git.changed_files(&f.root.join("docs")).into_iter().collect::<Vec<_>>(), ["a.md"]);
+    assert!(f.git.file_dates(&f.base, 10).is_empty(), "not a repository");
+    assert!(
+        log::parse_dates("junk\x1enot a time\nx\n", &std::collections::HashSet::new()).is_empty()
+    );
+    assert!(f.git.shallow_boundary(&f.root).is_empty(), "a whole clone");
+
+    // A shallow clone: its boundary commit holds every file, and dates none of them.
+    let shallow = f.base.join("shallow");
+    let url = format!("file://{}", f.root.display());
+    f.git.run(&f.base, &["clone", "-q", "--depth", "1", &url, &shallow.to_string_lossy()]).unwrap();
+    let edge = f.git.shallow_boundary(&shallow);
+    assert_eq!(edge.len(), 1, "{edge:?}");
+    assert!(f.git.file_dates(&shallow, 100).is_empty(), "the boundary dates nothing");
+    std::fs::write(shallow.join("b.txt"), "after the clone\n").unwrap();
+    let mut c = std::process::Command::new("git");
+    c.current_dir(&shallow).args(["commit", "-q", "-am", "later"]);
+    for (k, v) in f.git.env.iter().flatten() {
+        c.env(k, v);
+    }
+    c.env("GIT_COMMITTER_DATE", "2025-01-01T00:00:00Z")
+        .env("GIT_AUTHOR_DATE", "2025-01-01T00:00:00Z");
+    assert!(c.output().unwrap().status.success());
+    let dates = f.git.file_dates(&shallow, 100);
+    assert_eq!(dates.keys().collect::<Vec<_>>(), ["b.txt"], "a commit after it does");
+}
+
+/// The default branch the remote told, apart from a guess.
+#[test]
+fn the_default_branch_told_or_guessed() {
+    let f = fixture();
+    assert_eq!(f.git.told_default_branch(&f.root).as_deref(), Some("main"), "a clone's");
+    // Its remote's HEAD never said: the default branch is a guess.
+    f.git.run(&f.root, &["remote", "set-head", "origin", "-d"]).unwrap();
+    assert_eq!(f.git.told_default_branch(&f.root), None);
+    assert_eq!(f.git.default_branch(&f.root).as_deref(), Some("main"), "guessed");
+}
+
 /// Two checkouts of one history share their root commits, wherever they live; an unrelated
 /// repository shares none; a repository with no commits has none.
 #[test]

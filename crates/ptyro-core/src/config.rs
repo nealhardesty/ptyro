@@ -608,6 +608,7 @@ pub struct Config {
     pub keys: BTreeMap<String, String>,
     pub profiles: BTreeMap<String, ProfileDef>,
     pub worktrees: Worktrees,
+    pub projects: Projects,
     pub discover: Discover,
     /// `default = "nvim"` plus `<name> = { command = [...], inside = bool }`.
     pub editors: BTreeMap<String, EditorEntry>,
@@ -739,8 +740,13 @@ pub struct Kb {
     pub code: bool,
     /// Commit messages are read.
     pub commits: bool,
+    /// A repository's checkout is read only while it is on its default branch (KB6.4): on
+    /// another one, what was read on the default branch is kept.
+    pub default_branch_only: bool,
     /// How often every project and folder is looked at again (`1h`).
     pub sync_every: String,
+    /// How often a GitHub account's repositories are listed again (`6h`, §25.6.6).
+    pub github_every: String,
     /// What is kept of your shells (§25.6.5): `off` nothing, `commands` the command lines you
     /// run, `output` those and what they printed.
     pub shell: String,
@@ -769,7 +775,9 @@ impl Default for Kb {
             comments: true,
             code: false,
             commits: true,
+            default_branch_only: true,
             sync_every: "1h".into(),
+            github_every: "6h".into(),
             shell: "commands".into(),
             shell_skip: KB_SHELL_SKIP.iter().map(|w| (*w).to_owned()).collect(),
             shell_output_days: 30,
@@ -804,6 +812,13 @@ impl Kb {
             Ok(_) => {}
             Err(e) => return Err(format!("kb.sync_every: {e}")),
         }
+        match parse_duration(&self.github_every) {
+            Ok(d) if d < std::time::Duration::from_secs(60) => {
+                return Err("kb.github_every: a minute or more (like 6h)".into());
+            }
+            Ok(_) => {}
+            Err(e) => return Err(format!("kb.github_every: {e}")),
+        }
         match parse_bytes(&self.max_file) {
             Ok(0) => Err("kb.max_file: more than 0 (like 1MiB)".into()),
             Ok(_) => Ok(()),
@@ -814,6 +829,11 @@ impl Kb {
     /// `kb.sync_every`.
     pub fn sync_every(&self) -> std::time::Duration {
         parse_duration(&self.sync_every).unwrap_or(std::time::Duration::from_secs(3600))
+    }
+
+    /// `kb.github_every`.
+    pub fn github_every(&self) -> std::time::Duration {
+        parse_duration(&self.github_every).unwrap_or(std::time::Duration::from_secs(6 * 3600))
     }
 
     /// Shell commands are kept (`kb.shell` is `commands` or `output`).
@@ -1425,6 +1445,32 @@ impl Default for Worktrees {
     }
 }
 
+/// `[projects]`: how a project comes to be (§10.1).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Projects {
+    /// Where `ptyro project clone` puts a repository (`~/dev`). Empty: the folder that holds
+    /// most of your projects.
+    pub clone_into: String,
+}
+
+impl Projects {
+    fn validate(&self) -> Result<(), String> {
+        let dir = self.clone_into.trim();
+        // (A relative folder would be the daemon's working directory's: never what was meant.)
+        if !dir.is_empty()
+            && !std::path::Path::new(dir).is_absolute()
+            && dir != "~"
+            && !dir.starts_with("~/")
+        {
+            return Err(format!(
+                "projects.clone_into: {dir:?} is not a whole path: give one like ~/dev or /srv/src, or leave it empty for the folder that holds most of your projects"
+            ));
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Discover {
@@ -1656,6 +1702,7 @@ impl Config {
         self.kb.validate()?;
         self.home.validate()?;
         self.updates.validate()?;
+        self.projects.validate()?;
         parse_duration(&self.shell.notify_after).map_err(|e| format!("shell.notify_after: {e}"))?;
         if self.ui.prefix.keys().is_empty() {
             return Err("ui.prefix: needs at least one key".into());
@@ -2469,6 +2516,17 @@ mod tests {
             assert!(e.starts_with("kb.sync_every: "), "{e}");
         }
         assert!(Config::parse("[kb]\nmeaning = true\n").unwrap().kb.meaning);
+    }
+
+    #[test]
+    fn clone_into_is_a_whole_path() {
+        for good in ["", "~", "~/dev", "/srv/src"] {
+            Config::parse(&format!("[projects]\nclone_into = '{good}'\n")).unwrap();
+        }
+        for bad in ["dev", "./src", "~other/x"] {
+            let e = Config::parse(&format!("[projects]\nclone_into = '{bad}'\n")).unwrap_err();
+            assert!(e.starts_with("projects.clone_into: ") && e.contains("~/dev"), "{e}");
+        }
     }
 
     #[cfg(unix)] // Unix execute bits, modes and symlinks

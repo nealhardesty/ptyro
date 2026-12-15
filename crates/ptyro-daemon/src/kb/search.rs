@@ -11,7 +11,8 @@
 use std::collections::HashMap;
 
 use ptyro_core::kb::search::{
-    HitKind, KbDoc, KbHit, KbHits, KbSearch, LIMIT, MAX_LIMIT, Query, parse_kb_query, rank,
+    COUNT_DEPTH, HitKind, KbDoc, KbHit, KbHits, KbSearch, LIMIT, MAX_LIMIT, Query, parse_kb_query,
+    rank,
 };
 use ptyro_core::kb::{ItemKind, KbItem, Writer};
 use ptyro_core::{Error, lookup, now_ms};
@@ -55,6 +56,8 @@ impl KbScope {
 
     pub(super) fn sees(&self, i: &KbItem) -> bool {
         self.profile.as_ref().is_none_or(|p| i.profile.as_ref().is_none_or(|ip| ip == p))
+            // (What is held is nobody's: not even under `kb.scope = "all"`, KB6.5.)
+            && i.profile.as_deref() != Some(ptyro_core::kb::HELD)
             && self.workspace.as_ref().is_none_or(|w| i.workspace.as_ref() == Some(w))
             // (Its own session's item is never shown to it; a note it wrote there is.)
             && (self.session.is_none() || i.session != self.session || i.kind == ItemKind::Note)
@@ -164,6 +167,7 @@ impl Daemon {
             project: project.clone(),
             root: root.clone(),
             profile: scope.and_then(|s| s.profile.clone()),
+            no_held: scope.is_some(),
             workspace: scope.and_then(|s| s.workspace.clone()).or(workspace.clone()),
             agent: q.agent.clone(),
             writer: q.wrote.as_deref().map(|w| match w {
@@ -177,9 +181,11 @@ impl Daemon {
             session: ask.session.clone(),
             worktree: ask.worktree.clone(),
         };
+        // (`COUNT_DEPTH`: the Library's count of each lens; a request asks for at most
+        // `MAX_LIMIT`, which `handle_kb` holds it to.)
         let limit = match ask.limit {
             0 => LIMIT,
-            n => n.min(MAX_LIMIT),
+            n => n.min(COUNT_DEPTH),
         } as usize;
         // No words: the newest items, newest first (nothing to rank by), as `KbRecent` lists.
         if q.fts.is_empty() {
@@ -327,6 +333,7 @@ impl Daemon {
                 kinds,
                 project,
                 profile: scope.and_then(|s| s.profile.clone()),
+                no_held: scope.is_some(),
                 session: of.session,
                 worktree: of.worktree,
                 writer: of.writer,

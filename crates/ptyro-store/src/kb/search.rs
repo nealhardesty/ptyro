@@ -40,6 +40,8 @@ pub struct KbFilter {
     pub root: Option<String>,
     /// **The wall** (§25.9): that profile's items and those of no profile. `None`: everyone's.
     pub profile: Option<String>,
+    /// Nothing held (a model's caller, whatever its wall: §25.9, KB6.5).
+    pub no_held: bool,
     /// Only that workspace's items (its id): `workspace:` in a query, and the wall's
     /// narrower setting.
     pub workspace: Option<String>,
@@ -122,6 +124,9 @@ impl KbFilter {
         }
         if let Some(p) = &self.profile {
             c.and("(i.profile = ? OR i.profile IS NULL)", [text(p)]);
+        }
+        if self.no_held {
+            c.and("i.profile IS NOT ?", [text(ptyro_core::kb::HELD)]);
         }
         if let Some(w) = &self.workspace {
             c.and("i.workspace = ?", [text(w)]);
@@ -209,6 +214,9 @@ impl KbFilter {
         }
         if let Some(p) = &self.profile {
             c.and("(profile = ? OR profile IS NULL)", [text(p)]);
+        }
+        if self.no_held {
+            c.and("profile IS NOT ?", [text(ptyro_core::kb::HELD)]);
         }
         if let Some(t) = self.since_ms {
             c.and("at_ms >= ?", [Value::Integer(t as i64)]);

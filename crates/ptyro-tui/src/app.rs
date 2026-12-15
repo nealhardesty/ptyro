@@ -257,6 +257,13 @@ pub enum Purpose {
     KbIngest,
     /// The profile to pin this project to.
     Pin(String),
+    /// Whose agents see a root of the knowledge base (KB6.5): it, and every held root of its
+    /// owner (for a pick that places them all), on a linked machine or here.
+    KbPlace {
+        root: String,
+        group: Vec<String>,
+        machine: Option<String>,
+    },
     /// This workspace's profile, or how it notifies.
     WorkspaceProfile,
     WorkspaceNotify,
@@ -487,7 +494,11 @@ pub enum Pending {
     /// (what to say).
     KbPaths,
     KbIngested(Option<String>),
+    /// Where a clone of this repository would go: then its form (§10.1a).
+    ClonePlan(String),
     KbRemoved,
+    /// A root was placed (KB6.5).
+    KbPlaced,
     KbCounted(Option<Box<Request>>),
     KbBackfilled(String),
     /// What quick-new would start in the context's worktree (UX3.2), for its label.
@@ -2022,6 +2033,9 @@ impl App {
             (Pending::KbOlder(asked), Ok(Reply::KbItems { items })) => {
                 self.library_older_rows(asked, items)
             }
+            (Pending::ClonePlan(repo), Ok(Reply::ClonePlan { into, pin, .. })) => {
+                self.open_clone_form(repo, into, pin)
+            }
             (Pending::KbPaths, Ok(Reply::Paths { paths })) => self.ingest_paths(paths),
             (Pending::KbPaths, Err(_)) => self.ingest_paths(Vec::new()),
             (Pending::KbIngested(machine), Ok(Reply::KbIngested { root, plan })) => {
@@ -2030,6 +2044,7 @@ impl App {
             (Pending::KbRemoved, Ok(Reply::KbRemoved { name, items, chunks })) => {
                 self.sources_removed(&name, items, chunks)
             }
+            (Pending::KbPlaced, Ok(Reply::KbPlaced { root })) => self.sources_placed(&root),
             (Pending::KbCounted(read), Ok(Reply::KbHistory { plan })) => {
                 self.backfill_counted(read, &plan)
             }
@@ -2879,6 +2894,7 @@ impl App {
                 None => self.pick_project(Some(AfterAdd::Run("script.pick"))),
             },
             "project.add" => self.pick_project(None),
+            "project.clone" => self.clone_repo(String::new()),
             "project.trust" => match self.context().0 {
                 Some(p) => self.request(
                     Pending::TrustDialog(AfterTrust::Nothing),
@@ -4152,6 +4168,7 @@ impl App {
             // its link can do.
             Row::Workspace(w) => {
                 let mut v = vec!["session.new", "session.again", "worktree.new", "project.add"];
+                v.push("project.clone");
                 if let Some(m) = self.machine_of_name(w) {
                     if m.state != ptyro_core::model::MachineState::Online {
                         v.insert(0, "machine.retry");
@@ -4756,6 +4773,12 @@ impl App {
                 detail: "type where the repository is".into(),
                 key: None,
                 target: Target::NewProjectPath,
+            });
+            items.push(Item {
+                label: "+ clone a repository…".into(),
+                detail: "owner/repo or a URL: cloned, then added".into(),
+                key: None,
+                target: Target::CloneRepo,
             });
         }
         for p in paths.into_iter().filter(|p| !self.projects.iter().any(|x| x.root == *p)) {
@@ -5396,9 +5419,14 @@ impl App {
             (Target::Path(v), Purpose::Library(f)) => self.library_picked(f, &v.to_string_lossy()),
             (Target::Path(path), Purpose::KbIngest) => self.open_ingest_form(Some(path)),
             (Target::NewProjectPath, Purpose::KbIngest) => self.open_ingest_form(None),
+            (Target::GithubAccount, _) => self.open_account_form(),
+            (Target::CloneRepo, _) => self.clone_repo(String::new()),
             (Target::Path(word), Purpose::CliPick(mut job)) => {
                 job.done.push(word.to_string_lossy().into_owned());
                 self.cli_step(*job);
+            }
+            (Target::Path(v), Purpose::KbPlace { root, group, machine }) => {
+                self.sources_placed_pick(root, group, machine, &v.to_string_lossy())
             }
             (Target::Path(p), Purpose::Pin(project)) => self.request(
                 Pending::Done("pinned".into()),
@@ -6043,9 +6071,9 @@ impl App {
             self.focus = Focus::Pane;
             match &mut self.over {
                 Some(crate::over::Over::Library(_)) => match m.kind {
-                    K::Down(crossterm::event::MouseButton::Left) => self.library_mouse(y, None),
-                    K::ScrollUp => self.library_mouse(y, Some(true)),
-                    K::ScrollDown => self.library_mouse(y, Some(false)),
+                    K::Down(crossterm::event::MouseButton::Left) => self.library_mouse(x, y, None),
+                    K::ScrollUp => self.library_mouse(x, y, Some(true)),
+                    K::ScrollDown => self.library_mouse(x, y, Some(false)),
                     _ => {}
                 },
                 Some(crate::over::Over::Home(_)) => match m.kind {

@@ -18,7 +18,8 @@
 import { conn, host } from "./conn.js";
 import { data, can } from "./data.js";
 import { Cache, actions, ago, ask, badge, bar, confirm, enc, errText, facts, form, go, h, menu, pending, profileChoices, row, safeDecode, sheet, tipOf, ui, views } from "./kit.js";
-import { HISTORY_SINCE, PAGE, SINCE, TIERS, WROTE, byProject, bytes, clock, conversation, day, forgetAddr, found, historyRequest, historyText, ingestRequest, keepDraft, kindsOffered, lit, matched, noDraft, noFilters, noteDraft, noteRequest, notesRequest, planLine, plural, question, request, rootBad, rootBusy, rootHolds, rootReads, rootState, rootsRequest, offered, saveRequest, searching, shellsKept, snippetParts, split, tiersOf, when, wroteBy } from "./libkit.js";
+import { currentTab } from "./sessions.js";
+import { HISTORY_SINCE, PAGE, countLabel, SINCE, TIERS, WROTE, byProject, lensOf, lensTabs, profileCss, seenBy, todayOf, whose, withLens, bytes, clock, conversation, day, forgetAddr, found, historyRequest, historyText, ingestRequest, keepDraft, kindsOffered, lit, matched, noDraft, noFilters, noteDraft, noteRequest, notesRequest, planLine, plural, question, request, rootBad, rootBusy, rootHolds, rootReads, rootState, rootsRequest, offered, saveRequest, searching, shellsKept, snippetParts, split, tiersOf, when, wroteBy, accountRequest, accountTakes, arrangeRoots, cloneRequest, NO_PIN, repoOf, repoOfUri, reposDir, rootHeld, rootSeen, rootWaiting, placeGroups, placeRequest, confirmRequest } from "./libkit.js";
 const ACTIONS = {
     "kb.open": "The Library: everything ptyro kept of your work, searchable in one place (More → Library)",
     "kb.search": "Search what was kept: words (all must match), \"a phrase\", prefix*, -word, kind:session, project:NAME, since:7d, before:30d, agent:codex, machine:NAME, by:meaning. The filters under the box narrow it: kind, project, since, and which machine",
@@ -36,6 +37,11 @@ const ACTIONS = {
     "kb.ingest": "Read a folder or a file on the computer into the knowledge base, and keep reading it: its documents, its files' names, its source comments, its commits. The form has every option: its name, its project, whose agents may see it, which files, comments, code, commits, only now, and the machine",
     "kb.backfill": "Read what your agents kept before ptyro did: every conversation in Claude Code's and Codex's own folders that isn't kept yet. Whose, which profile's, how far back; it says how many first, and asks",
     "kb.remove": "Stop reading a folder or file, and drop what was kept of it (the files themselves aren't touched); the computer says what goes and asks first",
+    "kb.lens": "Search as one profile's agents would (◆ is where you are): what that profile's agents may find, its own and what is no profile's. Everything is every profile's at once, each row naming whose it is. While you search, each tab says how many of the best hits it would show",
+    "kb.account": "Read a GitHub account into the knowledge base: its repositories are listed with gh (signed in as the profile), each cloned shallow and read, and listed again every few hours. Every option: the account, only these, all but these, whose agents may see it, comments, code, commits, the machine",
+    "project.clone": "Clone a repository (owner/repo or a URL) as a project of yours: where it goes, the workspace it joins and the profile it is pinned to (whose gh login and git identity clone it)",
+    "kb.place": "Say whose agents see a project or folder: a profile, every profile, or the profiles' rules again. One that no profile's rules (match) place, or that several do, is held, seen by no agent, until you do; Place them lists those first, by who owns them",
+    "kb.confirm": "Remove what a read kept because so much of a project or folder was gone at once (a disk not there, a checkout in the middle of something): it waits for you",
 };
 const tip = actions(ACTIONS);
 const state = {
@@ -49,6 +55,8 @@ const state = {
     /// The reader: all of the item (not only the piece and its neighbours), what `find` looks for,
     /// which of the pieces that hold it is shown, and the piece last scrolled to.
     all: false, find: "", foundAt: 0, scrolled: "",
+    /// The lens was set: by the address, a tab of the strip, or opening on where you are.
+    lensSet: false,
 };
 /// How the knowledge base stands: asked for once the connection is open (a request made before
 /// that is refused at once), and again when it changes.
@@ -61,7 +69,7 @@ const lists = new Cache(async (key) => {
         const r = await conn.request(JSON.parse(key));
         if (r.t === "kb_items")
             return { t: "items", items: r.items };
-        return { t: "hits", hits: r.hits, wordsOnly: r.words_only ?? "", leftOut: r.left_out ?? [] };
+        return { t: "hits", hits: r.hits, wordsOnly: r.words_only ?? "", leftOut: r.left_out ?? [], counts: r.by_profile ?? [] };
     }
     catch (e) {
         const code = e.code ?? "";
@@ -77,6 +85,57 @@ const notes = new Cache(async (key) => (await conn.request(JSON.parse(key))).ite
 const files = new Cache(async (addr) => await conn.request({ t: "kb_note_read", addr }));
 const about = (...parts) => parts.filter(Boolean).join(" · ");
 const titleOf = (i) => (i.item.title ?? i.item.rel ?? i.item.uri).replace(/\n/g, " ");
+/// The page shown is `hash`, whatever lens its address names.
+const onPage = (hash) => location.hash.replace(/\?.*$/, "") === hash;
+const profs = new Cache(async () => ((await conn.request({ t: "profile_list" })).profiles ?? []));
+const defined = () => (profs.get("") ?? []).filter((p) => !p.machine);
+/// The profile of where you are: the sidebar's tab when it is one of this computer's
+/// profiles, else the first workspace's.
+function here() {
+    const t = currentTab();
+    if (t && !t.machine)
+        return t.profile;
+    const ws = [...data.workspaces.values()].filter((w) => !w.machine);
+    return (ws.find((w) => w.name === "main") ?? ws[0])?.profile ?? "default";
+}
+/// The lens from the address (`?as=`), else, the first time, where you are. Where you are is
+/// only known once the workspaces are in: until then it is a guess, not kept. Kept, the address
+/// names it (replaced, not pushed: Back still leaves the Library).
+function syncLens() {
+    const named = lensOf(location.hash);
+    if (named !== null)
+        [state.f.as, state.lensSet] = [named, true];
+    else if (!state.lensSet) {
+        state.f.as = here();
+        if (data.workspaces.size === 0)
+            return;
+        state.lensSet = true;
+        history.replaceState(history.state, "", withLens(location.hash, state.f.as));
+    }
+}
+/// The strip: `◆` where you are, each profile in its colour, the lens pressed; while a search is
+/// typed each tab says how many hits its list would show (`30+`: a full one), else what is new
+/// today.
+function strip(s, counts) {
+    profs.get("") ?? void pending(profs, "");
+    const now = here();
+    const tab = (as, label, color, n) => {
+        const on = state.f.as === as;
+        const b = h("button", { class: `small${on ? " on" : ""}`, "aria-pressed": String(on), title: tip("kb.lens"),
+            onclick: () => { state.f.as = as; go(withLens(location.hash, as)); } }, label, n ? h("small", {}, ` ${n}`) : null);
+        if (color)
+            b.style.color = color;
+        return b;
+    };
+    const names = lensTabs(now, defined().map((p) => p.name), (s.profiles ?? []).map((c) => c.profile));
+    const tabs = names.map((p) => {
+        const color = profileCss(defined().find((x) => x.name === p)?.color);
+        const today = todayOf(s.profiles, p);
+        const n = counts ? countLabel(seenBy(counts, p)) : today ? `+${today} today` : "";
+        return tab(p, `${p === now ? "◆ " : ""}${p}`, color, n);
+    });
+    return h("div", { class: "kb-lens", role: "tablist", "aria-label": "Search as" }, h("span", { class: "sub" }, "as"), ...tabs, tab("", "∗ everything", "", counts ? countLabel(seenBy(counts, "")) : ""));
+}
 /// Text with its matches as <mark>.
 function marks(parts) {
     return parts.map((p) => (p.on ? h("mark", {}, p.text) : document.createTextNode(p.text)));
@@ -123,7 +182,7 @@ function hitRows(r) {
         return [h("p", { class: "empty" }, "Nothing matches."), ...notes];
     return [...hits.map((x) => {
             const sub = h("span", { class: "snippet" }, x.how === "meaning" ? h("span", { title: "Found by meaning: none of the words is in it" }, "≈ ") : null, ...marks(snippetParts(x.snippet)));
-            const title = h("span", {}, badge(x.kind), " ", (x.title ?? x.addr).replace(/\n/g, " "), h("small", {}, ` ${about(x.machine, x.project_name, x.agent, `${ago(x.at_ms)} ago`)}`));
+            const title = h("span", {}, badge(x.kind), " ", (x.title ?? x.addr).replace(/\n/g, " "), h("small", {}, ` ${about(x.machine, state.f.as ? null : whose(x.profile), x.project_name, x.agent, `${ago(x.at_ms)} ago`)}`));
             return h("div", { title: tip("kb.show") }, row(title, sub, null, { onclick: () => open(x.addr, matched(x.snippet)), cls: "wrap" }));
         }), ...notes];
 }
@@ -145,7 +204,7 @@ function historyRows(items, s) {
             out.push(h("h3", { class: "day" }, d));
             last = d;
         }
-        out.push(h("div", { title: tip("kb.show") }, row(h("span", {}, badge(i.item.kind), " ", titleOf(i)), about(clock(at), i.project_name, i.item.kind === "note" ? wroteBy(i.item) : i.item.agent, plural(i.item.chunks, "piece")), null, { onclick: () => open(i.addr) })));
+        out.push(h("div", { title: tip("kb.show") }, row(h("span", {}, badge(i.item.kind), " ", titleOf(i)), about(clock(at), f.as ? null : whose(i.item.profile), i.project_name, i.item.kind === "note" ? wroteBy(i.item) : i.item.agent, plural(i.item.chunks, "piece")), null, { onclick: () => open(i.addr) })));
     }
     return out;
 }
@@ -236,6 +295,7 @@ function offBody(s) {
     return null;
 }
 function listView() {
+    syncLens();
     const wait = pending(home, "");
     const s = home.get("");
     let body;
@@ -245,8 +305,11 @@ function listView() {
         if (findBox.value.trim() !== state.typed && document.activeElement !== findBox)
             findBox.value = state.typed;
         const kept = s.kinds.length ? s.kinds.map((k) => plural(k.items, k.kind)).join(", ") : "nothing kept yet";
+        const r = lists.get(listKey());
         body = offBody(s) ?? [
             tabs("search"),
+            // (Hits but no counts: an older computer's, or another machine's alone. No hits: 0s.)
+            strip(s, searching(state.f.query) && r?.t === "hits" && (r.counts.length || !r.hits.length) ? r.counts : null),
             findBox,
             filters(s),
             h("p", { class: "sub" }, h("button", { class: "small", title: tip("kb.status"), onclick: () => showStatus(s) }, about(kept, bytes(s.bytes), s.queued ? `${s.queued} waiting to be read` : null))),
@@ -257,7 +320,7 @@ function listView() {
 }
 /// The tabs, under the header.
 function tabs(on) {
-    const tab = (id, label, hash, title) => h("button", { class: `small${on === id ? " on" : ""}`, title, "aria-pressed": String(on === id), onclick: () => go(hash) }, label);
+    const tab = (id, label, hash, title) => h("button", { class: `small${on === id ? " on" : ""}`, title, "aria-pressed": String(on === id), onclick: () => go(withLens(hash, state.f.as)) }, label);
     return h("div", { class: "kb-tabs" }, tab("search", "Search", "#/library", tip("kb.search")), tab("notes", "Notes", "#/library/notes", tip("kb.notes")), tab("sources", "Sources", "#/library/sources", tip("kb.sources")));
 }
 // ── sources (SPEC §25.10, KB3.7) ────────────────────────────────────────────────────────────
@@ -265,7 +328,7 @@ function tabs(on) {
 const roots = new Cache(async (key) => (await conn.request(JSON.parse(key))).roots);
 /// The linked machine whose roots the tab lists ("": this computer's).
 const onMachine = () => (state.f.machine && state.f.machine !== "here" ? state.f.machine : "");
-const rootsKey = () => JSON.stringify(rootsRequest(onMachine()));
+const rootsKey = () => JSON.stringify(rootsRequest(onMachine(), state.f.as));
 const far = () => (onMachine() ? { machine: onMachine() } : {});
 /// What is read changed: asked for again, wherever it shows.
 function sourcesChanged() {
@@ -281,20 +344,20 @@ function poll() {
         return;
     polling = window.setTimeout(() => {
         polling = 0;
-        if (location.hash !== "#/library/sources")
+        if (!onPage("#/library/sources"))
             return;
         roots.refresh(rootsKey());
         home.refresh("");
     }, 1000);
 }
 /// This computer's profiles, as a form's pick.
-async function profilesHere() {
+async function profilesHere(machine = null) {
     let list = [];
     try {
         list = (await conn.request({ t: "profile_list" })).profiles ?? [];
     }
     catch { /* `default` is always there */ }
-    const profiles = profileChoices(list, null);
+    const profiles = profileChoices(list, machine);
     if (!profiles.some(([v]) => v === "default"))
         profiles.unshift(["default", "default"]);
     return profiles;
@@ -316,7 +379,7 @@ async function ingest() {
         { key: "path", label: "Folder or file", required: true, placeholder: "~/notes", hint: "A whole path on the computer, or one under ~. It is read now, and looked at again as it changes" },
         { key: "name", label: "Name", placeholder: "the folder's name", hint: "What this list calls it" },
         { key: "project", label: "Project", type: "select", options: [["", "None"], ...localProjects().map(([, slug]) => [slug, slug])], value: "", hint: "The project it belongs to" },
-        { key: "profile", label: "Seen by", type: "select", options: [["", "Every profile's agents"], ...profiles], value: "", hint: "Whose agents may find it with recall (you always find it)" },
+        { key: "profile", label: "Seen by", type: "select", options: [["", "Whose the profiles' rules say"], ...profiles], value: "", hint: "Whose agents may find it with recall (you always find it). Left to the rules, one they don't place is held until you place it" },
         { key: "include", label: "Only", placeholder: "docs/**, *.md", hint: "Only files that match: globs, comma separated" },
         { key: "exclude", label: "Not", placeholder: "drafts", hint: "Not the files that match" },
         { key: "comments", label: "Source comments", type: "check", value: shown.comments },
@@ -330,9 +393,66 @@ async function ingest() {
         // Shown where it was added.
         if (typeof v.machine === "string")
             state.f.machine = v.machine;
-        if (location.hash !== "#/library/sources")
+        if (!onPage("#/library/sources"))
             go("#/library/sources");
         sourcesChanged();
+    });
+}
+/// `kb.account`: everything `ptyro ingest gh:OWNER` takes.
+async function account() {
+    const profiles = await profilesHere();
+    const start = conn.scope === "full" ? tiersOf((await host("settings.view", { scope: "user" }).catch(() => null))?.entries) : null;
+    const shown = start ?? TIERS;
+    form("Read a GitHub account", [
+        { key: "owner", label: "GitHub account", required: true, placeholder: "acme", hint: "A user or an organization: its repositories are listed with gh, each cloned shallow and read (archived ones and forks aren't)" },
+        { key: "only", label: "Repositories", placeholder: "every one", hint: "Only these repositories: names, comma separated (with Not these: these, less those)" },
+        { key: "except", label: "Not these", placeholder: "none", hint: "All but these repositories" },
+        { key: "all", label: "Every repository: start again from all of them (with Not these: all but those)", type: "check", value: false, hint: "Read again, it forgets the account's Repositories and Not these; off, empty fields keep what it had" },
+        { key: "profile", label: "Seen by", type: "select", options: [["", "Whose the profiles' rules say"], ...profiles], value: "", hint: "Whose agents may find it with recall, and whose gh login lists and clones it (you always find it). Left to the rules, each repository goes by its owner, and one they don't place is held until you place it" },
+        { key: "include", label: "Files", placeholder: "every file", hint: "Only files that match, in every repository: globs like docs/** or *.md, comma separated" },
+        { key: "exclude", label: "Not files", placeholder: "none", hint: "Not the files that match: globs, comma separated" },
+        { key: "comments", label: "Source comments", type: "check", value: shown.comments },
+        { key: "code", label: "Source code too (it makes the knowledge base large)", type: "check", value: shown.code },
+        { key: "commits", label: "Each repository's commit messages", type: "check", value: shown.commits },
+        { key: "once", label: "Only now: list and read it once, never again", type: "check", value: false },
+        ...machineField("The computer whose gh lists and clones it, into its knowledge base"),
+    ], "Read it", async (v) => {
+        const r = await conn.request(accountRequest(v, start));
+        ui.toast(`${r.root.name}: ${planLine(r.plan)}`);
+        if (typeof v.machine === "string")
+            state.f.machine = v.machine;
+        if (!onPage("#/library/sources"))
+            go("#/library/sources");
+        sourcesChanged();
+    });
+}
+/// `project.clone`: everything `ptyro project clone` takes, the folder and the pin the computer
+/// would choose shown. `repo`: the one to clone, when it is known; `workspace`: the one the
+/// Projects page shows, which it joins unless another is picked.
+export async function cloneRepo(repo = "", workspace = "") {
+    const plan = await conn.request(cloneRequest({ repo }, true)).catch(() => null);
+    let list = [];
+    try {
+        list = (await conn.request({ t: "profile_list" })).profiles ?? [];
+    }
+    catch { /* none: the default */ }
+    const profiles = [[NO_PIN, "None (cloned as the default profile, unpinned)"], ...profileChoices(list, null).filter(([v]) => v)];
+    const wss = [...data.workspaces.values()].filter((w) => !w.machine).map((w) => w.name);
+    if (!wss.includes("main"))
+        wss.unshift("main");
+    const ws = wss.includes(workspace) ? workspace : "main";
+    form("Clone a repository", [
+        { key: "repo", label: "Repository", required: true, placeholder: "owner/repo", value: repo, hint: "owner/repo (cloned with gh, signed in as the profile) or any git URL" },
+        { key: "into", label: "Into", placeholder: plan?.into ?? "the folder that holds most of your projects", value: "", hint: `The folder it goes in, in a folder of its own name (empty: ${plan?.into ?? "Settings → projects.clone_into"})` },
+        { key: "workspace", label: "Workspace", type: "select", options: wss.map((n) => [n, n]), value: ws, hint: "The workspace the project joins" },
+        { key: "pin", label: "Profile", type: "select", options: profiles, value: plan?.pin ?? NO_PIN, hint: "The profile it is pinned to: whose gh login and git identity clone it" },
+    ], "Clone it", async (v) => {
+        ui.toast(`Cloning ${String(v.repo)}…`);
+        const r = await conn.request(cloneRequest(v));
+        for (const n of r.notes ?? [])
+            ui.toast(n);
+        sourcesChanged();
+        go(`#/proj/${enc(r.info.id)}`);
     });
 }
 /// `kb.backfill`: everything `ptyro ingest --history` takes; counted first, then asked.
@@ -375,6 +495,42 @@ async function removeRoot(root) {
         });
     }
 }
+/// `kb.place`: whose agents see a root (a profile, `all`, or the rules again); for a held one,
+/// also every held root of its owner at once.
+async function placeRoot(root, owner = []) {
+    if (root.profile) {
+        ui.toast(`${root.name} is ${root.kind === "project" ? "pinned to" : "read for"} profile ${root.profile}: that says whose it is`);
+        return;
+    }
+    // The profiles of the computer the root is on, by their names there.
+    const profiles = await profilesHere(onMachine() || null);
+    const place = async (roots, p) => {
+        let said = "";
+        for (const r of roots) {
+            const done = await ask(placeRequest(r.id, p, onMachine()));
+            if (!done)
+                return;
+            said = roots.length > 1 ? `${roots.length} placed: ${rootSeen(done.root)}` : `${done.root.name}: ${rootSeen(done.root)}`;
+        }
+        ui.toast(said);
+        sourcesChanged();
+    };
+    const all = [...profiles, ["all", "Every profile's agents"]];
+    const o = root.options?.facts?.owner ?? "";
+    menu(`Whose agents see ${root.name}?`, [
+        ...all.map(([p, label]) => ({ label: p === "all" ? label : `Profile ${label}`, hint: p === "all" ? "" : "only its agents find it", run: () => place([root], p) })),
+        { label: "The profiles' rules", hint: "held while none of them, or several, take it", run: () => place([root], "auto") },
+        ...(owner.length > 1 ? all.map(([p, label]) => ({ label: `${p === "all" ? label : `Profile ${label}`}: all ${owner.length} of ${o}`, hint: "every held one of this owner at once", run: () => place(owner, p) })) : []),
+    ]);
+}
+/// `kb.confirm`: what a read kept for you to confirm is removed.
+async function confirmRemoval(root) {
+    const n = rootWaiting(root);
+    confirm(`Remove ${n} file${n === 1 ? "" : "s"} of ${root.name}?`, `They went from ${root.path} at once, so they were kept until you say. What was kept of them goes; your files aren't touched.`, "Remove them", async () => {
+        if (await ask(confirmRequest(root.id, onMachine()), `${root.name}: removing what went`))
+            sourcesChanged();
+    });
+}
 /// `kb.sync`, of the roots: one of them, or (none named) every one and the notes folder.
 async function lookAgain(root) {
     const r = await ask({ t: "kb_sync", ...(root ? { roots: [root.id] } : {}), ...far() });
@@ -413,24 +569,34 @@ function keepShells(w) {
         void set();
 }
 /// A root, in full: what it is, where, how it stands, what is read of it; and what to do.
-function showRoot(x) {
-    const kind = x.kind === "project" ? "A project: read for as long as ptyro has it" : x.kind === "file" ? "A file you gave" : "A folder you gave";
+function showRoot(x, owner = []) {
+    const repo = repoOf(x), g = x.options?.github;
+    const kind = repo ? "A repository of a GitHub account, cloned shallow and read" : x.kind === "account" ? "A GitHub account: each of its repositories, cloned and read" : x.kind === "project" ? "A project: read for as long as ptyro has it" : x.kind === "file" ? "A file you gave" : "A folder you gave";
     const s = sheet(x.name, [facts([
             ["It is", kind],
+            ["Takes", g && !repo ? accountTakes(g) : null],
+            ["Listed", g && !repo && g.listed_ms ? new Date(g.listed_ms).toLocaleString() : null],
+            ["On GitHub", repo ? g?.url ?? null : null],
+            ["Cloned", repo && g?.branch && g.cloned ? `${g.branch} at ${g.cloned.slice(0, 10)}` : null],
             ["At", x.path],
             ["State", rootState(x, ago)],
             ["Holds", rootHolds(x)],
             ["Project", x.project_name ?? null],
-            ["Seen by", x.profile ?? "every profile's agents"],
+            ["Seen by", rootSeen(x)],
+            ["Owner", x.options?.facts?.owner ?? null],
             ["Reads", rootReads(x) || "what your settings say (Knowledge: comments, code, commits)"],
             ["Last read", x.synced_ms ? new Date(x.synced_ms).toLocaleString() : null],
             [rootBad(x) ? "What went wrong" : "It says", x.error ?? null],
         ])], [
-        x.kind !== "project" && can("full") ? h("button", { class: "deny", title: tip("kb.remove"), onclick: () => { s.close(); void removeRoot(x); } }, "Stop reading it…") : null,
+        x.kind !== "project" && can("full") ? h("button", { class: "deny", title: tip("kb.remove"), onclick: () => { s.close(); void removeRoot(x); } }, repo ? "Leave it out…" : "Stop reading it…") : null,
+        repo && can("full") && !onMachine() ? h("button", { title: tip("project.clone"), onclick: () => { s.close(); void cloneRepo(repo); } }, "Clone as a project…") : null,
+        rootWaiting(x) && can("full") ? h("button", { class: "deny", title: tip("kb.confirm"), onclick: () => { s.close(); void confirmRemoval(x); } }, `Remove the ${rootWaiting(x)} that went…`) : null,
+        !x.profile && x.kind !== "account" && can("full") ? h("button", { class: rootHeld(x) ? "primary" : "", title: tip("kb.place"), onclick: () => { s.close(); void placeRoot(x, owner); } }, rootHeld(x) ? "Place it…" : "Whose it is…") : null,
         can("control") ? h("button", { class: "primary", title: tip("kb.sync"), onclick: () => { s.close(); void lookAgain(x); } }, "Look at it again") : null,
     ]);
 }
 function sourcesView() {
+    syncLens();
     const wait = pending(home, "");
     const s = home.get("");
     let body;
@@ -445,15 +611,28 @@ function sourcesView() {
             poll();
         const machines = [...data.machines.keys()].sort();
         const shells = shellsKept(s.shell);
+        const one = (x, owner = []) => row(h("span", {}, repoOf(x) ? "↳ " : null, badge(repoOf(x) ? "repo" : x.kind), " ", x.name, h("small", { class: rootBad(x) ? "err" : rootHeld(x) || rootWaiting(x) ? "warn" : "" }, ` ${rootState(x, ago)}`)), h("span", {}, about(rootHolds(x), (x.seen_by ?? x.profile) && (x.seen_by ?? x.profile) !== "all" ? `profile ${x.seen_by ?? x.profile}` : null, x.path), x.error ? h("span", { class: rootBad(x) ? "kb-root-err err" : "kb-root-err" }, x.error) : null), null, { onclick: () => showRoot(x, owner), cls: "wrap" });
+        // "Place them": what no profile's rules place, by who owns it, first.
+        const groups = list ? placeGroups(list) : { held: [], rest: [] };
+        const heldCount = groups.held.reduce((n, [, rs]) => n + rs.length, 0);
+        const placeThem = heldCount ? [
+            h("h3", { class: "kb-place", title: tip("kb.place") }, `Place them: ${heldCount === 1 ? "1 project or folder" : `${heldCount} projects and folders`} held, seen by no agent until you say whose`),
+            ...groups.held.flatMap(([o, rs]) => [
+                h("p", { class: "sub" }, o || "No remote", o && rs.length > 1 && can("full") ? h("button", { class: "small", title: tip("kb.place"), onclick: () => void placeRoot(rs[0], rs) }, `Place all ${rs.length}…`) : null),
+                ...rs.map((x) => one(x, o ? rs : [])),
+            ]),
+            h("h3", {}, "The rest"),
+        ] : [];
         const rows = waitList || !list ? [waitList]
             : !list.length ? [h("p", { class: "empty" }, "Nothing is read yet. A project is read when ptyro knows it; a folder or a file when you give it here.")]
-                : list.map((x) => row(h("span", {}, badge(x.kind), " ", x.name, h("small", { class: rootBad(x) ? "err" : "" }, ` ${rootState(x, ago)}`)), h("span", {}, about(rootHolds(x), x.profile ? `profile ${x.profile}` : null, x.path), x.error ? h("span", { class: rootBad(x) ? "kb-root-err err" : "kb-root-err" }, x.error) : null), null, { onclick: () => showRoot(x), cls: "wrap" }));
+                : [...placeThem, ...arrangeRoots(groups.rest).map((x) => one(x))];
         body = offBody(s) ?? [
             tabs("sources"),
+            strip(s, null),
             machines.length || onMachine() ? h("div", { class: "kb-filters", title: tip("kb.sources") }, pick("Machine", onMachine(), "This computer", machines.map((m) => [m, m]), (v) => { f.machine = v; })) : null,
             h("p", { class: "sub" }, onMachine() ? `What ${onMachine()} reads into its knowledge base. ` : "What is read: your projects by themselves, and the folders and files you add here. ", s.sessions ? "Agent sessions are kept as they happen. " : "Agent sessions are not kept. ", can("full") && !onMachine() ? h("button", { class: "small", title: tipOf("settings.set"), onclick: () => void keepSessions(!s.sessions) }, s.sessions ? "Stop keeping them" : "Keep them") : null),
             shells && !onMachine() ? h("p", { class: "sub kb-shells" }, `${shells.says} `, ...(can("full") ? shells.switches.map((w) => h("button", { class: "small", title: tipOf("settings.set"), onclick: () => keepShells(w) }, w.label)) : [])) : null,
-            bar(can("control") ? h("button", { class: "primary", title: tip("kb.ingest"), onclick: () => void ingest() }, "Read a folder…") : null, can("control") ? h("button", { class: "small", title: tip("kb.sync"), onclick: () => void lookAgain() }, "Look at all again") : null, can("control") ? h("button", { class: "small", title: tip("kb.backfill"), onclick: () => void backfill() }, "Agents' history…") : null),
+            bar(can("control") ? h("button", { class: "primary", title: tip("kb.ingest"), onclick: () => void ingest() }, "Read a folder…") : null, can("control") ? h("button", { class: "small", title: tip("kb.account"), onclick: () => void account() }, "A GitHub account…") : null, can("control") ? h("button", { class: "small", title: tip("kb.sync"), onclick: () => void lookAgain() }, "Look at all again") : null, can("control") ? h("button", { class: "small", title: tip("kb.backfill"), onclick: () => void backfill() }, "Agents' history…") : null),
             s.queued && !onMachine() ? h("p", { class: "sub" }, `${s.queued} waiting to be read (agent sessions, and their history)`) : null,
             h("div", { class: "rows", title: tip("kb.sources") }, ...rows),
         ];
@@ -490,7 +669,7 @@ async function newNote(project = "") {
         const r = await conn.request(noteRequest(v));
         ui.toast(`Noted: ${titleOf(r.item)}`);
         notesChanged();
-        if (location.hash !== "#/library/notes")
+        if (!onPage("#/library/notes"))
             go("#/library/notes");
         ui.render();
     });
@@ -503,6 +682,7 @@ async function syncNotes() {
     notesChanged();
 }
 function notesView() {
+    syncLens();
     const wait = pending(home, "");
     const s = home.get("");
     let body;
@@ -519,6 +699,7 @@ function notesView() {
                     ...group.map((i) => row(h("span", {}, badge("note"), " ", titleOf(i)), about(wroteBy(i.item), `${ago(when(i.item))} ago`), null, { href: `#/library/note/${enc(i.addr)}` }))]);
         body = offBody(s) ?? [
             tabs("notes"),
+            strip(s, null),
             h("div", { class: "kb-filters", title: tip("kb.notes") }, pick("Project", f.project, "Every project", localProjects(), (v) => { f.project = v; }), pick("Wrote", f.wrote, "Anyone wrote", WROTE, (v) => { f.wrote = v; })),
             bar(can("control") ? h("button", { class: "primary", title: tip("kb.note"), onclick: () => void newNote(f.project) }, "New note") : null, can("control") ? h("button", { class: "small", title: tip("kb.sync"), onclick: () => void syncNotes() }, "Read the folder again") : null),
             h("div", { class: "rows", title: tip("kb.notes") }, ...rows),
@@ -582,9 +763,10 @@ function noteView(addr) {
 /// `kb.history`: the Library with only what was kept of a session or a worktree (`of`), or of
 /// a project; `machine`: the linked machine it is on.
 export function historyOf(of, project = "", machine = "") {
-    [state.f, state.typed] = [{ ...noFilters(), of, project, machine }, ""];
+    // A row's history is all of it, whichever profile kept it: the row says what.
+    [state.f, state.typed, state.lensSet] = [{ ...noFilters(), of, project, machine }, "", true];
     findBox.value = "";
-    go("#/library");
+    go(withLens("#/library", ""));
     ui.render();
 }
 // ── the reader ──────────────────────────────────────────────────────────────────────────────
@@ -667,6 +849,8 @@ function readerView(addr) {
         inBox.value = state.find;
     const step = (n) => { [state.foundAt, state.scrolled] = [(state.foundAt + n + hits.length) % hits.length, ""]; ui.render(); };
     const whole = d.chunks.length >= i.item.chunks;
+    // From a GitHub account's repository, cloned on this computer: it can be cloned as a project.
+    const repo = i.addr.startsWith("k:") ? repoOfUri(i.item.uri, reposDir(home.get("")?.notes)) : null;
     const all = (label) => h("button", { class: "small", title: tip("kb.show"), onclick: () => { [state.all, state.scrolled] = [true, ""]; ui.render(); } }, label);
     // The piece asked for (or found) comes into view once it is drawn.
     const mark = `${key} ${shown ?? ""}`;
@@ -678,6 +862,7 @@ function readerView(addr) {
         i.item.kind === "session" && { title: tip("kb.show"), label: "Go to its session", hint: "Resumed when it is hibernated", run: () => toSession(i) },
         i.item.kind === "shell" && { title: tip("kb.show"), label: "Go to its shell", hint: "While ptyro still has it", run: () => toSession(i) },
         i.item.kind === "note" && i.addr.startsWith("k:") && { title: tip("kb.notes"), label: "Edit it", hint: "Its file, in the page", run: () => go(`#/library/note/${enc(i.addr)}`) },
+        repo && can("full") && { title: tip("project.clone"), label: "Clone its repository…", hint: `${repo}, as a project of yours`, run: () => void cloneRepo(repo) },
         { title: tip("kb.show"), label: "Copy its address", hint: i.addr, run: () => copy(shown === null ? i.addr : `${i.addr}/${shown}`, "its address") },
         { title: tip("kb.show"), label: "Copy its text", hint: whole ? "All of it" : "The pieces shown", run: () => copy(d.chunks.map((c) => (c.kind === "user" ? `› ${c.text}` : c.text)).join("\n\n"), "its text") },
         can("full") && { title: tip("kb.forget"), label: "Forget…", danger: true, hint: "Deleted for good, and never kept again", run: () => forget(i) },
@@ -690,20 +875,20 @@ conn.listeners.add((msg) => {
     if (msg.t !== "event" || !location.hash.startsWith("#/library"))
         return;
     // (A pass over a root: the Sources tab shows how far it is.)
-    if (msg.event.t === "kb_progress" && location.hash === "#/library/sources") {
+    if (msg.event.t === "kb_progress" && onPage("#/library/sources")) {
         roots.refresh(rootsKey());
         return;
     }
     if (msg.event.t !== "kb_updated" && msg.event.t !== "config_reloaded")
         return;
     home.refresh("");
-    if (location.hash === "#/library/sources")
+    if (onPage("#/library/sources"))
         roots.refresh(rootsKey());
     lists.refresh(listKey());
     const m = /^#\/library\/k\/(.+)$/.exec(location.hash);
     if (m)
         docs.refresh(docKey(safeDecode(m[1])));
-    if (location.hash === "#/library/notes")
+    if (onPage("#/library/notes"))
         notes.refresh(JSON.stringify(notesRequest(state.f)));
     // A note open in the editor: its file is asked for again (the page follows it, or says it
     // changed under what was typed).

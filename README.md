@@ -646,7 +646,10 @@ ptyro kb note "We chose SQLite because there is no server to run" --tag decision
 ptyro kb notes                       # the notes, by project (kb show REF --open edits one)
 ptyro ingest ~/notes                 # read a folder: its documents, file names, comments, commits
 ptyro ingest --history               # read what your agents kept before ptyro did
+ptyro ingest gh:acme --profile work  # every repository of a GitHub account, cloned and read
+ptyro project clone acme/app         # clone one as a project of yours (pinned, then added)
 ptyro kb ls                          # what is read (every project is, by itself); kb sync, kb rm
+ptyro kb place wow8 work             # whose agents see it: a profile, all, or auto (the rules)
 ptyro kb show k:7f3k/12 --open       # its source: the session, your editor at the line, git show
 ```
 
@@ -655,7 +658,20 @@ ptyro kb show k:7f3k/12 --open       # its source: the session, your editor at t
 searchable; its code itself only with `[kb] code = true`. Only what git doesn't ignore, never a
 file of keys, never a worktree. `ptyro ingest PATH` reads any other folder and keeps it
 current; `ptyro ingest --history` brings in the conversations Claude Code, Codex and Antigravity kept
-before ptyro did (never a private session's, never one you forgot).
+before ptyro did (never a private session's, never one you forgot). A repository is read on
+its default branch only, each file dated by its last commit. One that no profile's `match`
+rules place (or several do) is held, seen by no agent, until you say whose it is: the Library's
+Sources lists those first, under Place them. A look that would remove much of a folder at once
+waits for you (`kb sync NAME --confirm-removal`).
+
+**A whole GitHub account** is one command: `ptyro ingest gh:OWNER` lists its repositories with
+`gh` (signed in as `--profile`'s account; `ptyro profile login P gh` if it isn't), clones each
+one shallow into ptyro's data folder and reads it, and looks again every six hours
+(`kb.github_every`). Archived repositories and forks are skipped, `--only`/`--except` pick, and
+a repository you already have as a project is read from your checkout. When you want to work on
+one, `ptyro project clone OWNER/REPO` (or `c` on it in the Library's Sources, Clone… on the web)
+makes a full clone next to your other projects (`projects.clone_into`), adds it and pins it; the
+knowledge base then reads your checkout instead. `project clone` takes any repository's URL too.
 
 **Notes are what someone wrote down**: a decision and its reason, a fact, a how-to. `ptyro kb
 note` writes one (no text: your editor opens), and so do your agents, with their `remember`
@@ -723,6 +739,13 @@ happened in, resuming it if it sleeps; `y` copies its address, `Y` its text; `d`
 (it asks first); `s` shows how the knowledge base stands. A session's, a worktree's and a
 project's menu (`.`) have `kb.history`: the Library with only that one's. It follows what is
 kept as it happens. Switched off, it says so, and `⏎` switches it on.
+
+**Whose view, at a glance.** Under the Library's title is a strip: a tab for each profile and
+`∗ everything`. A profile's tab shows exactly what that profile's agents can find; everything
+is every profile's at once, each row naming whose it is. It opens on the profile of where you
+are (`◆`). `[` / `]` step through it, `0` is everything, `p` picks (on the web: the buttons,
+kept in the address as `?as=work`). While you type, each tab says how many hits it would show.
+`ptyro recall --as work` (and `kb recent`, `kb notes`, `kb ls`) does the same from the shell.
 
 **On the web it is More → Library**, made for a phone: the search box, the same filters as
 picks, the history by day (**Older…** brings more); a tap opens the reader, which shows the

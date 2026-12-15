@@ -3633,11 +3633,11 @@ ship themselves, in order:
 | R-KB-12 | **A digest pass**: an LLM turns finished sessions into notes (Outcome / Decisions / Files / Open items), run as a visible chat on the profile's own account (chats removed 2026-12-08: it would need another form) | orch, Codex memories [S] | later | M | ★ | later: the owner allowed it for after KB5 (2026-11-19); not designed (SPEC §25.18, §21.14) |
 | R-KB-13 | **Code in three tiers**: file paths (always) and comments (by default, with the line of code they stand on) are ingested, so "where did I solve this before" works across repositories; full code only on request and by words only; one checkout a project, never its worktrees | the owner (2026-11-19); orch reads `*.md` only | KB3 | M | ★★ | → KB3.2 |
 | R-KB-14 | **A private session**: a switch where a session is created (CLI, TUI form, web); nothing of it is ingested, it can still recall; `kb forget` switches it on later | Claude's incognito chats, Atuin's filters; the owner (2026-11-19) | KB1 | M | ★★★ | → KB1.14 |
-| R-KB-15 | **A GitHub owner as a source**: list its repositories with `gh` (archived and forks skipped), shallow-clone only those whose default branch moved into the data folder, ingest them as roots; all, only some, or all but some; a stalled clone is killed, three network failures stop the pass, each repo says why it failed | orch `docs add` [V] | KB | M | ★★ | new (2026-12-11) |
-| R-KB-16 | **Default-branch gate for a root**: read a checkout only while it is on its default branch and level with origin; otherwise keep it as last read and say why | orch [V] | KB | S | ★ | new (2026-12-11) |
-| R-KB-17 | **Can't place it, don't index it**: a root whose remote and path match no profile, or two, is held unindexed until the person places it, never put where every profile sees it; a setup sheet proposes a profile per remote owner | orch spaces [V]; ptyro's `match` (SPEC §11) | KB | S | ★★ | new (2026-12-11) |
-| R-KB-18 | **Documents dated by their last commit**, so `since:`/`before:` find documents and code, not only sessions and commits | orch [V] | KB | S | ★ | new (2026-12-11) |
-| R-KB-19 | **A prune that waits**: a sync that would delete many items of a root keeps them until confirmed | orch `--confirm-prune` [V] | KB | S | ★ | new (2026-12-11) |
+| R-KB-15 | **A GitHub owner as a source**: list its repositories with `gh` (archived and forks skipped), shallow-clone only those whose default branch moved into the data folder, ingest them as roots; all, only some, or all but some; a stalled clone is killed, three network failures stop the pass, each repo says why it failed | orch `docs add` [V] | KB | M | ★★ | → KB6.2 (promoted 2026-12-14) |
+| R-KB-16 | **Default-branch gate for a root**: read a checkout only while it is on its default branch and level with origin; otherwise keep it as last read and say why | orch [V] | KB | S | ★ | → KB6.4 (promoted 2026-12-14) |
+| R-KB-17 | **Can't place it, don't index it**: a root whose remote and path match no profile, or two, is held unindexed until the person places it, never put where every profile sees it; a setup sheet proposes a profile per remote owner | orch spaces [V]; ptyro's `match` (SPEC §11) | KB | S | ★★ | → KB6.5 (promoted 2026-12-14) |
+| R-KB-18 | **Documents dated by their last commit**, so `since:`/`before:` find documents and code, not only sessions and commits | orch [V] | KB | S | ★ | → KB6.6 (promoted 2026-12-14) |
+| R-KB-19 | **A prune that waits**: a sync that would delete many items of a root keeps them until confirmed | orch `--confirm-prune` [V] | KB | S | ★ | → KB6.7 (promoted 2026-12-14) |
 
 #### Windows and PowerShell (R-WIN) *(added 2026-10-31; owner's question, DD3, ROADMAP WIN)*
 
@@ -3972,6 +3972,11 @@ vendors' CLIs (F21) is a sign the neutral position is real; it is also a sign it
 
 ## Changelog
 
+- **2026-12-14 (promoted):** R-KB-15…19 promoted by the owner to the new ROADMAP milestone **KB6**
+  (KB6.2, KB6.4, KB6.5, KB6.6, KB6.7), with the owner's own Library profile lens (KB6.1) and a
+  clone of a listed repository as a project (KB6.3). Changes from orch: the branch gate doesn't
+  ask for "level with origin" (a solo developer's unpushed commits are fine), and what can't be
+  placed is held per root, with no memory spaces.
 - **2026-12-11 (repositories in the knowledge base):** `willesq/orchestrator` (`I1`) read again for
   how it brings in repositories and code (`main` at `02e9f91` [V]): Markdown only, local checkouts
   and GitHub owners, a default-branch gate, memory spaces' placement and quarantine. Five new

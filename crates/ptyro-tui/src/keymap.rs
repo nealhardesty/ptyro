@@ -56,6 +56,10 @@ pub const ACTIONS: &[ActionSpec] = &[
     a("script.run", "Run the project's default run script in this worktree"),
     a("script.pick", "Pick a lifecycle script to run in this worktree"),
     a("project.add", "Add a git repository to this workspace (discovered under discover.roots)"),
+    a(
+        "project.clone",
+        "Clone a repository (owner/repo or a URL) and add it as a project: a form with where it goes, the workspace and the profile it is pinned to",
+    ),
     a("project.trust", "Review and trust this project's scripts"),
     a("worktree.remove", "Remove this worktree (refuses if work would be lost)"),
     a("worktree.gc", "Stale worktrees (merged, gone, unused): pick one to remove it"),
@@ -362,6 +366,10 @@ pub const ACTIONS: &[ActionSpec] = &[
     ),
     a("kb.recent", "The Library's history: what was kept, newest first, by day"),
     a(
+        "kb.lens",
+        "Search the Library as one profile's agents would (◆ where you are), or everything, every profile's at once ([ and ] step, 0 everything)",
+    ),
+    a(
         "kb.history",
         "What was kept of this session, worktree or project: the Library, with only that",
     ),
@@ -405,6 +413,14 @@ pub const ACTIONS: &[ActionSpec] = &[
     a(
         "kb.remove",
         "Stop reading the folder or file selected in the Library's Sources, and drop what was kept of it (your files aren't touched); asks first",
+    ),
+    a(
+        "kb.place",
+        "Say whose agents see the project or folder selected in the Library's Sources: a profile, every profile, or the profiles' rules again (one they don't place is held, seen by no agent)",
+    ),
+    a(
+        "kb.confirm",
+        "Remove what a read kept of the project or folder selected in the Library's Sources because so much of it was gone at once",
     ),
     a("nav.collapse", "Sidebar: fold the selected workspace, project or worktree"),
     a("nav.expand", "Sidebar: unfold the selected workspace, project or worktree"),

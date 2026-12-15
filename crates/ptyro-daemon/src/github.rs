@@ -37,7 +37,7 @@ const GH_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// `Command::output`, killed after `limit`: `TimedOut` when it was. Both pipes are read on
 /// threads, so a chatty command can't fill one and wait.
-fn output_bounded(
+pub(crate) fn output_bounded(
     mut cmd: std::process::Command,
     limit: Duration,
 ) -> std::io::Result<std::process::Output> {

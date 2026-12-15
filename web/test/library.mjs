@@ -3,7 +3,7 @@
 // are in a text, an address's parts, what forgetting names, and the daemon's question.
 //   node web/test/library.mjs
 import assert from "node:assert/strict";
-import { PAGE, SHELL_OUTPUT_ASK, TIERS, asksFirst, byProject, clock, conversation, day, forgetAddr, found, historyRequest, historyText, ingestRequest, keepDraft, kindsOffered, lit, matched, noDraft, noFilters, noteDraft, noteRequest, notesRequest, offered, planLine, question, request, rootBad, rootBusy, rootHolds, rootReads, rootState, rootsRequest, saveRequest, searching, shellsKept, snippetParts, split, tagsOf, tiersOf, when, wroteBy } from "../dist/libkit.js";
+import { PAGE, SHELL_OUTPUT_ASK, TIERS, asksFirst, byProject, lensOf, lensTabs, profileCss, seenBy, todayOf, whose, withLens, clock, conversation, day, forgetAddr, found, historyRequest, historyText, ingestRequest, keepDraft, kindsOffered, lit, matched, noDraft, noFilters, noteDraft, noteRequest, notesRequest, offered, planLine, question, request, rootBad, rootBusy, rootHolds, rootReads, rootState, rootsRequest, saveRequest, searching, shellsKept, snippetParts, split, tagsOf, tiersOf, when, wroteBy, accountRequest, accountTakes, arrangeRoots, cloneRequest, NO_PIN, LIST, countLabel, reposDir, repoOf, repoOfUri, rootHeld, rootSeen, rootWaiting, placeGroups, placeRequest, confirmRequest } from "../dist/libkit.js";
 
 const DAY = 86_400_000;
 const f = (o = {}) => ({ ...noFilters(), ...o });
@@ -27,14 +27,14 @@ assert.ok(!("machine" in request(f({ machine: "here" }), 0)));
 // A search: the box's words, `since:` in them, the kind and the project beside them; every
 // linked machine too unless one is picked; within a row's history, that row's alone.
 assert.deepEqual(request(f({ query: "  retry policy ", kind: "comment", project: "p1", since: "7d" }), 0),
-  { t: "kb_search", query: "retry policy since:7d", project: "p1", kinds: ["comment"], limit: 30, machines: true });
+  { t: "kb_search", query: "retry policy since:7d", project: "p1", kinds: ["comment"], limit: 30, machines: true, by_profile: true });
 assert.deepEqual(request(f({ query: "retry", machine: "laptop2" }), 0),
-  { t: "kb_search", query: "retry", project: null, kinds: [], limit: 30, machines: false, machine: "laptop2" });
+  { t: "kb_search", query: "retry", project: null, kinds: [], limit: 30, machines: false, machine: "laptop2", by_profile: false });
 assert.equal(request(f({ query: "retry", machine: "here" }), 0).machine, "here");
 // Review D3: the computer keeps a search within a row's history to that row (the page used to
 // filter what was found against the first page of the history, and said "Nothing matches").
 assert.deepEqual(request(f({ query: "retry", of: { t: "session", id: "s1", name: "x" } }), 0),
-  { t: "kb_search", query: "retry", project: null, kinds: [], limit: 30, machines: true, session: "s1" });
+  { t: "kb_search", query: "retry", project: null, kinds: [], limit: 30, machines: true, session: "s1", by_profile: true });
 assert.equal(request(f({ query: "retry", of: { t: "worktree", id: "w1", name: "x" } }), 0).worktree, "w1");
 assert.ok(!("session" in request(f({ query: "retry" }), 0)) && !("worktree" in request(f({ query: "retry" }), 0)));
 // Who wrote it: the history asks for that writer's; a search says it in the query's own word.
@@ -131,6 +131,30 @@ assert.deepEqual(rootsRequest("laptop2"), { t: "kb_roots", machine: "laptop2" })
   assert.equal(rootReads(root()), "");
   assert.equal(rootReads(root({ options: { include: ["*.md"], exclude: ["drafts", "old"], comments: false, code: true, once: true } })),
     "no comments · code · only *.md · not drafts, old · read once");
+  // Held, and waiting (KB6.5, KB6.7): said where a read isn't under way.
+  const held = (o = {}, owner = "github.com/acme") => root({ seen_by: null, options: { facts: { held: "no profile's rules (`match`) take it", owner } }, synced_ms: 5, ...o });
+  assert.equal(rootState(held(), since), "held");
+  assert.equal(rootState(held({ progress: [1, 4] }), since), "reading 1 of 4");
+  assert.equal(rootHeld(held()), "no profile's rules (`match`) take it");
+  assert.equal(rootHeld(root()), "");
+  assert.equal(rootSeen(held()), "no agent: held, no profile's rules (`match`) take it");
+  assert.equal(rootSeen(root({ seen_by: "work" })), "profile work's agents");
+  assert.equal(rootSeen(root({ seen_by: "all" })), "every profile's agents");
+  assert.equal(rootSeen(root()), "every profile's agents");
+  assert.equal(rootSeen(root({ profile: "home" })), "profile home's agents", "a daemon from before KB6");
+  const waits = root({ synced_ms: 5, options: { facts: { waiting: 65 } } });
+  assert.equal(rootWaiting(waits), 65);
+  assert.equal(rootWaiting(root()), 0);
+  assert.equal(rootState(waits, since), "65 to remove");
+  // "Place them": the held ones by owner (no remote last), then the rest as listed.
+  const g = placeGroups([root({ name: "a" }), held({ name: "b" }, ""), held({ name: "c" }, "github.com/zed"), held({ name: "d" }), root({ name: "e" })]);
+  assert.deepEqual(g.held.map(([o, rs]) => [o, rs.map((r) => r.name)]), [["github.com/acme", ["d"]], ["github.com/zed", ["c"]], ["", ["b"]]]);
+  assert.deepEqual(g.rest.map((r) => r.name), ["a", "e"]);
+  assert.deepEqual(placeGroups([]), { held: [], rest: [] });
+  assert.deepEqual(placeRequest("R1", "work"), { t: "kb_place", root: "R1", profile: "work" });
+  assert.deepEqual(placeRequest("R1", "all", "laptop2"), { t: "kb_place", root: "R1", profile: "all", machine: "laptop2" });
+  assert.deepEqual(confirmRequest("R1"), { t: "kb_sync", roots: ["R1"], confirm_removal: true });
+  assert.deepEqual(confirmRequest("R1", "here"), { t: "kb_sync", roots: ["R1"], confirm_removal: true });
 }
 // What is kept of your shells: the commands first; what they print only where the commands
 // are kept, and only after it was said what that stores.
@@ -229,7 +253,6 @@ assert.deepEqual(question("Forget 1 item: session “why? because”? The text i
 assert.deepEqual(question("Forget 2 items: session “a”, session “b”? The text is deleted."), ["Forget 2 items: session “a”, session “b”?", "The text is deleted."]);
 assert.equal(question("no question here"), null);
 
-console.log("ok");
 
 // Review D7: keeping what commands print is asked first wherever the page switches it on: the
 // Library's switch and the settings' pick say the same words.
@@ -239,3 +262,99 @@ console.log("ok");
   assert.ok(asksFirst("kb.shell", "output", "commands") && asksFirst("kb.shell", "output", "off"));
   assert.ok(!asksFirst("kb.shell", "output", "output") && !asksFirst("kb.shell", "commands", "output") && !asksFirst("kb.sessions", "output", ""));
 }
+
+// ── the lens (SPEC §25.10, KB6.1) ───────────────────────────────────────────────────────────
+// A profile's lens is carried by every list: the search, the history, the notes, the roots;
+// everything ("") carries none.
+assert.equal(request(f({ query: "retry", as: "work" }), 0).profile, "work");
+assert.equal(request(f({ as: "work" }), 0).profile, "work");
+assert.equal(request(f({ as: "" }), 0).profile, undefined);
+assert.deepEqual(notesRequest(f({ as: "work" })), { t: "kb_notes", profile: "work" });
+assert.deepEqual(rootsRequest("", "work"), { t: "kb_roots", profile: "work" });
+assert.deepEqual(rootsRequest("laptop2", ""), { t: "kb_roots", machine: "laptop2" });
+// The address keeps it: `as=all` is everything, none means where you are.
+assert.equal(lensOf("#/library?as=work"), "work");
+assert.equal(lensOf("#/library/notes?as=all"), "");
+assert.equal(lensOf("#/library"), null);
+assert.equal(lensOf("#/library?as=a%20b"), "a b");
+assert.equal(withLens("#/library/notes?as=x", "work"), "#/library/notes?as=work");
+assert.equal(withLens("#/library", ""), "#/library?as=all");
+// The strip: where you are first, then the others as defined, then those only kept items name.
+assert.deepEqual(lensTabs("work", ["default", "work", "personal"], [null, "old", "default"]), ["work", "default", "personal", "old"]);
+assert.deepEqual(lensTabs("", ["default"], []), ["default"]);
+assert.deepEqual(lensTabs("default", ["default"], ["(held)", "old"]), ["default", "old"], "held is no profile");
+// A tab's count is what its lens would show: its own hits and those of no profile; everything
+// is all of them.
+const counts = [{ profile: null, items: 4 }, { profile: "default", items: 12 }, { profile: "work", items: 3 }];
+assert.equal(seenBy(counts, "work"), 7);
+assert.equal(seenBy(counts, "default"), 16);
+assert.equal(seenBy(counts, "commandlink"), 4);
+assert.equal(seenBy(counts, ""), 19);
+assert.equal(todayOf([{ profile: "work", items: 9, today: 2 }], "work"), 2);
+assert.equal(todayOf(undefined, "work"), 0);
+// Colours as a profile's config has them.
+assert.equal(profileCss("#AABBCC"), "#aabbcc");
+assert.equal(profileCss("magenta"), "magenta");
+assert.equal(profileCss("1"), "#ff7b72");
+assert.equal(profileCss("default"), "");
+assert.equal(profileCss("rgb(1,2,3)"), "");
+assert.equal(whose("work"), "@work");
+assert.equal(whose(null), "@every profile");
+// KB6.2, KB6.3: a GitHub account's repositories under it, its form's request, and cloning one.
+{
+  const r = (id, name, kind, github) => ({ id, name, kind, path: `/d/${name}`, state: "ok", files: 1, commits: 0, chunks: 1, options: github ? { github } : {} });
+  const list = [
+    r("R9", "acme/api", "folder", { owner: "acme", repo: "api" }),
+    r("R1", "feeder", "project"),
+    r("A1", "github.com/acme", "account", { owner: "Acme", only: ["api"] }),
+    r("R8", "other/lone", "folder", { owner: "other", repo: "lone" }),
+  ];
+  assert.deepEqual(arrangeRoots(list).map((x) => x.name), ["feeder", "github.com/acme", "acme/api", "other/lone"]);
+  assert.equal(repoOf(list[0]), "acme/api");
+  assert.equal(repoOf(list[2]), null, "an account is no repository");
+  assert.equal(accountTakes({ owner: "a" }), "Every repository (not archived ones or forks)");
+  assert.equal(accountTakes({ owner: "a", only: ["x"], except: ["y"] }), "Only x, not y");
+  const repos = reposDir("/d/kb/notes");
+  assert.equal(repos, "/d/kb/repos");
+  assert.equal(reposDir(""), null);
+  assert.equal(repoOfUri("file:///d/kb/repos/acme/api/docs/x.md", repos), "acme/api");
+  assert.equal(repoOfUri("file:///d/kb/repos/acme/.api.part-1/x.md", repos), null);
+  assert.equal(repoOfUri("file:///src/app/README.md", repos), null);
+  assert.equal(repoOfUri("session://x", repos), null);
+  // A folder of yours that is only called kb/repos is no clone of ptyro's.
+  assert.equal(repoOfUri("file:///home/me/kb/repos/acme/api/x.md", repos), null);
+  assert.equal(repoOfUri("file:///d/kb/reposx/acme/api/x.md", repos), null);
+  assert.equal(repoOfUri("file:///d/kb/repos/acme/api/x.md", null), null, "where they are isn't known yet");
+  // The form's defaults send nothing but the account; what was changed is sent.
+  assert.deepEqual(accountRequest({ owner: " gh:acme ", only: "", except: "", profile: "", comments: true, code: false, commits: true }, TIERS),
+    { t: "kb_ingest", spec: { path: "gh:acme", options: { github: { owner: "acme", only: [], except: [] } } } });
+  assert.deepEqual(accountRequest({ owner: "acme", only: "api, web", except: "old", profile: "work", comments: false, code: true, commits: true, machine: "laptop2" }, TIERS),
+    { t: "kb_ingest", spec: { path: "gh:acme", profile: "work", options: { github: { owner: "acme", only: ["api", "web"], except: ["old"] }, comments: false, code: true, commits: true } }, machine: "laptop2" });
+  assert.throws(() => accountRequest({ owner: "acme/x" }), /isn't a GitHub account/);
+  // Every repository: `--all` (with Not these: all but those).
+  assert.deepEqual(accountRequest({ owner: "acme", only: "", except: "old", profile: "", all: true }, TIERS),
+    { t: "kb_ingest", spec: { path: "gh:acme", options: { github: { owner: "acme", only: [], except: ["old"], all: true } } } });
+  // Which files of every repository, and once: as a folder's.
+  assert.deepEqual(accountRequest({ owner: "acme", include: "docs/**, *.md", exclude: "vendor/**", once: true }, TIERS).spec.options,
+    { github: { owner: "acme", only: [], except: [] }, include: ["docs/**", "*.md"], exclude: ["vendor/**"], once: true });
+  assert.deepEqual(cloneRequest({ repo: "acme/api" }, true), { t: "project_clone", repo: "acme/api", into: null, workspace: null, pin: null, plan: true });
+  assert.deepEqual(cloneRequest({ repo: " acme/api ", into: "~/code", workspace: "main", pin: "" }),
+    { t: "project_clone", repo: "acme/api", into: "~/code", workspace: "main", pin: null, plan: false });
+  // "None" clones it unpinned, whatever the computer would pin it to.
+  assert.deepEqual(cloneRequest({ repo: "acme/api", pin: NO_PIN }),
+    { t: "project_clone", repo: "acme/api", into: null, workspace: null, pin: null, plan: false, no_pin: true });
+  assert.equal(cloneRequest({ repo: "acme/api", pin: "work" }).no_pin, undefined);
+}
+// A tab says what its list would show: up to a full list, then `+`. Another machine's search
+// alone has no counts of this computer's.
+assert.equal(LIST, 30);
+assert.equal(countLabel(0), "0");
+assert.equal(countLabel(29), "29");
+assert.equal(countLabel(30), "30+");
+assert.equal(countLabel(250), "30+");
+assert.equal(request(f({ query: "retry" }), 0).by_profile, true);
+assert.equal(request(f({ query: "retry", machine: "here" }), 0).by_profile, true);
+assert.equal(request(f({ query: "retry", machine: "laptop2" }), 0).by_profile, false);
+assert.equal(request(f({ query: "retry" }), 0).limit, LIST);
+
+console.log("ok");

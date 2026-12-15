@@ -55,6 +55,10 @@ pub struct RecallArgs {
     /// the same
     #[arg(long, value_name = "WHO", value_parser = ["you", "agent"])]
     wrote: Option<String>,
+    /// Search as this profile's agents would: its own and what is no profile's (`all`, the
+    /// default from your own terminal: everything, every profile's)
+    #[arg(long = "as", value_name = "PROFILE", add = ArgValueCandidates::new(complete::profiles))]
+    as_: Option<String>,
     /// At most N (100 at most)
     #[arg(short, long, default_value_t = 20)]
     limit: u32,
@@ -93,6 +97,7 @@ impl RecallArgs {
                 "--machine" => self.machine = Some(value()?),
                 "--here" => self.here = true,
                 "--wrote" => self.wrote = Some(value()?),
+                "--as" => self.as_ = Some(value()?),
                 "-l" | "--limit" => {
                     let v = value()?;
                     self.limit = v.parse().map_err(|_| {
@@ -153,6 +158,10 @@ pub enum KbCmd {
         /// Only what you wrote (`you`), or what agents did (`agent`)
         #[arg(long, value_name = "WHO", value_parser = ["you", "agent"])]
         wrote: Option<String>,
+        /// What this profile's agents see: its own and what is no profile's (`all`, the
+        /// default: everything)
+        #[arg(long = "as", value_name = "PROFILE", add = ArgValueCandidates::new(complete::profiles))]
+        as_: Option<String>,
         /// At most N (100 at most)
         #[arg(short, long, default_value_t = 20)]
         limit: u32,
@@ -193,6 +202,10 @@ pub enum KbCmd {
         /// Only what you wrote (`you`), or what agents did (`agent`)
         #[arg(long, value_name = "WHO", value_parser = ["you", "agent"])]
         wrote: Option<String>,
+        /// The notes this profile's agents see: its own and those every profile sees (`all`,
+        /// the default: every note)
+        #[arg(long = "as", value_name = "PROFILE", add = ArgValueCandidates::new(complete::profiles))]
+        as_: Option<String>,
         #[arg(long)]
         json: bool,
     },
@@ -202,6 +215,10 @@ pub enum KbCmd {
         /// A linked machine's instead of this computer's
         #[arg(long, value_name = "MACHINE", add = ArgValueCandidates::new(complete::machines))]
         machine: Option<String>,
+        /// Only what this profile's agents see read: its own and what is no profile's
+        /// (`all`, the default: everything)
+        #[arg(long = "as", value_name = "PROFILE", add = ArgValueCandidates::new(complete::profiles))]
+        as_: Option<String>,
         #[arg(long)]
         json: bool,
     },
@@ -212,6 +229,26 @@ pub enum KbCmd {
         /// Only these (names from `ptyro kb ls`, or paths)
         #[arg(value_name = "ROOT")]
         roots: Vec<String>,
+        /// A linked machine's instead of this computer's
+        #[arg(long, value_name = "MACHINE", add = ArgValueCandidates::new(complete::machines))]
+        machine: Option<String>,
+        /// Remove what a read kept because so much of it was gone at once (`kb ls` says
+        /// "waiting to remove"): of the roots named, or of every one that waits
+        #[arg(long)]
+        confirm_removal: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Say whose agents see a project or folder that has no profile of its own: a profile, or
+    /// `all` for every profile's (`auto`: the profiles' `match` rules again). One that the
+    /// rules can't place is held, seen by no agent, until you do
+    Place {
+        /// Its name from `ptyro kb ls`, or its path
+        #[arg(value_name = "ROOT")]
+        root: String,
+        /// A profile, `all`, or `auto`
+        #[arg(value_name = "PROFILE", add = ArgValueCandidates::new(complete::profiles))]
+        profile: String,
         /// A linked machine's instead of this computer's
         #[arg(long, value_name = "MACHINE", add = ArgValueCandidates::new(complete::machines))]
         machine: Option<String>,
@@ -273,6 +310,70 @@ fn kinds<T: Copy>(
 /// `--wrote`'s word as the writer it names.
 fn wrote(who: Option<&str>) -> Option<Writer> {
     who.map(|w| if w == "you" { Writer::User } else { Writer::Agent })
+}
+
+/// `--as`: the profile whose agents' view to show (`None`: everything, the default, and
+/// `all`). A name no profile has on the machine asked (`machine`: a linked one's, by its
+/// names there; else this one's) is refused with the ones there are. Unless the output is
+/// JSON, the first line (on stderr, so a pipe gets the hits alone) says what is searched,
+/// as the Library's strip does (SPEC §25.10). Inside an agent's session the daemon holds
+/// it to that agent's own wall, whatever `--as` says: the line says that instead.
+pub(crate) async fn lens(
+    c: &ptyro_client::Client,
+    as_: Option<String>,
+    json: bool,
+    machine: Option<&str>,
+) -> Result<Option<String>, Error> {
+    let profile = as_.filter(|p| p != "all");
+    let far = machine.filter(|m| *m != "here");
+    if let Some(p) = &profile {
+        let profiles = match c.request(Request::ProfileList).await? {
+            Reply::Profiles { profiles } => profiles,
+            r => return Err(unexpected(r)),
+        };
+        let names: Vec<String> = profiles
+            .into_iter()
+            .filter(|x| x.machine.as_deref() == far)
+            .map(|x| match far {
+                Some(m) => x.name.strip_prefix(&format!("{m}:")).unwrap_or(&x.name).to_owned(),
+                None => x.name,
+            })
+            .collect();
+        // (A linked machine whose profiles aren't known here says so itself.)
+        if !names.contains(p) && (far.is_none() || !names.is_empty()) {
+            let there = far.map_or(String::new(), |m| format!(" on {m}"));
+            return Err(Error::invalid(format!(
+                "no profile{there} is called {p:?}: {} (or `all`, everything)",
+                names.join(", ")
+            )));
+        }
+    }
+    if !json && std::io::stderr().is_terminal() {
+        eprintln!("{}", lens_line(profile.as_deref(), in_agent()));
+    }
+    Ok(profile)
+}
+
+/// Run by an agent in a ptyro session: the daemon shows it what its own profile's agents
+/// see, whatever `--as` asks.
+fn in_agent() -> bool {
+    std::env::var_os("PTYRO_SESSION_ID").is_some()
+}
+
+/// What a lens searches, in a line. `agent`: asked from inside an agent's session.
+pub(crate) fn lens_line(profile: Option<&str>, agent: bool) -> String {
+    if agent {
+        return "as this session's agent: what its profile's agents see (`--as` changes nothing \
+                inside an agent's session)"
+            .to_owned();
+    }
+    match profile {
+        Some(p) => {
+            format!("as {}: what its agents see (its own, and what is no profile's)", printable(p))
+        }
+        None => "everything: every profile's (`--as PROFILE` sees as one profile's agents do)"
+            .to_owned(),
+    }
 }
 
 /// The knowledge base is off: on a terminal, offer to switch it on (in your config, as the
@@ -366,6 +467,7 @@ pub async fn recall(ctx: &Ctx, mut a: RecallArgs) -> Result<i32, Error> {
         query.push_str(&format!(" by:{by}"));
     }
     let c = ctx.connect(true).await?;
+    let profile = lens(&c, a.as_.take(), a.json, a.machine.as_deref()).await?;
     let req = Request::KbSearch {
         query,
         project: a.project,
@@ -378,12 +480,13 @@ pub async fn recall(ctx: &Ctx, mut a: RecallArgs) -> Result<i32, Error> {
         // Every linked machine that is up searches its own too (SPEC §25.11).
         machines: !a.here,
         machine: a.machine,
-        profile: None,
+        profile,
         session: None,
         worktree: None,
+        by_profile: false,
     };
     let (hits, words_only, left_out) = match ask(ctx, &c, req).await {
-        Ok(Reply::KbHits { hits, words_only, left_out }) => (hits, words_only, left_out),
+        Ok(Reply::KbHits { hits, words_only, left_out, .. }) => (hits, words_only, left_out),
         Ok(r) => return Err(unexpected(r)),
         // Meaning search is off: offer to switch it on (SPEC §25.10).
         Err(e) if e.code == ErrorCode::NeedsConfirmation => return meaning_on(ctx, e),
@@ -450,17 +553,23 @@ pub async fn run(ctx: &Ctx, cmd: Option<KbCmd>, json: bool) -> Result<i32, Error
         KbCmd::Note { text, title, project, profile, tag, edit, json } => {
             note(ctx, text, title, project, profile, tag, edit, json).await
         }
-        KbCmd::Notes { project, wrote: who, json } => notes(ctx, project, who, json).await,
-        KbCmd::Ls { machine, json } => crate::ingest::list(ctx, machine, json).await,
-        KbCmd::Sync { roots, machine, json } => {
-            crate::ingest::sync(ctx, roots, machine, json).await
+        KbCmd::Notes { project, wrote: who, as_, json } => {
+            notes(ctx, project, who, as_, json).await
+        }
+        KbCmd::Ls { machine, as_, json } => crate::ingest::list(ctx, machine, as_, json).await,
+        KbCmd::Sync { roots, machine, confirm_removal, json } => {
+            crate::ingest::sync(ctx, roots, machine, confirm_removal, json).await
+        }
+        KbCmd::Place { root, profile, machine, json } => {
+            crate::ingest::place(ctx, root, profile, machine, json).await
         }
         KbCmd::Rm { root, machine, yes, json } => {
             crate::ingest::remove(ctx, root, machine, yes, json).await
         }
-        KbCmd::Recent { kind, project, machine, wrote: who, limit, json } => {
+        KbCmd::Recent { kind, project, machine, wrote: who, as_, limit, json } => {
             let kinds = kinds(kind.as_deref(), ItemKind::parse, ItemKind::ALL, ItemKind::as_str)?;
             let c = ctx.connect(true).await?;
+            let profile = lens(&c, as_, json, machine.as_deref()).await?;
             let req = Request::KbRecent {
                 kinds,
                 project,
@@ -471,6 +580,7 @@ pub async fn run(ctx: &Ctx, cmd: Option<KbCmd>, json: bool) -> Result<i32, Error
                 limit: Some(limit),
                 machine,
                 writer: wrote(who.as_deref()),
+                profile,
             };
             let items = match ask(ctx, &c, req).await? {
                 Reply::KbItems { items } => items,
@@ -683,7 +793,7 @@ async fn open_commit(ctx: &Ctx, c: &ptyro_client::Client, item: &KbListed) -> Re
     // `commit://<root id>/<sha>`: the root says where the repository is.
     let rest = item.item.uri.strip_prefix("commit://").unwrap_or_default();
     let (root, sha) = rest.split_once('/').unwrap_or((rest, ""));
-    let roots = match ask(ctx, c, Request::KbRoots { machine: None }).await? {
+    let roots = match ask(ctx, c, Request::KbRoots { machine: None, profile: None }).await? {
         Reply::KbRoots { roots } => roots,
         r => return Err(unexpected(r)),
     };
@@ -741,6 +851,7 @@ async fn forget(
                 profile: None,
                 session: None,
                 worktree: None,
+                by_profile: false,
             };
             let hits = match ask(ctx, &c, req).await? {
                 Reply::KbHits { hits, .. } => hits,
@@ -962,10 +1073,12 @@ async fn notes(
     ctx: &Ctx,
     project: Option<String>,
     who: Option<String>,
+    as_: Option<String>,
     json: bool,
 ) -> Result<i32, Error> {
     let c = ctx.connect(true).await?;
-    let req = Request::KbNotes { project, writer: wrote(who.as_deref()) };
+    let profile = lens(&c, as_, json, None).await?;
+    let req = Request::KbNotes { project, writer: wrote(who.as_deref()), profile };
     let mut items = match ask(ctx, &c, req).await? {
         Reply::KbItems { items } => items,
         r => return Err(unexpected(r)),
@@ -1162,5 +1275,14 @@ mod tests {
             status_text(&broken),
             "knowledge base: on, but kb.db is damaged: move it aside\n"
         );
+    }
+
+    /// `--as`'s line: the lens, everything, or (inside an agent's session) the agent's own.
+    #[test]
+    fn the_lens_line_says_what_is_searched() {
+        assert!(lens_line(Some("work"), false).starts_with("as work: what its agents see"));
+        assert!(lens_line(None, false).starts_with("everything"));
+        let agent = lens_line(Some("work"), true);
+        assert!(agent.contains("this session's agent") && agent.contains("changes nothing"));
     }
 }

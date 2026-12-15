@@ -165,6 +165,7 @@ async fn kb_call(client: &Client, name: &str, a: &Value) -> Result<String, Error
                 profile: None,
                 session: None,
                 worktree: None,
+                by_profile: false,
             };
             let Reply::KbHits { hits, left_out, .. } = client.request(req).await? else {
                 return Err(Error::internal("unexpected reply"));
