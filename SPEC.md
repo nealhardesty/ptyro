@@ -2683,17 +2683,25 @@ modes and other-workspace badges.
   3, `.git` detection, cached).
 
 **[built 2026-12-14, KB6.3; protocol 1.69] §10.1a `ptyro project clone OWNER/REPO|URL [--into DIR]
-[-w WORKSPACE] [--pin PROFILE] [--dry-run]`** (`ProjectClone`; `plan: true` answers `ClonePlan
+[-w WORKSPACE] [--pin PROFILE | --no-pin] [--dry-run]`** (`ProjectClone`; `plan: true` answers `ClonePlan
 {into, path, pin}`, which the forms show before anything is cloned).
 - A full clone of the repository into `<into>/<repo>`: `owner/repo` and GitHub URLs with `gh repo
   clone` (signed in as the profile), any other URL with `git clone`, both with the profile's
   environment (its `gh` login and git identity, §10.10). A clone that writes nothing for 45 s is
-  stopped; a failed one leaves nothing behind and says what kind of failure it was.
+  stopped; a failed one leaves nothing behind (only what it made: the folder, and `--into` if it
+  made that) and says what kind of failure it was. While it clones, git runs no code of the
+  repository (`core.hooksPath` is the null device and `core.fsmonitor` false, for that command
+  only, through `GIT_CONFIG_*` after the profile's own pairs; nothing is written to the clone's
+  config). A repository that starts with `-` is refused, and a URL is given to git after `--`.
 - `--into` defaults to **`projects.clone_into`** (Settings → Worktrees); empty, it is the folder
-  that holds most of your registered projects, else your home folder. A folder that is there
-  already is refused, with `ptyro project add` to register it instead.
+  that holds most of your registered projects, else your home folder; it must be a whole path
+  (`/…` or `~/…`: the configuration refuses anything else, saying so). The clone's folder is
+  claimed first, whole (`create_dir`): one that is there already, or that another clone just
+  claimed, is refused (`Conflict`), with `ptyro project add` to register it instead.
 - The clone is added as a project (in `-w`, else as `project add` does) and pinned to `--pin`,
   which defaults to the profile of the knowledge base's GitHub account for that owner (§25.6.6).
+  `--no-pin` (`no_pin`, 1.69) pins it to none whatever that account's is, and it is cloned as the
+  default profile; with `--pin` it is refused.
 - When the knowledge base reads the repository as part of an account, it reads your checkout
   from then on and drops the shallow copy and its items.
 - TUI: `project.clone` (the palette, a workspace's row menu, `+ clone a repository…` in
@@ -11193,41 +11201,65 @@ command an *agent* runs is in its transcript's tool titles.
 A GitHub user's or organization's repositories, read without cloning them by hand (R-KB-15,
 from orch's repository sources).
 
-- **`ptyro ingest gh:OWNER [--only a,b | --except a,b] [--profile P]`** (`KbIngest` whose
+- **`ptyro ingest gh:OWNER [--only a,b] [--except a,b] [--all] [--profile P]`** (`KbIngest` whose
   `spec.path` is `gh:OWNER`; `options.github = {owner, only, except}`). It makes one root of
   kind **`account`**, named `github.com/OWNER`, at `<data>/kb/repos/<owner>`. The account root
   reads no file: each repository is a `folder` root of its own under it, named `OWNER/REPO`, at
   `<data>/kb/repos/<owner>/<repo>`, with `options.github = {owner, repo, url, branch, cloned,
-  failure}` and the account's options and profile. Asking for the same account again changes its
-  `only`/`except` and lists it now; another profile than the one it has is refused.
-  `--only`/`--except` without a `gh:` path, and `--name`/`--project` with one, are refused.
+  failure, failed_ms, tries}`, the account's profile, and what the account was asked to read
+  (its globs, comments, code, commits: never its placement or its passes' facts, which each root
+  has of its own). An account is made with the options a request chooses, never a placement or
+  facts (`RootOptions::chosen`). Asking for the same account again lists it now and changes what
+  it names: `--only` replaces `only`, `--except` replaces `except`, and what it doesn't name
+  stays (a repository `kb rm` left out stays out); **`--all`** (`options.github.all`, never kept)
+  clears both first, so `--all --except a` is every repository but `a`. Another profile than the
+  one it has is refused. `--only`/`--except`/`--all` without a `gh:` path, and
+  `--name`/`--project` with one, are refused.
 - **Listing.** `gh api graphql --paginate` of `repositoryOwner(login).repositories(ownerAffiliations:
   OWNER)`, name order: each repository's name, URL, whether it is archived or a fork, its default
   branch and that branch's head. `gh` runs with the profile's environment (its own
   `GH_CONFIG_DIR`, §10.10; `default` when the account has no profile) and
-  `GH_PROMPT_DISABLED=1`, and is given 120 s. Archived repositories, forks, empty ones, those
-  `--only`/`--except` leave out, and **those that are a project of yours** (a local project whose
-  `remote_url` is `github.com/OWNER/REPO`, any URL form) are not cloned: the last are read from
-  your checkout, never twice. The account's row says what was left out and why ("not read: 2
+  `GH_PROMPT_DISABLED=1`, and is given 120 s. The login is given with `-f owner=…` (as it is: `-F`
+  would read `@file` and make `1234` a number). An account GitHub has none of (the query's
+  `repositoryOwner` is `null`: renamed, deleted, mistyped) says "no account OWNER on GitHub
+  (renamed or deleted?)" (`access`). Archived repositories, forks, empty ones, those
+  `--only`/`--except` leave out, and **those that are a project of yours the knowledge base
+  reads** (a local project whose `remote_url` is `github.com/OWNER/REPO`, any URL form, while
+  `kb.projects` is on and its `.ptyro.toml` doesn't keep it out) are not cloned: the last are
+  read from your checkout, never twice. The account's row says what was left out and why ("not read: 2
   archived, 1 fork", "read from your checkout: app (as project app)"). A repository no longer
   wanted (left out, archived, deleted on GitHub, now a project) loses its root, its items and its
   clone.
 - **Cloning.** `gh repo clone OWNER/REPO <dir>/.<repo>.part-<id> -- --depth 1 --single-branch
-  --branch <default>`, swapped in for the old clone only when it worked. A repository is cloned
-  again only when its default branch's head moved (`options.github.cloned` is the head it was
-  cloned at); a clone deleted by hand is made again at the next pass. Its root is then read like
+  --branch <default>`, swapped in for the old clone only when it worked. Git runs no code of the
+  repository (`core.hooksPath` the null device, `core.fsmonitor` false, through `GIT_CONFIG_*`
+  for the command) and no git-lfs download (`GIT_LFS_SKIP_SMUDGE=1`). A repository is cloned
+  again only when its default branch's head moved (`options.github.cloned` is the head the clone
+  checked out, `git rev-parse HEAD` in it: GitHub's may have moved since the listing); a clone
+  deleted by hand is made again at the next pass. What the listing doesn't say (a URL, a branch)
+  the root keeps. Each account pass first removes what an earlier one left half made
+  (`.<repo>.part-<id>`, `.<repo>.old-<id>`). Its root is then read like
   any folder (§25.6.3), its documents, names, comments and commits.
 - **When.** The account is listed when it is added, when `kb sync` names it (or it is ingested
   again), and otherwise every **`kb.github_every`** (default `6h`, at least a minute; Settings →
-  Knowledge). Between listings a pass over it only re-clones what went missing.
+  Knowledge). Between listings a pass over it only re-clones what went missing, and a clone that
+  failed: never one that failed for want of access or a sign-in (the next listing tries it), and
+  otherwise after 5 minutes, twice as long after each failure in a row (`failed_ms`, `tries`), at
+  most 6 hours; three network failures in a row stop it there too. A pass over a repository
+  with no clone asks for its account's listing only when it never failed. A listing that failed
+  leaves the account in `error`, saying why, until one works.
 - **Failures**, each said on the repository's row with its kind (`options.github.failure`:
   `network`, `sign_in`, `access`, `stalled`): a clone that writes nothing for **45 s** is killed
   with its process group (`stalled`); **three network failures in a row** stop the pass, the
-  rest waiting for the next one. Not signed in says the fix: `ptyro profile login <profile> gh`.
-  `gh` missing says how to install it. A repository whose clone failed keeps what an earlier
+  rest waiting for the next one. Not signed in says the fix: `ptyro profile login <profile> gh`;
+  an SSH key GitHub refused (`Permission denied (publickey)`) is a sign-in too, and says to add
+  the key or `gh config set git_protocol https`. `gh` missing says how to install it. A repository whose clone failed keeps what an earlier
   clone read.
 - **Removing.** `kb rm` of the account drops it, every repository's root and items, and
-  `<data>/kb/repos/<owner>`. `kb rm` of one repository adds it to the account's `except`, so it
+  `<data>/kb/repos/<owner>`. A pass cloning at the time stops at its next repository and keeps
+  nothing it cloned; the removal runs after it (removals and passes run one at a time) and takes
+  what that pass made too. A repository's clone goes with its root, after its rows, so nothing
+  clones it again meanwhile. `kb rm` of one repository adds it to the account's `except`, so it
   is not cloned again.
 - **Clients.** Sources (TUI and web) lists the account with its repositories under it (`repo`,
   `↳` on the web); a repository's details say its URL, branch and the head it was cloned at, and

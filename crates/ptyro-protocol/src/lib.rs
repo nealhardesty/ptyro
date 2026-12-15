@@ -624,6 +624,10 @@ pub enum Request {
         workspace: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pin: Option<String>,
+        /// Pin it to no profile, whatever account the knowledge base reads it for (1.69,
+        /// `--no-pin`): it is cloned as the default profile. Not with `pin`.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        no_pin: bool,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         plan: bool,
     },

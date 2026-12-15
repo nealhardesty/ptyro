@@ -49,6 +49,10 @@ pub enum ProjectCmd {
         /// profile of the GitHub account the knowledge base reads it for, if it does)
         #[arg(long, value_name = "PROFILE", add = ArgValueCandidates::new(crate::complete::profiles))]
         pin: Option<String>,
+        /// Pin it to no profile (it is cloned as the default profile), whatever account the
+        /// knowledge base reads it for
+        #[arg(long, conflicts_with = "pin")]
+        no_pin: bool,
         /// Say where it would go and as whom, and clone nothing
         #[arg(long)]
         dry_run: bool,
@@ -450,7 +454,7 @@ pub async fn project(ctx: &Ctx, cmd: ProjectCmd) -> Result<i32, Error> {
             notes(&n);
             Ok(0)
         }
-        ProjectCmd::Clone { repo, into, workspace, pin, dry_run } => {
+        ProjectCmd::Clone { repo, into, workspace, pin, no_pin, dry_run } => {
             // A folder as the daemon knows it: whole (a remote daemon's are its own).
             let into = match into {
                 Some(p) if p.is_relative() && !p.starts_with("~") && ctx.remote.is_none() => {
@@ -464,6 +468,7 @@ pub async fn project(ctx: &Ctx, cmd: ProjectCmd) -> Result<i32, Error> {
                 into: into.clone(),
                 workspace: workspace.clone(),
                 pin: pin.clone(),
+                no_pin,
                 plan,
             };
             if dry_run {

@@ -12,6 +12,7 @@
 //! | `remotes/<owner>/<repo>.git` | what `gh repo clone OWNER/REPO DIR -- ARGS…` clones (git, with ARGS; `origin` then says github.com, as gh leaves it) |
 //! | `fail-<repo>` | `gh repo clone` of that repository prints it and fails |
 //! | `stall-<repo>` | `gh repo clone` of that repository writes nothing and never ends |
+//! | `slow-<repo>` | `gh repo clone` of that repository says it is at work for that many milliseconds first (`started-<repo>` is made when it starts) |
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -85,6 +86,15 @@ fn clone(dir: &Path, repo: &str, dest: &str, rest: &[&str]) -> i32 {
     if let Some(said) = read(dir, &format!("fail-{name}")) {
         eprintln!("{}", said.trim());
         return 1;
+    }
+    if let Some(ms) = read(dir, &format!("slow-{name}")).and_then(|t| t.trim().parse::<u64>().ok())
+    {
+        let _ = std::fs::write(dir.join(format!("started-{name}")), "");
+        let until = std::time::Instant::now() + std::time::Duration::from_millis(ms);
+        while std::time::Instant::now() < until {
+            eprintln!("Receiving objects: …");
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
     }
     let remote = dir.join("remotes").join(format!("{repo}.git"));
     if !remote.exists() {
