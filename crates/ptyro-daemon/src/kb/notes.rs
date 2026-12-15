@@ -616,6 +616,7 @@ impl Daemon {
         let filter = ItemFilter {
             kinds: vec![ItemKind::Note],
             profile: scope.and_then(|s| s.profile.clone()),
+            no_held: scope.is_some(),
             writer,
             ..ItemFilter::default()
         };

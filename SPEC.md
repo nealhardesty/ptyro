@@ -11060,35 +11060,55 @@ Chats were never copied into `kb.db`: search read `chat.db` beside it. They were
   `missing` and keeps its items until it is back or removed. `--once` reads now and never again.
 - **Dated by the last commit** (KB6.6, R-KB-18; built 2026-12-14). In a git root, a file's
   item is dated by the last commit of what is checked out that changed it: one `git log
-  --no-merges --relative --name-only` over the newest 5,000 commits per pass
-  (`ptyro_git::Git::file_dates`), path → time, newest first. A file whose text is not what
+  --no-merges --relative --name-only` over the newest 5,000 commits
+  (`ptyro_git::Git::file_dates`), path → time, newest first, run again only when `HEAD` moved
+  (the dates are kept per root, in memory, by the commit they are of), and never for a pass
+  that reads no file (a checkout kept as it was, below) or for `ingest`'s plan. In a shallow
+  clone the boundary commits (`.git/shallow`) date nothing: such a commit holds every file it
+  had, changed or not (*review, 2026-12-14*). A file whose text is not what
   `HEAD` has (`git diff --name-only --relative HEAD`, staged or not: `changed_files`), or that
   none of those commits touched, takes its own time. The date is in the file's cursor, so a
   commit that changes it reads that file again, and every file is read once more after the
   upgrade. `since:`, `before:` and the history then place a document on the day it changed, not
-  the day it was read.
+  the day it was read. A file dated anew with the same text has its pieces and their vectors'
+  copy dated anew with it, so `since:`/`before:` (which go by a piece's date) agree with the
+  item's (*review*).
 - **Read on its default branch only** (KB6.4, R-KB-16, `kb.default_branch_only`, on; built
   2026-12-14; owner, 2026-12-14: unpushed commits are fine, no "level with origin"). A pass
   over a git root looks at the branch its checkout is on and the default one
-  (`Git::default_branch`: `origin/HEAD`, else `main`/`master`, else the current branch). On
+  (`Git::default_branch`: `origin/HEAD`, else `main`/`master`, else the current branch). Where
+  the remote never said its `HEAD` (`Git::told_default_branch` is none), the note says the
+  default is a guess and offers `git remote set-head origin -a` (*review*). On
   another branch, or a detached head, it reads no file and removes none: what was read on the
   default branch stays, and the root says "on feat/x: kept as of main, 2h ago"
   (`facts.off_branch`). A root never read on its default branch (`facts.branch_read_ms` is
   none) reads its files' **names** only, and says "on side: only its files' names are read
   until it is on main"; back on it, every file is read (the cursor's `p` marks a name-only
   read). Commits are read from the default branch's own ref as before. Off, a branch is read
-  as it is.
+  as it is, and is still not read *on its default branch*: `branch_read_ms` is set only by a
+  pass on the default branch, whatever the setting. A root an older ptyro read whole (a file
+  item whose cursor has no date) counts as read there: off it, its text is kept, never cut down
+  to names, and `branch_read_ms` takes its last pass's time (*review*).
 - **A removal that waits** (KB6.7, R-KB-19; built 2026-12-14). A pass that would delete more
-  than 50 files' items of a root (`WAIT_OVER`), and more than a quarter of them, deletes none,
-  and the root says "waiting to remove N files: `ptyro kb sync NAME --confirm-removal`"
+  than 50 files' items of a root (`WAIT_OVER`), and more than a quarter of them, deletes none
+  of those whose file is **gone from the disk** (what your rules or a project's own file now
+  leave out, and all of a project that keeps itself out, goes at once: *review*),
+  and the root says "waiting to remove N files that went from the disk, until you confirm it"
+  (no command in it: the daemon's words are every client's, each offers its own way)
   (`facts.waiting`). What is new or changed is read meanwhile. `KbSync.confirm_removal`
   (1.69; `kb sync --confirm-removal`, `p`/`kb.confirm` in the TUI's Sources, Remove the N that
-  went… on the web) sets `facts.confirmed` on the roots named (or every one that waits), and
-  their next pass removes them and spends it. A root whose folder is gone is `missing`, as
+  went… on the web) sets `facts.confirmed`, with how many waited (`facts.confirmed_of`), on the
+  roots named (or every one that waits), and their next pass removes them and spends it. A
+  pass that would remove more than twice that, and more than 50 over it
+  (`RootFacts::confirms`), waits again instead. A root whose folder is gone is `missing`, as
   before. Confirming needs `full` from a device and is refused to an agent's session.
 - **What the passes keep** is in the root's `options` JSON, beside your options, as
   `RootFacts` (`placed`, `held`, `owner`, `branch_read_ms`, `off_branch`, `waiting`,
-  `confirmed`; no migration). A request's options never set them (`RootOptions::chosen`).
+  `confirmed`, `confirmed_of`; no migration). A request's options never set them
+  (`RootOptions::chosen`). Every change to a root's row that is not a whole new root (a pass's
+  end, a placement, a confirmation) reads and writes it in one step (`KbDb::update_root`), so
+  none is lost to another made meanwhile (*review*). A root of a kind a newer ptyro made reads
+  as `RootKind::Other`: listed, never read or written.
 - **Not in KB3:** web pages, PDFs, Office files, images (§25.18).
 
 #### 25.6.4 Notes (KB2; built 2026-11-20: what differs is in §25's "As built" list)
@@ -11572,10 +11592,18 @@ One search, used by `ptyro recall`, the Library, the web and the agents' `recall
     the profile whose `match` rules (§11) take its remote and its path, as a session started
     there would (`profile::claimants`). One that no profile's rules take, or several do, is
     **held**: its items carry the profile `(held)` (`kb::HELD`), which no profile is called,
-    so no agent's search, no profile's lens and no profile's `KbRoots` holds them; you see
-    them, marked. With one profile (only `default`), nothing is held. `all` is every
+    so no agent's search, no profile's lens and no agent's `KbRoots` holds them, not even
+    under `kb.scope = "all"` (`KbFilter`/`ItemFilter::no_held`, `KbScope::sees`); you see
+    them, marked, and your `KbRoots` lists them under any profile's lens (to place them). With one profile (only `default`), nothing is held. `all` is every
     profile's, as before, by your choice. When a root's placement changes, its items and
-    their vectors' copy change hands at once (`KbDb::restamp_root`), nothing read again. The
+    their vectors' copy change hands at once (`KbDb::restamp_root`), nothing read again,
+    unless its text was redacted with one profile's secrets and now more see it (from a
+    profile to another, to `all` or to held): then its files' cursors and its newest commit
+    are dropped and its next pass reads it all again, redacted for whoever sees it now (held
+    and `all` are redacted with every profile's). A placement made while a pass reads the root
+    catches up when the pass ends: what it wrote under its old stamp changes hands then
+    (*review*). A root read `--once` is placed again whenever every root is looked at, and
+    placing it reads nothing again but for that redaction. The
     pass places a root before it reads it, and `ingest` places it before it answers, so the
     first answer says "held: …". Its note says why and how (`held: no profile's rules
     (`match`) take it, so no agent sees it (`ptyro kb place NAME PROFILE` or `all`)`);

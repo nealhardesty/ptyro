@@ -82,10 +82,12 @@ impl Git {
     /// When each file under `dir` was last changed by a commit of what is checked out: its
     /// path inside `dir` (with `/`) → the commit's time, from the newest `max` commits that
     /// changed something there (SPEC §25.6.3, KB6.6). A file none of them touched is not in
-    /// it. Empty for a repository with no commit.
+    /// it. Empty for a repository with no commit. In a shallow clone, the oldest commits it
+    /// has (its boundary) date nothing: such a commit holds every file it had, changed or
+    /// not.
     pub fn file_dates(&self, dir: &Path, max: usize) -> HashMap<String, u64> {
         let n = format!("-n{max}");
-        let format = format!("--format={RECORD}%ct");
+        let format = format!("--format={RECORD}%H %ct");
         let args = [
             "-c",
             "core.quotePath=false",
@@ -100,7 +102,25 @@ impl Git {
             ".",
         ];
         let Ok(out) = self.run(dir, &args) else { return HashMap::new() };
-        parse_dates(&out)
+        parse_dates(&out, &self.shallow_boundary(dir))
+    }
+
+    /// The commits a shallow clone's history stops at (none in a whole one).
+    pub fn shallow_boundary(&self, dir: &Path) -> HashSet<String> {
+        let shallow = self
+            .run(dir, &["rev-parse", "--is-shallow-repository"])
+            .is_ok_and(|o| o.trim() == "true");
+        if !shallow {
+            return HashSet::new();
+        }
+        let Ok(file) =
+            self.run(dir, &["rev-parse", "--path-format=absolute", "--git-path", "shallow"])
+        else {
+            return HashSet::new();
+        };
+        std::fs::read_to_string(file.trim())
+            .map(|t| crate::lines(&t).map(|l| l.trim().to_owned()).collect())
+            .unwrap_or_default()
     }
 
     /// The files under `dir` whose text is not what the checked-out commit has: changed,
@@ -114,11 +134,18 @@ impl Git {
 }
 
 /// [`Git::file_dates`]' output: newest first, so a path's first commit is its last change.
-pub fn parse_dates(out: &str) -> HashMap<String, u64> {
+/// The commits of `boundary` date nothing.
+pub fn parse_dates(out: &str, boundary: &HashSet<String>) -> HashMap<String, u64> {
     let mut dates = HashMap::new();
     for record in out.split(RECORD) {
         let mut lines = crate::lines(record);
-        let Some(at) = lines.next().and_then(|l| l.trim().parse::<u64>().ok()) else { continue };
+        let Some((sha, at)) = lines.next().and_then(|l| l.trim().split_once(' ')) else {
+            continue;
+        };
+        let Ok(at) = at.parse::<u64>() else { continue };
+        if boundary.contains(sha) {
+            continue;
+        }
         for f in lines.map(str::trim).filter(|f| !f.is_empty()) {
             dates.entry(f.to_owned()).or_insert(at.saturating_mul(1000));
         }

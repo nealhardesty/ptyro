@@ -54,6 +54,40 @@ macro_rules! words {
             }
         }
     };
+    // The same, with a last variant that stands for any word this version doesn't know (a
+    // newer daemon's, or a newer client's): read, it is that one, never an error.
+    ($(#[$doc:meta])* $name:ident { $($(#[$vdoc:meta])* $variant:ident => $word:literal),+ $(,)? } else $(#[$odoc:meta])* $other:ident => $oword:literal) => {
+        $(#[$doc])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        pub enum $name {
+            $($(#[$vdoc])* $variant,)+
+            $(#[$odoc])*
+            #[serde(other)]
+            $other,
+        }
+
+        impl $name {
+            /// Every one this version knows (not the stand-in).
+            pub const ALL: &'static [$name] = &[$($name::$variant),+];
+
+            /// The word stored for it.
+            pub fn as_str(self) -> &'static str {
+                match self { $($name::$variant => $word,)+ $name::$other => $oword }
+            }
+
+            /// The kind a stored word names: one this version doesn't know is the stand-in.
+            pub fn parse(word: &str) -> Option<Self> {
+                Some(match word { $($word => $name::$variant,)+ _ => $name::$other })
+            }
+        }
+
+        impl std::fmt::Display for $name {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str(self.as_str())
+            }
+        }
+    };
 }
 
 pub mod offer;
@@ -138,7 +172,9 @@ words! {
         /// A GitHub account's repositories (`ptyro ingest gh:OWNER`, 1.69, §25.6.6): it reads
         /// no file of its own; each repository it lists is a `folder` root under it.
         Account => "account",
-    }
+    } else
+    /// A kind a newer ptyro made: listed, never read or written by this one.
+    Other => "other"
 }
 
 words! {
@@ -372,7 +408,24 @@ pub struct RootFacts {
     /// You confirmed the removal: the next pass makes it.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub confirmed: bool,
+    /// How many were waiting when you confirmed: a pass that would remove many more than
+    /// that waits again (`0`: any number, as a confirmation made before this was kept).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub confirmed_of: u64,
 }
+
+impl RootFacts {
+    /// Whether a confirmation covers removing `gone` items: up to twice what was waiting
+    /// when it was given, and never fewer than [`WAIT_SLACK`] more.
+    pub fn confirms(&self, gone: u64) -> bool {
+        self.confirmed
+            && (self.confirmed_of == 0
+                || gone <= self.confirmed_of.saturating_mul(2).max(self.confirmed_of + WAIT_SLACK))
+    }
+}
+
+/// See [`RootFacts::confirms`].
+pub const WAIT_SLACK: u64 = 50;
 
 fn is_zero(n: &u64) -> bool {
     *n == 0
@@ -630,6 +683,30 @@ mod tests {
             assert_eq!(root_word(name, "R1"), "R1", "{name:?}");
         }
         assert_eq!(root_word("it's", ""), "");
+    }
+
+    /// A kind of root a newer ptyro made is read as one this version doesn't know, by the
+    /// wire and by the file: never an error that hides every root.
+    #[test]
+    fn a_root_of_a_kind_not_known_yet_is_still_read() {
+        let kind: RootKind = serde_json::from_str("\"bucket\"").unwrap();
+        assert_eq!(kind, RootKind::Other);
+        assert_eq!(RootKind::parse("bucket"), Some(RootKind::Other));
+        assert_eq!(RootKind::parse("account"), Some(RootKind::Account));
+        assert!(!RootKind::ALL.contains(&RootKind::Other));
+        let info: RootFacts = serde_json::from_str(r#"{"confirmed":true}"#).unwrap();
+        assert!(info.confirms(1_000_000), "a confirmation of before says no number");
+    }
+
+    /// A confirmation covers about what was waiting, not a pass that would remove far more.
+    #[test]
+    fn a_confirmation_covers_what_was_waiting() {
+        let f = RootFacts { confirmed: true, confirmed_of: 60, ..RootFacts::default() };
+        assert!(f.confirms(60) && f.confirms(110) && f.confirms(120));
+        assert!(!f.confirms(121));
+        let f = RootFacts { confirmed: true, confirmed_of: 1_000, ..RootFacts::default() };
+        assert!(f.confirms(2_000) && !f.confirms(2_001));
+        assert!(!RootFacts { confirmed_of: 10, ..RootFacts::default() }.confirms(1));
     }
 
     #[test]

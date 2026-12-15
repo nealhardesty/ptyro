@@ -375,7 +375,7 @@ impl Daemon {
             {
                 Err(Error::new(
                     ErrorCode::PermissionDenied,
-                    "an agent's session doesn't say whose agents see a root, or confirm what is removed of one: the user does, with `ptyro kb place` and `ptyro kb sync --confirm-removal`",
+                    "an agent's session doesn't say whose agents see a root, or confirm what is removed of one: the user does",
                 ))
             }
             Request::KbSync { roots, machine: _, confirm_removal } => {
@@ -389,7 +389,7 @@ impl Daemon {
                 self.kb_place_root(&root, &profile).await
             }
             Request::KbRoots { machine: _, profile: _ } => {
-                Ok(Reply::KbRoots { roots: self.kb_roots(scope).await? })
+                Ok(Reply::KbRoots { roots: self.kb_roots(scope, agent).await? })
             }
             // What is read, and what is dropped, is yours to say: an agent's session could
             // read another profile's folder in, or drop what you chose to keep.

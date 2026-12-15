@@ -1070,3 +1070,103 @@ async fn home_finds_the_note_that_says_what_is_next() {
     assert_eq!(item.uri, "note://_all/infra/b");
     assert_eq!(line, "Rotate the cert before December.");
 }
+
+/// A document dated anew (KB6.6: the same text, now committed): its item, its pieces and their
+/// vectors all take the new date, in both the unchanged path and when some of its pieces stay;
+/// and a root that changes hands takes its vectors along.
+#[tokio::test]
+async fn a_document_dated_anew_dates_its_pieces_and_their_vectors() {
+    let db = KbDb::open_in_memory().unwrap();
+    db.put_root(root("r1", "outer", "/work")).await.unwrap();
+    let at = |text: &str, ms: u64| {
+        let mut s = Source::new(
+            ItemKind::File,
+            "file:///work/a.md",
+            Body::Markdown { name: "a.md".into(), text: text.into(), at_ms: ms },
+        );
+        s.cursor = Some(serde_json::json!({ "at": ms }));
+        let mut p = plan(s);
+        p.stamp.root = Some("r1".into());
+        p
+    };
+    let v1 = "# One\n\nalpha text\n\n# Two\n\nbravo text\n";
+    let w = db.write(at(v1, 10)).await.unwrap();
+    let item = w.item.clone();
+    let seqs: Vec<i64> =
+        db.chunks(item.clone(), 0, 0).await.unwrap().iter().map(|c| c.seq).collect();
+    let it = item.clone();
+    db.call(move |c| {
+        for seq in seqs {
+            c.execute(
+                "INSERT INTO chunk_vec (seq, item, kind, at_ms, model, vec) VALUES (?1, ?2, 'text', 10, 'm', x'00')",
+                params![seq, it],
+            )?;
+        }
+        Ok(())
+    })
+    .await
+    .unwrap();
+    let dates = |db: &KbDb, item: String| {
+        let db = db.clone();
+        async move {
+            db.call(move |c| {
+                let a: Vec<i64> = c
+                    .prepare("SELECT at_ms FROM chunk WHERE item = ?1 ORDER BY idx")?
+                    .query_map([&item], |r| r.get(0))?
+                    .collect::<rusqlite::Result<_>>()?;
+                let b: Vec<i64> = c
+                    .prepare("SELECT at_ms FROM chunk_vec WHERE item = ?1 ORDER BY seq")?
+                    .query_map([&item], |r| r.get(0))?
+                    .collect::<rusqlite::Result<_>>()?;
+                Ok((a, b))
+            })
+            .await
+            .unwrap()
+        }
+    };
+    // The same text at another date: unchanged, and dated anew throughout.
+    assert_eq!(db.write(at(v1, 20)).await.unwrap().outcome, Outcome::Unchanged);
+    assert_eq!(dates(&db, item.clone()).await, (vec![20, 20], vec![20, 20]));
+    // One section changed: the one that stays takes the new date, and its vector too.
+    let v2 = "# One\n\nalpha text\n\n# Two\n\nbravo changed\n";
+    db.write(at(v2, 30)).await.unwrap();
+    let (pieces, vecs) = dates(&db, item.clone()).await;
+    assert_eq!(pieces, vec![30, 30]);
+    assert_eq!(vecs, vec![30], "the kept piece's vector (the changed one's went)");
+    // Placed elsewhere: its vectors change hands with it.
+    assert_eq!(db.restamp_root("r1".into(), Some("home".into()), false).await.unwrap(), 1);
+    assert!(db.root_items("r1".into()).await.unwrap()[0].cursor.is_some(), "not read again");
+    let it = item.clone();
+    let whose: Vec<Option<String>> = db
+        .call(move |c| {
+            Ok(c.prepare("SELECT profile FROM chunk_vec WHERE item = ?1")?
+                .query_map([it], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?)
+        })
+        .await
+        .unwrap();
+    assert_eq!(whose, vec![Some("home".to_owned())]);
+    // Placed for more profiles than its text was redacted for: read again, commits too.
+    db.update_root("r1".into(), |r| r.head = Some("abc".into())).await.unwrap();
+    assert_eq!(db.restamp_root("r1".into(), None, true).await.unwrap(), 1);
+    assert_eq!(db.root_items("r1".into()).await.unwrap()[0].cursor, None);
+    assert_eq!(db.root("r1".into()).await.unwrap().unwrap().head, None);
+}
+
+/// A root's row changed in one step: what is not changed is as it is now, not as it was read.
+#[tokio::test]
+async fn a_root_is_changed_in_one_step() {
+    let db = KbDb::open_in_memory().unwrap();
+    db.put_root(root("r1", "outer", "/work")).await.unwrap();
+    let stale = db.root("r1".into()).await.unwrap().unwrap();
+    db.update_root("r1".into(), |r| r.options.facts.waiting = 7).await.unwrap();
+    let (now, was) = db
+        .update_root("r1".into(), |r| std::mem::replace(&mut r.options.facts.confirmed, true))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!was);
+    assert_eq!((now.options.facts.waiting, now.options.facts.confirmed), (7, true));
+    assert_eq!(stale.options.facts.waiting, 0);
+    assert!(db.update_root("nope".into(), |_| {}).await.unwrap().is_none());
+}

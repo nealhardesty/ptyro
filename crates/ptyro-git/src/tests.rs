@@ -689,7 +689,40 @@ fn files_dated_by_their_last_commit() {
     assert!(changed.contains("b.txt") && changed.contains("docs/a.md"), "{changed:?}");
     assert_eq!(f.git.changed_files(&f.root.join("docs")).into_iter().collect::<Vec<_>>(), ["a.md"]);
     assert!(f.git.file_dates(&f.base, 10).is_empty(), "not a repository");
-    assert!(log::parse_dates("junk\x1enot a time\nx\n").is_empty());
+    assert!(
+        log::parse_dates("junk\x1enot a time\nx\n", &std::collections::HashSet::new()).is_empty()
+    );
+    assert!(f.git.shallow_boundary(&f.root).is_empty(), "a whole clone");
+
+    // A shallow clone: its boundary commit holds every file, and dates none of them.
+    let shallow = f.base.join("shallow");
+    let url = format!("file://{}", f.root.display());
+    f.git.run(&f.base, &["clone", "-q", "--depth", "1", &url, &shallow.to_string_lossy()]).unwrap();
+    let edge = f.git.shallow_boundary(&shallow);
+    assert_eq!(edge.len(), 1, "{edge:?}");
+    assert!(f.git.file_dates(&shallow, 100).is_empty(), "the boundary dates nothing");
+    std::fs::write(shallow.join("b.txt"), "after the clone\n").unwrap();
+    let mut c = std::process::Command::new("git");
+    c.current_dir(&shallow).args(["commit", "-q", "-am", "later"]);
+    for (k, v) in f.git.env.iter().flatten() {
+        c.env(k, v);
+    }
+    c.env("GIT_COMMITTER_DATE", "2025-01-01T00:00:00Z")
+        .env("GIT_AUTHOR_DATE", "2025-01-01T00:00:00Z");
+    assert!(c.output().unwrap().status.success());
+    let dates = f.git.file_dates(&shallow, 100);
+    assert_eq!(dates.keys().collect::<Vec<_>>(), ["b.txt"], "a commit after it does");
+}
+
+/// The default branch the remote told, apart from a guess.
+#[test]
+fn the_default_branch_told_or_guessed() {
+    let f = fixture();
+    assert_eq!(f.git.told_default_branch(&f.root).as_deref(), Some("main"), "a clone's");
+    // Its remote's HEAD never said: the default branch is a guess.
+    f.git.run(&f.root, &["remote", "set-head", "origin", "-d"]).unwrap();
+    assert_eq!(f.git.told_default_branch(&f.root), None);
+    assert_eq!(f.git.default_branch(&f.root).as_deref(), Some("main"), "guessed");
 }
 
 /// Two checkouts of one history share their root commits, wherever they live; an unrelated

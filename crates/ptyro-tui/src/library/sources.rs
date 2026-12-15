@@ -341,6 +341,7 @@ pub(super) fn draw_root(app: &App, f: &mut Frame<'_>, area: Rect, l: &Library) {
         (RootKind::Folder, _) => "a folder you gave",
         (RootKind::File, _) => "a file you gave",
         (RootKind::Account, _) => "a GitHub account: each of its repositories, cloned and read",
+        (RootKind::Other, _) => "a kind of root a newer ptyro made, which this one doesn't read",
     };
     lines.push(fact("it is", kind.to_owned()));
     if let Some(g) = &r.root.options.github {

@@ -55,6 +55,8 @@ impl KbScope {
 
     pub(super) fn sees(&self, i: &KbItem) -> bool {
         self.profile.as_ref().is_none_or(|p| i.profile.as_ref().is_none_or(|ip| ip == p))
+            // (What is held is nobody's: not even under `kb.scope = "all"`, KB6.5.)
+            && i.profile.as_deref() != Some(ptyro_core::kb::HELD)
             && self.workspace.as_ref().is_none_or(|w| i.workspace.as_ref() == Some(w))
             // (Its own session's item is never shown to it; a note it wrote there is.)
             && (self.session.is_none() || i.session != self.session || i.kind == ItemKind::Note)
@@ -164,6 +166,7 @@ impl Daemon {
             project: project.clone(),
             root: root.clone(),
             profile: scope.and_then(|s| s.profile.clone()),
+            no_held: scope.is_some(),
             workspace: scope.and_then(|s| s.workspace.clone()).or(workspace.clone()),
             agent: q.agent.clone(),
             writer: q.wrote.as_deref().map(|w| match w {
@@ -327,6 +330,7 @@ impl Daemon {
                 kinds,
                 project,
                 profile: scope.and_then(|s| s.profile.clone()),
+                no_held: scope.is_some(),
                 session: of.session,
                 worktree: of.worktree,
                 writer: of.writer,

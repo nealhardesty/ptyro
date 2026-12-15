@@ -155,6 +155,8 @@ pub struct ItemFilter {
     pub project: Option<String>,
     /// That profile's items and those of no profile (the wall, §25.9). `None`: everyone's.
     pub profile: Option<String>,
+    /// Nothing held (a model's caller, whatever its wall: §25.9, KB6.5).
+    pub no_held: bool,
     pub root: Option<String>,
     /// A ptyro session's id.
     pub session: Option<String>,
@@ -604,6 +606,9 @@ impl KbDb {
             if let Some(p) = f.profile {
                 arg(&mut sql, " AND (profile = ? OR profile IS NULL)", Box::new(p));
             }
+            if f.no_held {
+                arg(&mut sql, " AND profile IS NOT ?", Box::new(ptyro_core::kb::HELD));
+            }
             if let Some(r) = f.root {
                 arg(&mut sql, " AND root = ?", Box::new(r));
             }
@@ -902,33 +907,27 @@ impl KbDb {
 
     /// Add a root, or write all of an existing one's row again (by its id).
     pub async fn put_root(&self, root: KbRoot) -> Result<()> {
+        self.call(move |db| put_root(db, &root)).await
+    }
+
+    /// Change a root's row as it is now, in one step: nothing written between the read and
+    /// the write is lost (a pass that ends while you place or confirm the root). Returns the
+    /// row as written and what `change` said, `None` when there is no such root.
+    pub async fn update_root<R: Send + 'static>(
+        &self,
+        id: String,
+        change: impl FnOnce(&mut KbRoot) -> R + Send + 'static,
+    ) -> Result<Option<(KbRoot, R)>> {
         self.call(move |db| {
-            db.execute(
-                "INSERT INTO root (id, name, kind, path, project, profile, options, head, state,
-                                   error, added_at, synced_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
-                 ON CONFLICT(id) DO UPDATE SET
-                   name = excluded.name, kind = excluded.kind, path = excluded.path,
-                   project = excluded.project, profile = excluded.profile,
-                   options = excluded.options, head = excluded.head, state = excluded.state,
-                   error = excluded.error, added_at = excluded.added_at,
-                   synced_at = excluded.synced_at",
-                params![
-                    root.id,
-                    root.name,
-                    root.kind.as_str(),
-                    root.path,
-                    root.project,
-                    root.profile,
-                    serde_json::to_string(&root.options)?,
-                    root.head,
-                    root.state.as_str(),
-                    root.error,
-                    root.added_ms.map(|t| t as i64),
-                    root.synced_ms.map(|t| t as i64),
-                ],
-            )?;
-            Ok(())
+            let tx = db.transaction()?;
+            let found = tx
+                .query_row(&format!("SELECT {ROOT_COLS} FROM root WHERE id = ?1"), [&id], root_row)
+                .optional()?;
+            let Some(mut root) = found else { return Ok(None) };
+            let said = change(&mut root);
+            put_root(&tx, &root)?;
+            tx.commit()?;
+            Ok(Some((root, said)))
         })
         .await
     }
@@ -936,12 +935,28 @@ impl KbDb {
     /// Give every item of a root another profile (`None`: every profile's), with its vectors'
     /// copy, in one transaction: a root placed, held or placed again changes hands without
     /// being read again (KB6.5). Returns how many items changed.
-    pub async fn restamp_root(&self, root: String, profile: Option<String>) -> Result<usize> {
+    ///
+    /// `reread`: what was read of it is read again by its next pass (its files' cursors and
+    /// its newest commit go), so that its text is redacted for whoever sees it now.
+    pub async fn restamp_root(
+        &self,
+        root: String,
+        profile: Option<String>,
+        reread: bool,
+    ) -> Result<usize> {
         self.call(move |db| {
             let tx = db.transaction()?;
+            if reread {
+                tx.execute(
+                    "UPDATE item SET cursor = NULL WHERE root = ?1 AND kind != 'commit'",
+                    [&root],
+                )?;
+                tx.execute("UPDATE root SET head = NULL WHERE id = ?1", [&root])?;
+            }
             tx.execute(
                 "UPDATE chunk_vec SET profile = ?2
-                 WHERE item IN (SELECT id FROM item WHERE root = ?1)",
+                 WHERE seq IN (SELECT c.seq FROM chunk c JOIN item i ON c.item = i.id
+                               WHERE i.root = ?1)",
                 params![root, profile],
             )?;
             let n = tx.execute(
@@ -1382,6 +1397,35 @@ type Was = (
     Option<String>,
 );
 
+fn put_root(db: &Connection, root: &KbRoot) -> Result<()> {
+    db.execute(
+        "INSERT INTO root (id, name, kind, path, project, profile, options, head, state,
+                           error, added_at, synced_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+         ON CONFLICT(id) DO UPDATE SET
+           name = excluded.name, kind = excluded.kind, path = excluded.path,
+           project = excluded.project, profile = excluded.profile,
+           options = excluded.options, head = excluded.head, state = excluded.state,
+           error = excluded.error, added_at = excluded.added_at,
+           synced_at = excluded.synced_at",
+        params![
+            root.id,
+            root.name,
+            root.kind.as_str(),
+            root.path,
+            root.project,
+            root.profile,
+            serde_json::to_string(&root.options)?,
+            root.head,
+            root.state.as_str(),
+            root.error,
+            root.added_ms.map(|t| t as i64),
+            root.synced_ms.map(|t| t as i64),
+        ],
+    )?;
+    Ok(())
+}
+
 fn write(db: &mut Connection, p: &Plan, origin: &str) -> Result<Written> {
     let tx = db.transaction()?;
     let found: Option<Was> = tx
@@ -1435,6 +1479,16 @@ fn write(db: &mut Connection, p: &Plan, origin: &str) -> Result<Written> {
                         p.ended_ms.map(|t| t as i64)
                     ],
                 )?;
+                // Its pieces take the new date too, in both copies: a search's `since:` and
+                // `before:`, and a hit's date, go by theirs. (The same text, so the same
+                // pieces in the same places.)
+                for (idx, c) in p.chunks.iter().enumerate() {
+                    tx.prepare_cached(
+                        "UPDATE chunk SET at_ms = ?3 WHERE item = ?1 AND idx = ?2 AND at_ms != ?3",
+                    )?
+                    .execute(params![id, idx as i64, c.at_ms as i64])?;
+                }
+                vec_dates(&tx, &id)?;
                 tx.commit()?;
             }
             return Ok(done(id, Outcome::Unchanged));
@@ -1618,6 +1672,7 @@ fn replace(tx: &Connection, chunks: &[Part], w: &mut Written) -> Result<()> {
     // A kept row that moves waits below zero until the new rows are in, so that no two rows
     // ever hold one place.
     let mut moved = false;
+    let mut dated = false;
     for (idx, (kept, c)) in keep.iter().zip(chunks).enumerate() {
         let idx = idx as i64;
         if let Some((seq, old)) = kept {
@@ -1626,6 +1681,13 @@ fn replace(tx: &Connection, chunks: &[Part], w: &mut Written) -> Result<()> {
                 tx.prepare_cached("UPDATE chunk SET idx = ?2, at_ms = ?3 WHERE seq = ?1")?
                     .execute(params![seq, -idx - 1, c.at_ms as i64])?;
                 moved = true;
+                dated = true;
+            } else {
+                // (A piece that stays takes the item's new date as well.)
+                dated |= tx
+                    .prepare_cached("UPDATE chunk SET at_ms = ?2 WHERE seq = ?1 AND at_ms != ?2")?
+                    .execute(params![seq, c.at_ms as i64])?
+                    > 0;
             }
         }
     }
@@ -1638,6 +1700,20 @@ fn replace(tx: &Connection, chunks: &[Part], w: &mut Written) -> Result<()> {
     if moved {
         tx.execute("UPDATE chunk SET idx = -idx - 1 WHERE item = ?1 AND idx < 0", [&item])?;
     }
+    if dated {
+        vec_dates(tx, &item)?;
+    }
+    Ok(())
+}
+
+/// An item's vectors take their pieces' dates: a search by meaning filters on its own copy.
+fn vec_dates(tx: &Connection, item: &str) -> Result<()> {
+    tx.prepare_cached(
+        "UPDATE chunk_vec SET at_ms = (SELECT c.at_ms FROM chunk c WHERE c.seq = chunk_vec.seq)
+         WHERE seq IN (SELECT seq FROM chunk WHERE item = ?1)
+           AND at_ms != (SELECT c.at_ms FROM chunk c WHERE c.seq = chunk_vec.seq)",
+    )?
+    .execute([item])?;
     Ok(())
 }
 
