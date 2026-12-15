@@ -101,7 +101,9 @@ impl Daemon {
             | Request::KbRecent { profile: Some(p), .. }
             | Request::KbNotes { profile: Some(p), .. }
             | Request::KbRoots { profile: Some(p), .. } => {
-                Some(KbScope { profile: Some(p.clone()), ..KbScope::default() })
+                // (`*`: an agent elsewhere that sees every profile, held items never.)
+                let profile = (p != ptyro_core::kb::EVERY_AGENT).then(|| p.clone());
+                Some(KbScope { profile, ..KbScope::default() })
             }
             _ => None,
         };
@@ -212,7 +214,11 @@ impl Daemon {
                     here: None,
                     machines: false,
                     machine: None,
-                    profile: scope.and_then(|s| s.profile.clone()),
+                    // An agent's wall goes with it: its profile, or (seeing every profile)
+                    // `*`, so that machine keeps held items from it too.
+                    profile: scope.map(|s| {
+                        s.profile.clone().unwrap_or_else(|| ptyro_core::kb::EVERY_AGENT.into())
+                    }),
                     session,
                     worktree,
                     by_profile: false,
@@ -238,7 +244,9 @@ impl Daemon {
                     if walled {
                         return Err(stays(&m));
                     }
-                    let profile = scope.and_then(|s| s.profile.clone());
+                    let profile = scope.map(|s| {
+                        s.profile.clone().unwrap_or_else(|| ptyro_core::kb::EVERY_AGENT.into())
+                    });
                     let req = Request::KbRead { addr, before, after, profile };
                     return match self.kb_far(&m, req).await? {
                         Reply::KbDoc { mut item, chunks, at, stale } => {

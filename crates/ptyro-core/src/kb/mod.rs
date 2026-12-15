@@ -380,6 +380,11 @@ pub const PLACE_ALL: &str = "all";
 /// The profile a held root's items carry (KB6.5): no profile is called that, so no agent's
 /// search and no profile's view holds them; you see them, marked held.
 pub const HELD: &str = "(held)";
+/// The profile an agent's search names when it asks another machine with no profile wall
+/// (`kb.scope = "all"`, 1.69, §25.11): every profile's items, never a held one. (An older
+/// machine takes it for a profile of that name and answers only what is no profile's:
+/// narrower, never wider.)
+pub const EVERY_AGENT: &str = "*";
 
 /// What the passes over a root found, kept in its options (1.69, SPEC §25.6.3).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

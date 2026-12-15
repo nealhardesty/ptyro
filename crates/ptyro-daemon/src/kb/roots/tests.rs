@@ -1273,6 +1273,8 @@ async fn a_root_read_once_is_placed_without_being_read() {
     assert!(d.kb_roots(Some(&all), true).await.unwrap().is_empty());
     let (it, _) = item(&d, &dir.join("a.md")).await.unwrap();
     assert!(!all.sees(&it), "a model under `kb.scope = all` sees nothing held");
+    // Nor does one on another machine, whose search comes here as `*` (§25.11).
+    assert!(found_as(&d, ptyro_core::kb::EVERY_AGENT, "fossa").await.is_empty());
 
     // Placed by you, from nobody's (redacted for every profile): nothing is read again.
     put_later(&dir, "a.md", "# A\n\nthe fossa, changed\n");
@@ -1281,6 +1283,7 @@ async fn a_root_read_once_is_placed_without_being_read() {
     let r = root_named(&d, "once").await;
     assert_eq!((r.seen_by.as_deref(), r.root.error), (Some("home"), None));
     assert_eq!(found_as(&d, "home", "fossa").await, ["a.md"]);
+    assert_eq!(found_as(&d, ptyro_core::kb::EVERY_AGENT, "fossa").await, ["a.md"], "placed: seen");
 
     // The rules change: another root read once is placed by them at the next look at every
     // root, and not read again.
