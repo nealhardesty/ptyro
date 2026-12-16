@@ -9,6 +9,8 @@
 
 **A terminal-native home for your coding agents.**
 
+**[Website](https://nealhardesty.github.io/ptyro/web/)** · [How it works](https://nealhardesty.github.io/ptyro/web/#tour) · [How it compares](https://nealhardesty.github.io/ptyro/web/#compare) · [Install](#install) · [Releases](https://github.com/nealhardesty/ptyro/releases)
+
 ptyro runs Claude Code, Codex, Antigravity and OpenCode side by side, each in its own git
 worktree, inside the terminal you already use. A background daemon owns every session, so you
 can detach, close the terminal or lose SSH, and the agents keep working. ptyro knows which agent
@@ -993,6 +995,7 @@ notifications, profiles and where ptyro keeps its files, is [`docs/config.md`](d
 
 | File | What's in it |
 |---|---|
+| [the website](https://nealhardesty.github.io/ptyro/web/) | The architecture tour, what survives what, screenshots, and a feature comparison with other agent tools (source: [`docs/web/`](docs/web/)) |
 | [`docs/commands.md`](docs/commands.md) | Every command, how to name sessions, and the exit codes |
 | [`docs/keys.md`](docs/keys.md) | Every key: prefix, sidebar, copy mode, mouse, rebinding |
 | [`docs/parity.md`](docs/parity.md) | Every command, and how to do it in the TUI and on the web |
