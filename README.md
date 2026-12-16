@@ -1055,6 +1055,7 @@ never raw `cargo`, so local runs and CI behave the same.
 | `make bench` / `make criterion` | emulator parse speed, daemon throughput, idle CPU, key latency (Linux) / micro-benchmarks (`target/criterion`) |
 | `make latency` (`ARGS=…`) | key → echo → frame round trip through a real daemon, p50/p99 |
 | `make soak` (`DURATION=10m`) | fake agents and shells with live upgrades; fails on leaks, stuck turns or lag |
+| `make site-serve` | serve the marketing site in `docs/web` (GitHub Pages: nealhardesty.github.io/ptyro/web/) at http://localhost:8099/web/ (`PORT=` changes it); GitHub Pages serves the same folder |
 | `make web` / `make web-check` | build the web app (needs Node) / check the committed `web/dist` matches (CI) |
 | `make dist` (`TRIPLE=…`) / `changelog` / `homebrew-formula` | release tarball + `.sha256` in `dist/` / regenerate `CHANGELOG.md` / render `dist/ptyro.rb` from the checksums |
 | `make sbom` | the software bill of materials (CycloneDX) from `Cargo.lock`: `dist/ptyro-<version>.cdx.json` |

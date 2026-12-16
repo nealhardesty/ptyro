@@ -19,6 +19,9 @@ Nothing here is a commitment. An idea becomes work only when it is promoted into
 **Last full sweep:** 2026-10-20 (ten parallel research passes, over 100 products and sources).
 **Last partial sweep:** 2026-11-11 (orchestration emphasis; one research pass, web only; the
 watchlist re-checked, 12 new entries, about 30 updated; see §II.6 and the Changelog).
+**Latest sweep:** 2026-12-16 (four parallel researchers using the authenticated `gh` CLI and the
+web: segments A–I, the herdr and tuios deep dives, the watchlist and the open claims; see §IV.4
+and the Changelog).
 **Next sweep due:** 2027-01 (see §IV.4 for the cadence).
 
 ---
@@ -27,7 +30,8 @@ watchlist re-checked, 12 new entries, about 30 updated; see §II.6 and the Chang
 
 - [How to use and maintain this document](#how-to-use-and-maintain-this-document)
 - [Executive summary](#executive-summary-2026-10-20) ·
-  [Addendum 2026-11-11](#addendum-2026-11-11-what-three-weeks-changed) · [Landscape map](#landscape-map)
+  [Addendum 2026-11-11](#addendum-2026-11-11-what-three-weeks-changed) ·
+  [Addendum 2026-12-16](#addendum-2026-12-16-what-five-weeks-changed) · [Landscape map](#landscape-map)
 - **Part I — Product catalogue:** A. TUI/tmux managers · B. GUI workspaces · C. Terminals & multiplexers
   (+ protocol landscape) · D. Cloud/async agents · E. Remote & mobile · F. Orchestration products ·
   G. Agent CLIs & adjacent tooling · H. Chat clients and conversation history ·
@@ -36,8 +40,9 @@ watchlist re-checked, 12 new entries, about 30 updated; see §II.6 and the Chang
 - **Deep dive — Windows and PowerShell:** DD3 (how others ship on Windows, platform facts, ptyro's Unix surface, design options, stages)
 - **Part II — Orchestration deep dive:** practitioners · research evidence · workflow engines ·
   coordination protocols · synthesis (recipe primitives, `ptyro mcp`, mailbox, delivery, M10) ·
-  [II.6 What changed, 2026-11 sweep](#ii6-what-changed-2026-11-sweep)
-- **Part III — Idea funnel:** Top 15 · full catalogue (R-ids, with the 2026-11 sweep's rows last) · not recommended
+  [II.6 What changed, 2026-11 sweep](#ii6-what-changed-2026-11-sweep) ·
+  [II.7 What changed, 2026-12 sweep](#ii7-what-changed-2026-12-sweep)
+- **Part III — Idea funnel:** Top 15 · full catalogue (R-ids, with the 2026-11 sweep's rows last, then four new rows from 2026-12-16) · not recommended
 - **Part IV — Watchlist, re-checks, SPEC §20 candidates, cadence, positioning** · Changelog
 
 ---
@@ -91,7 +96,7 @@ watchlist re-checked, 12 new entries, about 30 updated; see §II.6 and the Chang
 
 1. **The core idea is no longer rare.**
    - "A daemon that owns agent PTYs, one worktree per task, a status sidebar" now ships in **herdr**
-     (Rust, ≈45k★), **tuios**, **Claude Code's own agent view**, and every major GUI vendor (Codex
+     (Rust, ≈45k★ on 2026-10-20; 55.6k★ on 2026-12-16), **tuios**, **Claude Code's own agent view**, and every major GUI vendor (Codex
      app, Cursor 3, Copilot app, Antigravity 2.0, JetBrains Air, VS Code, Zed).
    - ptyro wins on the **combination**:
      - terminal-native over plain SSH;
@@ -128,7 +133,7 @@ watchlist re-checked, 12 new entries, about 30 updated; see §II.6 and the Chang
    - **Gemini CLI** was replaced by **Antigravity CLI** for consumer accounts on 2026-06-18.
 6. **The market is consolidating.** These shut down or were archived: BloopAI (Vibe Kanban),
    Roo Code, Terragon, Overstory (now Warren), Crystal (now Nimbalyst), and Omnara's mobile product
-   (pivoted). The durable niches are **vendor-neutral, self-hosted, terminal-native, multi-repo**,
+   (pivoted). (Since then: Conductor to Meta, Cursor to SpaceX, Jules closing; see the 2026-12-16 addendum.) The durable niches are **vendor-neutral, self-hosted, terminal-native, multi-repo**,
    which is where ptyro sits. Being open source with no service to shut down is a selling point.
 
 **Top 15 idea candidates** are in **§III.1**. The orchestration deep dive the owner asked for is
@@ -186,6 +191,77 @@ and the sources are in **§II.6**. Marks as everywhere: [V] the vendor's own pag
    real, identity per workspace, and a real terminal that outlives everything. 24 new ideas are
    in §III.2 "From the 2026-11 sweep".
 
+### Addendum (2026-12-16): what five weeks changed
+
+The summary and the 2026-11-11 addendum stand. This addendum records the 2026-12 sweep (four
+parallel researchers, the authenticated `gh` CLI and the web; detail in the segments, §II.7 and
+§IV). Marks as everywhere; star counts are GitHub API snapshots from 2026-12-16 unless marked.
+
+1. **The market kept consolidating, now at the top.**
+   - **Conductor was acquired by Meta** (reported 2026-11-04); sign-ups stopped, Conductor Cloud
+     shut on 2026-11-20, the desktop app is maintained "until early 2027" (B1) [V of reporting].
+   - **Cursor is owned by SpaceX** (closed 2026-08-14) and the app was **renamed Grok Build on
+     2026-11-30**; `@cursor` becomes `@Build` (B13) [V banner, S detail].
+   - **Google Jules winds down on 2026-12-31**, read-only since 2026-11-11 (D3) [V].
+   - Vibe Kanban is "sunsetting" yet ships weekly maintenance releases with security fixes (B5);
+     Ona's acquisition by OpenAI has no closing announcement [U]; `kimi-cli` was archived for a
+     successor (G11-G16).
+   - The durable claim is not "ptyro will outlive them" but that local ownership of sessions,
+     export, no account and no vendor relay are real selling points when a cloud-only product can
+     close in a year.
+2. **The "agent status through the terminal" lane closed fast, from the outside in.** The OSC 7501
+   spec is still rev 0.4 (2026-10-10), yet **tmux master** now exposes it as formats and forwards
+   it (unreleased 3.9), **Microsoft Intelligent Terminal** consumes it (C19), **herdr** has it on
+   master and in its preview, **Codex** emits it from main, Grok Build, Pi and Crush emit it, kitty
+   and cmux show it. ptyro's own consumption is table stakes; its edge is what the record cannot
+   carry (hook-derived confidence, precedence, worktree and PR state). Re-emitting one aggregate
+   record outward (R-STA-07) is now cheap and expected, and tmux does it per pane.
+3. **Phones and desktops are now first-class everywhere.** herdr has a native desktop app and free
+   iPhone, iPad and Android apps (but they cannot see TUI sessions) (A1); **T3 Code** (102,732★,
+   MIT, E11) ships desktop, web and native phone apps for any ACP agent with Tailscale, LAN and QR
+   pairing; Paseo (28.2k★) ships weekly; **cmux 2.0** (2026-12-16) adds an iPhone app in beta (README says TestFlight, cmux.com links the App Store), a
+   remote daemon and ACP chat tabs; Orca, Paradev, Jean, Nimbalyst, Amp and Antigravity all list
+   phone or remote-host features. ptyro's self-hosted phone access is **no longer unique**.
+4. **Orca is at 188,415★ and that is attention, not adoption** (B2). Three sources agree on the
+   number (API, orca.dev, Trendshift: +93,931 in 61 days, best day +3,299) and the plausible drivers
+   are a README pivot to "bots in your agent IDE", trending virality and a merge pace only agents
+   sustain (19,088 merged PRs in 61 days). **[U]:** star timestamps could not be sampled, so
+   inorganic stars cannot be ruled out; do not quote it as users.
+5. **The vendors keep absorbing the middle layer, and the worktree-safety lesson was validated.**
+   Claude Code 2.1.349: `claude agents --json` documented as the supported way to read state from outside (the feature is a research preview), 35 hook events
+   (count [U] ±1), a 64-subagent default, workflow resume, Projects in public beta on Team and
+   Enterprise. Codex 0.178.0: `agents` and `queue` Stable, `--worktree` documented, 14 hooks,
+   official memories. Claude fixed in 2.1.346 "deleting a background session also deletes a worktree
+   another session uses, with its uncommitted changes": ptyro's refusal to lose unpushed work is a
+   demonstrated differentiator, and Grok Build leaves cleanup entirely manual.
+6. **The knowledge-base niche is crowded.** claude-mem (123k★, no longer Claude-only), agentmemory
+   (31k★), funes (Hugging Face, hybrid search with a reranker, whose `recall` / `get` mirror
+   ptyro's), NeptuneMemory (AWS), Codex memories and Claude auto memory (section I). ptyro's claim
+   has to rest on sources the others lack, per-profile separation, private sessions, redaction at
+   one ingest function and the host it sits in.
+7. **Windows and WSL.** WSL stops a distro about 15 s after the last Windows-side client exits
+   (SPEC §20.10 measured it; Microsoft documents `instanceIdleTimeout` 15000 ms as the default). ptyro
+   holds WSL open itself while its daemon runs (`[daemon] hold_wsl`), so the survival promise holds
+   for ptyro; the default catches tools that do not hold it. Microsoft's own Intelligent Terminal
+   is a Windows-native agent terminal that consumes OSC 7501.
+8. **Where ptyro is behind, honestly.** No native desktop or phone app; no native Windows (WSL
+   only) while herdr, tuios, Orca, Amp, Emdash and Intelligent Terminal run natively; no plugin
+   system (herdr's 1,507 mods, Paseo, AoE); no chat-style UI, connectors or automations (Orca Bots,
+   Cursor `@Build`, Amp, Copilot); no team or funding against herdr's $6M seed; orchestration was
+   removed on 2026-11-17 while tuios, thurbox, AoE, Orchestrator.inc, CAO and the vendors ship it
+   weekly. Orca's pace sets a bar no hand-written project matches: compare on correctness and
+   safety, not features per week.
+9. **What still differs.** A real terminal and PTY for arbitrary programs (T3, Paseo, Happy and
+   TaroBird are thread UIs over structured protocols); identity profiles (none of the new entrants
+   shows them); CLI, TUI and web parity enforced in CI; refusing to lose work; a local knowledge
+   base tied to the host; and no account or relay on the easy path. Claims stay phrased as "found
+   none in the docs read".
+10. **Open in the other direction.** cmux 2.0's website says background processes survive quitting
+    the app while its repo README says they do not (C1): until re-tested, say ptyro's sessions
+    "survive without tmux or a vendor cloud", not "unlike cmux". The `ptyro mcp` server should be
+    checked against MCP 2026-07-28 (stateless, no `initialize`; R-AGT-12). Four new ideas are in
+    §III.2 (R-REM-17, R-REM-18, R-STA-08, R-AGT-12).
+
 ---
 
 ## Landscape map
@@ -193,10 +269,10 @@ and the sources are in **§II.6**. Marks as everywhere: [V] the vendor's own pag
 | Segment | What it is | Leaders (2026-10) | Threat to ptyro | Where ptyro wins |
 |---|---|---|---|---|
 | **A. TUI / tmux agent managers** | Terminal session managers for parallel agents | herdr, tuios, Claude agent view, claude-squad, AoE, agent-deck, workmux | **High.** herdr and tuios own PTYs too | Worktree lifecycle, profiles, review/PR, orchestration, `--json` parity |
-| **B. GUI agent workspaces** | Electron/Tauri/native apps: worktree per task, many agents | Conductor, Orca, Superset, Emdash, Codex app, Cursor 3, Claude desktop, Copilot app, Air | Medium (different users) | Terminal-native, detachable daemon, SSH, identity, no vendor lock-in |
-| **C. Terminals and multiplexers** | Emulators and muxes adding agent awareness | cmux, Rex, iTerm2 3.7, Zellij 0.44, tmux 3.8, Ghostty, Warp | Medium. "tmux + plugin" covers basic status | Agent model, worktrees, orchestration; processes survive (cmux's don't) |
-| **D. Cloud / async agents** | "Fire and forget, get a PR" | Codex cloud, Claude cloud, Jules, Copilot cloud agent, Cursor cloud, Devin, Amp, Factory | Medium. They own the post-PR loop | Local, any agent, real terminal, your subscriptions and keys |
-| **E. Remote / mobile companions** | Phone control of local agents | Claude Remote Control, Happy, Paseo, Happier, CloudCLI, CC Pocket | Medium. They ship today; ptyro's M9 is planned | Terminal fidelity for any program, vendor-neutral, profiles |
+| **B. GUI agent workspaces** | Electron/Tauri/native apps: worktree per task, many agents | Conductor (acquired by Meta, 2026-11-04), Orca (188k★), Superset (now Paradev), Emdash, Codex app, Cursor 3 (now Grok Build), Claude desktop, Copilot app, Air | Medium (different users) | Terminal-native, detachable daemon, SSH, identity, no vendor lock-in |
+| **C. Terminals and multiplexers** | Emulators and muxes adding agent awareness | cmux, Rex, iTerm2 3.7, Zellij 0.44, tmux 3.8, Ghostty, Warp | Medium. "tmux + plugin" covers basic status | Agent model, worktrees, orchestration; daemon-owned PTYs (cmux 2.0 claims the same: unverified, C1) |
+| **D. Cloud / async agents** | "Fire and forget, get a PR" | Codex cloud, Claude cloud, Jules (closing 2026-12-31), Copilot cloud agent, Cursor cloud, Devin, Amp, Factory | Medium. They own the post-PR loop | Local, any agent, real terminal, your subscriptions and keys |
+| **E. Remote / mobile companions** | Phone control of local agents | T3 Code (102k★), Claude Remote Control, Happy, Paseo, Happier, CloudCLI, CC Pocket | Medium. They ship today with native apps; ptyro's web app and pairing exist but its phone path is untested on a real phone | Terminal fidelity for any program, vendor-neutral, profiles |
 | **F. Orchestration** | Lead/worker, swarms, recipes, specs, task boards | Claude teams/workflows, Gas Town + beads, Ruflo, Composio AO, Goose, Spec Kit, Kiro | **High** for M7's novelty | Cross-vendor, policy, gates, verified-done, compare, multi-repo |
 | **G. Agent CLIs and adjacent tools** | The agents ptyro hosts; usage, sandbox, recording | Claude Code, Codex, Antigravity, OpenCode, Copilot, Droid; ccusage, sbx, srt, asciinema 3 | Integration surface, not competitors | — |
 
@@ -207,6 +283,14 @@ CLI now competes with segment A. And segment F gained a layer that sits *beside*
 than replacing it: coordination services over MCP or hooks (hcom, Concord MCP, fanout, F23–F24,
 A19). Star counts checked on 2026-11-11 are in the entries.
 
+**2026-12-16:** the map holds, with four shifts. Segment A now includes herdr's native desktop and
+phone apps (A1) and AoE's plugins (A5). Segment B lost its two best-known commercial names to
+acquisition or rebranding (Conductor to Meta, Cursor to Grok Build) and gained Orca at 188k★ (B2).
+Segment C is where the 2026-10 threat materialised: tmux master, Windows Terminal's fork
+(Intelligent Terminal) and kitty now carry OSC 7501, and cmux 2.0 contests the persistence claim.
+Segment E grew a clear leader by stars, T3 Code (E11). Segment I (knowledge bases) is no longer a
+niche. Segment F stays high-threat; ptyro does not compete on orchestration today.
+
 ---
 
 ## Part I — Product catalogue
@@ -214,7 +298,7 @@ A19). Star counts checked on 2026-11-11 are in the entries.
 ### A. Terminal/TUI and tmux-based agent session managers
 
 > **Headline (2026-10-20):** "own multiplexer, no tmux" is **no longer unique**. herdr (Rust,
-> ≈44.9k★, the segment leader), tuios (Go, 5.5k★) and initech already ship a daemon that owns
+> ≈44.9k★, the segment leader; 55.6k★ on 2026-12-16), tuios (Go, 5.5k★; 7.0k★ on 2026-12-16) and initech already ship a daemon that owns
 > PTYs with detach/reattach. ptyro must win on the *combination*: projects + worktree lifecycle +
 > profiles + hook/OSC status + CLI/`--json` parity + review → PR + orchestration + multi-repo.
 > Segment table stakes now: web/PWA approvals, Docker/Podman sandbox, fork-into-new-worktree, cost
@@ -228,21 +312,27 @@ A19). Star counts checked on 2026-11-11 are in the entries.
 > mapping should be written down (R-STA-01).
 
 #### A1. herdr
-> **Full deep dive: DD1.** Corrections from it: the license is resolved (AGPL → dual → **Apache-2.0** since 2026-07-22). herdr *does* manage git worktrees. Claude Code status comes from **screen manifests, not hooks**. herdr has **no OSC 7501** (users are requesting it) and no `error` state. It raised **$6M (Bessemer, YC F26)**.
+> **Full deep dive: DD1.** Corrections from it: the license is resolved (AGPL → dual → **Apache-2.0** since 2026-07-22). herdr *does* manage git worktrees. Claude Code status comes from **screen manifests, not hooks**. No stable herdr release has OSC 7501 and it has no `error` state; **OSC 7501 landed on master on 2026-12-05 (#6349) and ships in the preview build** (see the 2026-12-16 update). It raised **$6M (Bessemer, YC F26)**, confirmed from its own blog post dated 2026-09-08 [V 2026-12-16].
 
 - **URL:** https://github.com/herdrdev/herdr · https://herdr.dev
-- **Class:** agent-aware terminal multiplexer/runtime, own PTYs · Apache-2.0 per GitHub API [V] (a July 2026 source said AGPL + commercial — relicensing unverified) · "Herdr Cloud" waitlist
+- **Class:** agent-aware terminal multiplexer/runtime, own PTYs · Apache-2.0 per GitHub API [V] and, since 2026-12-16, per herdr.dev/about for the app, herdr-core and the TUI [V] (a July 2026 source said AGPL + commercial; the relicensing to Apache-2.0 is dated 2026-07-22) · "Herdr Cloud" waitlist (named as a next step in a 2026-09-07 post; no launch found by 2026-12-16 [U])
 - **Stack:** Rust single binary (~10 MB); repo contains `crates/ghostty-vt` (likely libghostty-based VT, inferred)
-- **Maturity [V 2026-10-20]:** 44,935★; v0.9.5 (2026-10-14); 380 open issues; #1 GitHub Trending ~2026-06-30 [S]; pre-1.0, largely solo [S]; site claims 1,789 community plugins.
-- **Update [V 2026-11-11]:** 50,256★ (GitHub API); still v0.9.5 (2026-10-14), so no release in four weeks, last push 2026-11-07; Apache-2.0. v0.9.4 (2026-10-13) added `herdr plugin update`, worktree groups that survive an unavailable checkout, and Windows notifications that jump to their pane; v0.9.2 let agents report their own resume command. The release notes name no OSC 7501, cloud or 1.0 (https://github.com/herdrdev/herdr/releases). The ecosystem keeps filling its gaps [S, awesome-agent-orchestrators 2026-11-11]: **Collie** (self-hosted phone PWA with push), **Roamgate** (browser/PWA client), **Perch** (macOS notch approvals that jump to a herdr pane), **herduck** (a derivative that groups sessions by the piece of work they serve).
-- **What it is:** background server keeps terminals alive across client exit and SSH drops; after reboot restores layout and resumes supported agent sessions (processes don't survive). tmux-style prefix + mouse; sidebar of workspaces → tabs → panes, each agent labelled working/blocked/idle/done; detects 22 agent CLIs; CLI + socket API so agents split panes, start and prompt other agents, wait on state; remote machines over SSH (`herdr machine add`, `herdr --remote ssh://…`) merged into one list; macOS, Linux, Windows (beta).
+- **Maturity [V 2026-10-20]:** 44,935★; v0.9.5 (2026-10-14); 380 open issues; #1 GitHub Trending ~2026-06-30 [S]; pre-1.0; site claimed 1,789 community plugins (a different count from the 1,507 mods herdr.dev shows on 2026-12-16, so not a drop). The earlier "largely solo [S]" is stale: a funded team exists (see the 2026-12-16 update).
+- **Update [V 2026-11-11]:** 50,256★ (GitHub API); still v0.9.5 (2026-10-14), so no stable release in four weeks; Apache-2.0. v0.9.4 (2026-10-13) added `herdr plugin update`, worktree groups that survive an unavailable checkout, and Windows notifications that jump to their pane; v0.9.2 let agents report their own resume command. The 0.9.x release notes name no OSC 7501, cloud or 1.0 (https://github.com/herdrdev/herdr/releases). Community add-ons [S, awesome-agent-orchestrators 2026-11-11]: **Collie** (self-hosted phone PWA with push; no repo found on 2026-12-16 [U]), **Roamgate** (browser/PWA client, 330★ MIT, "a Herdr client for any screen" [V API 2026-12-16]), **Perch** (macOS notch approvals that jump to a herdr pane), **herduck** (a derivative that groups sessions by the piece of work they serve). Since 2026-10-30 the official apps below make these no longer the only phone route.
+- **Update [V 2026-12-16]** (GitHub API; https://herdr.dev/about, /mobile, /docs/agents, /blog/herdr-raised-a-seed; CHANGELOG; releases):
+  - **Maturity:** **55,650★** (1.24x since 2026-11-11), 4,479 forks, 565 open issues (603 with 38 open PRs), created 2026-03-27; stable **v0.9.5 (2026-10-14)** is still the latest stable (nine weeks), but previews ship: `preview-2026-10-12`, `10-14` and **`preview-2026-12-05`**. Master pushed 2026-12-05. Apache-2.0. Separate repos: **herdr-app** (4,189★, created 2026-10-16) and **herdr-core** (1,254★). **$6M seed led by Bessemer** (blog 2026-09-08; YC, e2vc, angels incl. Tobi Lutke; "hiring is closed"); a Dealroom entry saying $500k is wrong or early. herdr.dev shows **1,507 mods and 757 layouts**.
+  - **What it is now:** three clients over one **herdr-core** runtime: the TUI, a **native desktop app** (macOS Apple silicon, Linux x86_64/arm64, Windows x86_64; launch reported 2026-10-30 [S]), and **free iPhone, iPad and Android apps** that connect to herdr-core over SSH (Tailscale works) with "no Herdr account and no server of ours in between". The page says "Herdr TUI isn't supported": **agents started in the TUI do not appear on the phone**. No answer buttons are documented (replies by typing, dictation, swipe for Esc); the app's date is [U] (a secondary source says ~2026-11-09). **27 distinct agent CLIs** are named on docs/agents (23 "supported by Herdr" plus 5 "supported by the agent itself", Kiro in both; 22 was the 2026-10-20 count). Windows is a listed desktop platform; herdr.dev/tui/docs/install calls Windows "generally available, with documented platform-specific limitations" ("beta" survives only in the `windows-beta` URL slug) [V 2026-12-16].
+  - **Special (changed):** **OSC 7501 is honoured on master since 2026-12-05 (#6349)** and in the preview build; herdr.dev says agents speaking it report working, done and needs-you into the phone Inbox. No stable release has it. Codex hooks were dropped in 0.9.5 (Codex status comes from screen detection again). 0.9.4: "Restarting a Mac or shutting down Windows keeps your agents' sessions". Worktree open/create/remove, groups and `--trust-repository` exist; no setup script or `.env` copy found.
+  - **Gaps (positive):** a native GUI and native phone apps over the same runtime; Windows as a first-class desktop platform; a funded team; a 1,507-mod marketplace.
+  - **Weaknesses vs ptyro (added):** the phone apps cannot see TUI sessions (two product surfaces with no shared list); no stable release for nine weeks while previews ship; no profiles, knowledge base, setup scripts or `.env` copy found; no self-hosted web client (the phone route is SSH, not a web page).
+- **What it is:** background server keeps terminals alive across client exit and SSH drops; after reboot restores layout and resumes supported agent sessions (processes don't survive). tmux-style prefix + mouse; sidebar of workspaces → tabs → panes, each agent labelled working/blocked/idle/done; detects 22 agent CLIs (27 on 2026-12-16); CLI + socket API so agents split panes, start and prompt other agents, wait on state; remote machines over SSH (`herdr machine add`, `herdr --remote ssh://…`) merged into one list; macOS, Linux, Windows (beta wording kept on the TUI install; a native desktop app and phone apps exist since 2026-10-30, see the 2026-12-16 update).
 - **Special:**
   - Layered state detection [V]: remotely updated per-agent **detection manifests** with local overrides (`~/.config/herdr/agent-detection/<agent>.toml`) and hot reload; integration hooks (`herdr integration install claude|codex|…`); **self-report** via `herdr pane report-agent --state` / `report-metadata`.
   - **Strict "blocked"** — only when known approval UI is visible; unknown screens fall back to idle *with a reason label*; **`herdr agent explain <target>`** prints the matching rule.
   - Precise automation CLI [V]: `agent start` waits for ready; `agent prompt --wait --until` with errors `agent_blocked`, `agent_prompt_stalled` (no activity within 5 s); `agent read` refuses history reads while working; `pane wait-output --regex`; `pane read --format ansi`; JSON under `.result`; exit 1 runtime / 2 syntax; `completion_seq` turn counter; **"done" = idle but not yet seen**, cleared only by focus.
   - Ecosystem: ccgram (Telegram bridge), herdr-reviewr, Agentchute (inter-agent messaging), native support in the Moshi iOS app [S]; ships an agent skill + AGENTS.md so agents can drive it.
-- **Gaps (positive):** detection manifests + `explain`; prompt-stall and already-blocked errors on `send`; done-vs-seen; multi-machine sidebar now (ptyro M9); plugin marketplace (ptyro backlog WASM); Windows beta; ecosystem & mindshare.
-- **Weaknesses vs ptyro:** no worktree lifecycle, project model, setup scripts, ports or `.env` copy found in docs; no identity profiles; no review/PR flow; screen heuristics are the default; bus factor one; reports of slow rendering at 10+ panes [S].
+- **Gaps (positive):** detection manifests + `explain`; prompt-stall and already-blocked errors on `send`; done-vs-seen; multi-machine sidebar now (ptyro M9); plugin marketplace (ptyro backlog WASM); Windows (generally available per its install page); ecosystem & mindshare.
+- **Weaknesses vs ptyro:** no worktree lifecycle, project model, setup scripts, ports or `.env` copy found in docs; no identity profiles; no review/PR flow; screen heuristics are the default; reports of slow rendering at 10+ panes [S]. (The earlier "bus factor one" is stale: funded team, seed 2026-09-08.)
 - **Ideas:** R-STA-02 (`ptyro agent explain`), R-STA-03 (`send --wait` stall/blocked errors, turn counter), R-STA-04 (done-unseen), R-STA-01 (accept herdr `report-agent` + OSC 7501 inputs), R-ORC-18 (ship a ptyro agent skill/AGENTS.md before `ptyro mcp`).
 
 #### A2. Claude Code native — Agent View, `--bg`, `--worktree`, Agent Teams
@@ -250,18 +340,20 @@ A19). Star counts checked on 2026-11-11 are in the entries.
 - **Class:** built into ptyro's primary agent · proprietary, subscription quota
 - **Maturity [V]:** Agent View launched 2026-05-11 (v2.1.139), research preview; Agent Teams experimental.
 - **Update [V 2026-11-11]:** Claude Code 2.1.322 (2026-11-10). Agent view is still "Research preview" and agent teams still "Experimental and disabled by default" (https://code.claude.com/docs/en/agents). Since 2.1.311 (https://code.claude.com/docs/en/changelog): an agent-view row shows the error when a `--bg --worktree` session could not set up its worktree (2.1.321); `/tasks` lists finished subagents under "Earlier in this session" so one can be reopened and messaged (2.1.319); `SendMessage` reaches a running background agent sooner (2.1.317); a sandbox escape when creating a worktree was fixed (2.1.319). The docs now count **five** ways to run in parallel: subagents, agent view, agent teams, dynamic workflows and **Projects** (D11).
+- **Update [V 2026-12-16]:** Claude Code **2.1.349** (2026-12-16). Agent view is **still "research preview"** ("interface and keyboard shortcuts may change"); agent teams still experimental, off by default; no GA found. Changes in 2.1.337–2.1.348 (changelog 12-04..12-15): finished agents stay "ready" up to **4 hours** instead of one (2.1.341); `/background` and `/fork` in Code mode (2.1.339); failed or stopped workflows can be **resumed** with `p` in `/workflows` (2.1.345); `/remote-control <message>` and `/remote-control off` (2.1.347); worktree fixes: removal despite saved work, subagent worktrees stuck locked, and (2.1.346) **deleting a background session no longer deletes a worktree another session uses, with its uncommitted changes**. Agent-view docs add filters (`s: a: n: o:`), PR numbers (`#N`, `!N` for GitLab), `--restricted`, `claude rm --discard-unpushed` / `--force-remove-worktree`, `Ctrl+S` group by directory, **`Ctrl+T` pin** (stops the ~1 h unattached shelving), `worktree.bgIsolation: "none"`. The group list reads Pinned / Needs input / Working / Ready for review / Completed. `claude agents --json` is documented as the supported way to read state from outside (G1; research preview). The same worktree-data-loss class of bug fixed twice in a week makes ptyro's "removal refuses to lose unpushed work" a demonstrated differentiator, not a hypothetical one.
 - **What it is:** `claude agents` is one table of every background session; a per-user **supervisor** hosts sessions that survive supervisor restarts, auto-updates and sleep. Groups Pinned / Ready for review / Needs input / Working / Completed; **Haiku-generated one-line row summaries**; linked PR status coloured by PR/CI state; **Peek** (Space) shows the pending question; **inline reply**, numbered choices by number; attach/detach with →/←; dispatch bar with `@subagent`, `@repo`, `/skill`, `! cmd`, `#PR`. Background sessions move into `.claude/worktrees/<id>` before writing; commit, push, draft PR, never main or force-push. `claude --bg`, `--exec` (shell job, no model), `attach`, `logs`, `stop`, `respawn --all`, `rm` (refused with unpushed commits), `claude agents --json`, `daemon status|logs|stop`. **Auto-shelving**: idle unattached sessions stop after ~1 h and resume on attach. `claude --worktree`: **`.worktreeinclude`** (gitignore syntax), `worktree.baseRef`, **`--worktree "#1234"`** from a PR/MR, `git worktree lock` while running, periodic stale sweep, `WorktreeCreate`/`WorktreeRemove` hooks for other VCS, edits to the main checkout blocked.
 - **Special:** first-party knowledge of Claude's state (permission prompts, MCP input requests); PR/CI-driven "Ready for review" grouping; summaries; peek/reply; careful worktree safety (unpushed refusal, locks, sweep, submodule/LFS, symlink refusal); documented state under `~/.claude/jobs/`.
 - **Gaps:** AI row summaries; PR/CI-aware grouping; peek + inline reply; auto-shelve; worktree from PR; `.worktreeinclude`; worktree locking.
-- **Weaknesses:** Claude-only; local only; research preview; one account per supervisor (`CLAUDE_CONFIG_DIR`); no ports/setup scripts beyond hooks; doesn't multiplex non-Claude programs; worktree deleted with the session.
+- **Weaknesses:** Claude-only; local only; research preview; one account per supervisor (`CLAUDE_CONFIG_DIR`); no ports/setup scripts beyond hooks; doesn't multiplex non-Claude programs; worktree deleted with the session (until 2.1.346, even a worktree another session used).
 - **Ideas:** R-AGT-02 (ingest `claude agents --json`/adopt), R-WT-01 (`.worktreeinclude` + `WorktreeCreate`-style hooks), R-WT-02 (`ptyro new --pr 1234`), R-UX-01 (opt-in summaries), R-RES-01 (auto-shelve), R-UX-02 (peek & reply).
 
 #### A3. tuios
-> **Full deep dive: DD2.** Corrections from it: tuios now ships review notes, checkpoints, `ship pr`, `fan compare/verify/keep`, an MCP server, ACP/Codex workers, held approvals with risk rules, and multi-host plus phone pairing. Hooks cover **11** events, not 10. The precedence ladder also has a `transcript` rank, and in the code `detect` ranks above `stall`. It implements OSC 7501 **rev 0.2** with a bare probe reply.
+> **Full deep dive: DD2.** Corrections from it: tuios now ships review notes, checkpoints, `ship pr`, `fan compare/verify/keep`, an MCP server, ACP/Codex workers, held approvals with risk rules, and multi-host plus phone pairing. Hooks cover **11** events, not 10 (the v0.13.3 README says **ten** again on 2026-12-16; check HOOKS.md before keeping either number [U]). The precedence ladder also has a `transcript` rank, and in the code `detect` ranks above `stall`. It implements OSC 7501 **rev 0.2** with a bare probe reply.
 
 - **URL:** https://github.com/Gaurav-Gosain/tuios · tuios.dev · MIT
 - **Stack:** Go, Charm (Bubble Tea v2, Lipgloss v2)
 - **Maturity [V]:** 5,529★; v0.10.1 (2026-10-17); very active.
+- **Update [V 2026-12-16]:** **6,985★**; **v0.13.3 (2026-11-16)**, nothing newer in a month despite daily pushes; MIT (https://github.com/Gaurav-Gosain/tuios/releases). v0.13.0's release build failed (nothing published). **v0.13.1 (11-15)**: "a task board that runs itself, from a card to a pull request" and **live daemon upgrades** (`tuios daemon upgrade` keeps panes running, macOS/Linux; the first move from 0.12.1 needs `tuios restart-server`). v0.13.2: agents-view polish (plan paged read, `answer_advance`, questions as keys, `r` replies, `X` rejects). **v0.13.3 (11-16) is a security release** (four private reports): a removed paired device kept SSH access (`tuios hosts remove` now deletes the key), OSC 133 marks could fill daemon memory (now capped 64 lines / 16 KiB), panes could take every daemon connection (now 896 of 1,024 for panes, hooks and plugins; 64 per pane), hooks and exec inherited a pane's environment. About **nine advisories in four weeks** counting v0.11–0.12's five. README now: 19 harness integrations, 24 detected agent CLIs, `[agents.approvals]` one-key answers (Claude Code, opencode, Kilo, Qwen Code), **pane grants** (`read write fan respond admin`, `--grants`), a per-machine `[hosts]` policy, a read-only `tuios mcp` scoped to its own session, **experimental `tuios-mobile` (Android Inbox, answer approvals)** and **experimental `guios` desktop window** (macOS/Linux/Windows), `tuios-web`, an experimental off-by-default remote protocol, Windows binaries (ConPTY), FreeBSD/OpenBSD builds. The OSC 7501 revision it implements was not re-checked [U]. **Gaps (positive):** live daemon upgrade without killing panes (ptyro's own upgrade path: not compared here); pane grants as a capability model. **Weaknesses vs ptyro:** the advisory rate; the new apps are experimental; no profiles or knowledge base found.
 - **Update [V 2026-11-11]:** 6,496★; v0.12.1 (2026-10-31); MIT (https://github.com/Gaurav-Gosain/tuios/releases). v0.11.0 (10-25): an **agent cockpit** (`ctrl+b i`) with threads, diffs and an Artifacts tab; the New agent sheet starts **up to 8 attempts**, `c` compares them and **`j` starts a judge agent**; lock mode; plugins installed from git with approval. v0.12.0 (10-30): a **task board** with cards linked through `fan` and `start-agent`, a **Settled shelf** for finished agents, **calm mode**, **return notes**, `tuios tutor`, file drag-and-drop into panes. **Five security advisories in a week** (v0.11.0–v0.12.0): one pane could answer another pane's agent (GHSA-78rj-pghh-vh42); a linked machine could read or overwrite files; repository hooks ran outside a pane; pane text typed commands at the prompt; a denial of service in `tuios ssh` (GHSA-m75w-mvwc-578j). The OSC 7501 revision it implements was not re-checked [U].
 - **Gaps (2026-11-11):** the judge key and the 8-way attempt sheet are one keypress from the create dialog; a board tied to fan-out; the shelf and calm mode as attention controls. **Lesson:** the advisories are the cost of the pace, and each one is a check for ptyro's own surface: can one session answer another's approval, can a paired machine write outside its sessions, do repository hooks run outside the worktree, can pane text reach a prompt.
 - **Ideas (2026-11-11):** → R-UX-45 (settled shelf, calm mode, return notes), R-SEC-08 (the four checks as a standing test).
@@ -274,7 +366,7 @@ A19). Star counts checked on 2026-11-11 are in the entries.
 #### A4. Claude Squad (smtg-ai)
 - **URL:** https://github.com/smtg-ai/claude-squad · **AGPL-3.0** · Go, needs tmux + gh
 - **Maturity [V]:** 8,632★; v1.0.20 (2026-08-20), activity slowed.
-- **Update [V 2026-11-11]:** 8,783★; **last push 2026-08-20**, no release since (GitHub API). Twelve weeks without a commit: treat it as resting.
+- **Update [V 2026-11-11]:** 8,783★; no release since 2026-08-20 (GitHub API). **[V 2026-12-16]:** 8,985★, still v1.0.20, AGPL-3.0; one fix commit landed 2026-11-13 ("remove gh repo sync call that always fails before push"), so not frozen, but treat it as resting.
 - **What it is:** each agent (Claude, Codex, OpenCode, Amp, Gemini, Aider) in its own tmux session + worktree; preview & diff tabs; `c` commit-and-pause, `s` commit-and-push; experimental `--autoyes`; named program profiles; `cs`.
 - **Special:** simplest mental model; **"pause"** commits WIP and releases the worktree so the branch can be checked out in the main repo.
 - **Gaps:** pause/resume; opt-in auto-yes (not on ptyro roadmap).
@@ -285,6 +377,7 @@ A19). Star counts checked on 2026-11-11 are in the entries.
 - **URL:** https://github.com/agent-of-empires/agent-of-empires · MIT (one file Apache-2.0 from herdr) · Rust
 - **Maturity [V]:** 3,370★; v1.20.0 (2026-10-15); 169 open issues.
 - **Update [V 2026-11-11]:** 4,134★; v1.22.3 (2026-11-09) (https://github.com/agent-of-empires/agent-of-empires/releases). The "Structured View" is confirmed as **ACP** and is now the default where it can start (v1.22.1); **structured fork** through `claude-agent-acp` 0.94.0 and ACP sessions kept running while a background task is open (v1.22.0); subagent children folded under their parent (v1.21.0); **`acp switch-account`** and `restart --tool` switch a Claude account under a running session (v1.22.3); the CLI creates sessions through the daemon and the HTTP create call accepts a **parent session** (v1.22.1); resume of sandboxed Codex sessions from a verified private store (v1.22.3).
+- **Update [V 2026-12-16]:** **5,502★** (+33% in five weeks); **v1.28.0 (2026-12-11)**; roughly weekly releases (v1.23 11-11, v1.24 11-15, v1.25 11-18, v1.26 11-25, v1.27 12-05, v1.28 12-11) plus nightlies; MIT. README: Windows only via WSL2; tmux still the base. New since 11-11: a **plugin system** with featured installable plugins (v1.25–1.28); ACP "Structured view" hardened (approval buttons work offline and by keyboard, subagent state, runners survive a lost control channel, queued prompts drain during background work); an **account limits and failover** table (v1.25; per its configuration guide `acp.rate_limit_failover` is opt-in, off by default, host Claude sessions only, not per-account usage tracking); an **MCP server for session-to-session prompts with `wait_for`** (v1.26/1.28); web: `--auth none` now requires `--behind-proxy` (v1.26), phone-friendly settings; sandbox hardening (hook installers no longer follow planted links); an `aoe-daemon-client` crate. `aoe serve` (web/phone view) is the nearest peer to ptyro's web app. **Gaps (positive):** plugins; account failover on limits; agent-to-agent prompts with wait; sandbox maturity. README lists 8 agents against herdr's 27.
 - **What it is:** each agent in a tmux session; 16 agents auto-detected (deprecated CLIs flagged); worktrees; **multi-repo workspaces**; Docker, Podman or **Apple Containers** sandboxes with shared auth; web dashboard with mobile-friendly **"Structured View"** and `aoe acp doctor` (likely ACP; details [U]); diff view; resume and fork; profiles; repo hooks in `.agent-of-empires/config.toml`; MCP; "tool sessions", **"scratch sessions"**; push notifications; `t` toggles the paired shell.
 - **Gaps:** structured mobile view now (ptyro M9+M10; ptyro's structured sessions removed 2026-12-08); multi-repo (M11); containers incl. Apple Containers (backlog); HTTP API; scratch sessions; paired shell; ACP doctor.
 - **Weaknesses:** tmux; undocumented status detection; no ports or identity profiles found.
@@ -292,7 +385,7 @@ A19). Star counts checked on 2026-11-11 are in the entries.
 
 #### A6. Agent Deck (asheshgoplani)
 - **URL:** https://github.com/asheshgoplani/agent-deck · MIT · Go/Bubble Tea, own tmux socket
-- **Maturity [V]:** 1,127★ but **4,354 commits**; v1.16.30 (2026-10-18); very active; seeking co-maintainers. **[V 2026-11-11]:** 1,246★; v1.16.38 (2026-11-07) (GitHub API); features not re-read.
+- **Maturity [V]:** 1,127★ but **4,354 commits**; v1.16.30 (2026-10-18); very active; seeking co-maintainers. **[V 2026-11-11]:** 1,246★; v1.16.38 (2026-11-07) (GitHub API); features not re-read. **[V 2026-12-16]:** 1,407★; v1.16.45 (2026-12-12); weekly releases; MIT; still tmux-based. v1.16.44 (2026-12-06) added **`agent-deck stats`**: a read-only per-session view with status and time in state, cost today and 7 days, **plan-limit percentage per account**, PR/issue/review links and error kinds taken from Claude/Codex/Pi transcripts without storing their text; `stats --fleet` merges snapshots from several machines; `stats security` probes the host (logins, failed ssh, authorized_keys fingerprints, listening ports) with a status_history table; fewer tmux processes on large fleets (57 sessions). Also: `.worktreeinclude` copies skip symlinks, `agent-deck secret set|list|rm|push`, and the conductor's notify daemon never types into a permission dialog. Quota-per-account with history and fleet stats is now shipped here (feeds R-USE-01 and R-USE-02).
 - **What it is:** ~12 agents; running/waiting/idle/error via "smart polling" plus hooks for Codex (`codex-hooks install`) and pi. **MCP manager** — toggle MCP servers per session; **MCP pooling** over Unix sockets (claims 85–90% less MCP memory) with reconnecting proxy. Native **fork into a new worktree** carrying uncommitted changes and Docker settings. **Conductor** — persistent orchestrator session that auto-answers routine questions and escalates the rest, Telegram/Slack bridge, 15-min heartbeat; **watchers** route webhooks, GitHub events and ntfy into it. Docker sandbox; web UI with push (token auth off-loopback); SSH remotes with self-install and `remote drain`. **Cost dashboard** from Claude transcript hooks; daily/weekly/monthly **budgets with enforcement**; `agent-deck usage` shows Claude's **5-hour and 7-day quota windows**. Profiles `[profiles.work.claude] config_dir`; **`agent-deck session switch-account <session> <account>`** moves a session — conversation included — to another account.
 - **Special:** closest overlap with ptyro **profiles**; a working lead-agent ("conductor"); cost budgets.
 - **Gaps:** session move between accounts; MCP pooling/toggling; budgets & quota windows (ptyro backlog); chat-app escalation and event watchers; remote self-install + drain; Docker.
@@ -301,7 +394,7 @@ A19). Star counts checked on 2026-11-11 are in the entries.
 
 #### A7. workmux (raine)
 - **URL:** https://github.com/raine/workmux · MIT · Rust
-- **Maturity [V]:** 2,922★; v0.1.276 (2026-10-14), very frequent releases. **[V 2026-11-11]:** 3,034★; v0.1.282 (2026-11-10) (GitHub API); features not re-read.
+- **Maturity [V]:** 2,922★; v0.1.276 (2026-10-14), very frequent releases. **[V 2026-11-11]:** 3,034★; v0.1.282 (2026-11-10) (GitHub API); features not re-read. **[V 2026-12-16]:** 3,120★; v0.1.288 (2026-12-14). v0.1.283 (11-18) added **Rex** as an experimental multiplexer backend beside Zellij, kitty and WezTerm; jj (Jujutsu) fixes (0.1.287); `add --with-changes` folded into normal creation (0.1.284); sandbox proxy fixes.
 - **What it is:** `workmux add` → worktree + tmux window; from a PR, a fork branch, **moved uncommitted changes**, or a **branch name generated from the prompt**; `workmux merge` merges and removes worktree/window/branch; status icons in tmux window names (`workmux setup` installs hooks); TUI dashboard with diffs, **patch staging**, send-input; `.workmux.yaml` with pane layouts, `post_create` / **`pre_merge`** / `pre_remove` hooks, **copy and symlink rules** (`.env`, `node_modules`); Kitty/WezTerm/Zellij backends; containers or **Lima VMs**; ~9 agents.
 - **Gaps:** symlink rules; pre-merge/pre-remove hooks; hunk staging (ptyro M6); take-changes; Lima.
 - **Weaknesses:** needs tmux or a terminal backend; no daemon, profiles, ports or event stream.
@@ -309,79 +402,80 @@ A19). Star counts checked on 2026-11-11 are in the entries.
 
 #### A8. dmux (standardagents, ex-formkit)
 - **URL:** https://github.com/standardagents/dmux · MIT · Node/npm
-- **Maturity [V]:** 1,804★; v5.11.1 (2026-08-16), slowed.
+- **Maturity [V]:** 1,804★; v5.11.1 (2026-08-16), slowed. **[V 2026-12-16]:** 1,831★; no commit or release since 2026-08-16 (four months): dormant.
 - **What it is:** one tmux pane + worktree + branch per task; **AI-generated branch names, commit messages and pane names** (optional OpenRouter key); one-step commit-merge-cleanup or PR; **multi-select one prompt to several agents**; multiple projects; create/pre-merge/post-merge hooks; macOS alert when a pane settles; file browser; ~12 agents.
 - **Gaps:** AI naming (not on ptyro roadmap); fan-out (M7); file browser (backlog).
 - **Ideas:** `ptyro new "<prompt>"` derives a slug + display name — deterministic by default, cheap model opt-in via the profile's account (R-UX-01); AI commit messages at merge in M6.
 
 #### A9. CCManager (kbwo)
 - **URL:** https://github.com/kbwo/ccmanager · MIT · TypeScript · **no tmux**
-- **Maturity [V]:** 1,265★; v4.4.9 (2026-10-18).
+- **Maturity [V]:** 1,265★; v4.4.9 (2026-10-18). **[V 2026-12-16]:** 1,289★; v4.4.11 (2026-10-27); pushed 2026-12-03; no feature change read.
 - **What it is:** sessions for ~10 agents across worktrees/projects; configurable per-CLI state detection; post-create hooks; **`.worktreeinclude`**; **devcontainer split** (manager on host, agents in container: `--devc-up-command`, `--devc-exec-command`); multi-project discovery under a root; **copies Claude session data between worktrees** to carry context; crash restore; experimental **auto-approval where Claude Haiku judges whether a prompt is safe**, falling back to manual; status-change hooks; presets.
 - **Gaps:** LLM-judged auto-approval; devcontainer split; conversation carry into a new worktree; project auto-discovery; status-change hooks.
 - **Ideas:** `ptyro project scan ~/dev` (R-UX-04); `on_blocked = "…"` config hooks (R-STA-06); tiered auto-approve policy — allowlists first, opt-in LLM judge second, all logged (R-SEC-03); `ptyro fork <task>` = new worktree from HEAD + native conversation fork (R-AGT-04).
 
 #### A10. Sidecar (marcus)
 - **URL:** https://github.com/marcus/sidecar · MIT, no telemetry · Go (tmux-backed terminals)
-- **Maturity [V]:** 1,091★; v1.17.1 (2026-10-08); 3,569 commits.
+- **Maturity [V]:** 1,091★; v1.17.1 (2026-10-08); 3,569 commits. **[V 2026-12-16]:** 1,114★; v1.18.0 (2026-12-10); release notes not read [U].
 - **What it is:** companion TUI: worktree workspaces, agent launch, merge flow; sessions grouped by status; git staging and diffs; **TD Monitor** for its `td` agent task manager; file browser; 21 themes; `sidecar open|layout`; **`sidecar notify post`** (toasts with jump targets); **`sidecar agent`** lets one agent start and prompt a secondary agent (e.g. a Codex reviewer); **"terminal resource provider protocol"** — external executables (sidecar-jira, sidecar-github) feed read-only panes over JSON stdio.
 - **Gaps:** stdio JSON provider plugins (lighter than WASM); issue panes; notify with jump target; agent-summoned reviewer (M7).
 - **Ideas:** stdio-JSON "provider" plugin type before WASM (R-EXT-01); `ptyro notify --target <session>:<file>:<line>`; "review with <agent>" action spawning a read-only reviewer in the same worktree (R-ORC-04).
 
 #### A11. amux (mixpeek)
 - **URL:** https://github.com/mixpeek/amux · README badge "MIT + Commons Clause" (API: NOASSERTION) · Rust + SQLite, tmux 3.2+ · optional amux Cloud
-- **Maturity [V]:** 544★, 8,210 commits; v0.9.108 (2026-07-13).
+- **Maturity [V]:** 544★, 8,210 commits; v0.9.108 (2026-07-13). **[V 2026-12-16]:** 595★; no release since 2026-07-13 although commits continue daily; licence field still NOASSERTION ("MIT + Commons Clause").
 - **What it is:** control plane for unattended Claude swarms: shared board with **atomic task claiming**; agents ask/hand off/unblock each other; **self-healing** restart of stuck sessions; **schedules** ("daily at 9am", "every 15m"); per-worker model switch (Claude/Codex/Gemini/OpenCode/Ollama); dashboard on :8824 installable as PWA; Mac menu-bar app with Dock badge; iPhone/iPad/Android apps.
 - **Gaps:** scheduling; watchdog; task board; native apps and menu-bar badge.
 - **Ideas:** `ptyro schedule "<cron>" recipe:<name>` (R-RUN-02); stall watchdog → `stalled` status, notify, optional native-resume restart (R-ORC-09).
 
 #### A12. amux (andyrewlee)
 - **URL:** https://github.com/andyrewlee/amux · MIT · Go · also maintains *awesome-agent-orchestrators*
-- **Maturity [V]:** 163★; v0.0.20 (2026-07-17).
+- **Maturity [V]:** 163★; v0.0.20 (2026-07-17). **[V 2026-12-16]:** 171★; v0.0.21 (2026-11-03); pushed 2026-12-03; no feature change read [U].
 - **What it is:** workspaces are worktrees; **imports worktrees created elsewhere**; Changes sidebar, hunk-navigable diff; commit but **never push**; `merge --no-ff`; **shelve** (remove worktree, keep branch + metadata); per-workspace `AMUX_PORT`; lifecycle hooks with **trust approval for repo-supplied scripts**; **minisign-verified self-update**; 14 agents.
 - **Gaps:** shelve; adopt existing worktrees; signed self-update. (Trust-gated repo scripts: ptyro already has this, SPEC §10.5.)
 - **Ideas:** `ptyro shelve`/`unshelve` (R-WT-06); `ptyro adopt <path>` (R-WT-07); minisign/cosign-signed releases (R-SEC-04).
 
 #### A13. ccmux (epilande)
 - **URL:** https://github.com/epilande/ccmux · MIT · TS/Bun
-- **Maturity [V]:** 230★; v1.4.4 (2026-10-15).
+- **Maturity [V]:** 230★; v1.4.4 (2026-10-15). **[V 2026-12-16]:** 252★; v1.4.8 (2026-11-26); pushed daily; no feature change read [U].
 - **What it is:** tmux picker with a pinned "needs attention" band; background **daemon streams state over SSE**; hooked agents write **PID marker files** mapped to tmux panes; Gemini by process/screen; **desktop notifications with Approve / Deny / inline Reply buttons**; `ccmux last` prints a session's last response; **`ccmux handoff`** sends it to another (or new) session with a **provenance header**, typed only into an idle composer; `spawn --worktree`; prune panel limited to finished work.
 - **Gaps:** actionable notifications; human-driven handoff primitive (earlier than M7); SSE stream (relevant to M9).
 - **Ideas:** `ptyro last <session>` and `ptyro handoff <from> <to>` delivering only when idle with provenance (R-ORC-19); actionable libnotify / macOS notifications (R-NOT-02).
 
 #### A14. Uzi (devflowinc) — stale
-- **URL:** https://github.com/devflowinc/uzi · MIT · Go · 582★, last push 2025-06-04 [V] — no activity since
+- **URL:** https://github.com/devflowinc/uzi · MIT · Go · 582★, last push 2025-06-04 [V; still true 2026-12-16] — no activity since
 - **What it was:** worktree + tmux per agent; `uzi.yaml` with `devCommand` and **`portRange`**; `uzi ls -w`; `uzi auto` presses Enter on trust prompts; **`uzi broadcast`**; `uzi checkpoint` commits and rebases into the current branch.
 - **Lesson / ideas:** demand for ports + dev servers. ptyro allocates ports — it should also **run and surface the dev server** (URL in sidebar; R-WT-08). `ptyro broadcast "<msg>" --filter` (planned M5/M7).
 
 #### A15. Worktree-only CLIs — git-worktree-runner (`git gtr`) and gwq
-- **git-worktree-runner** (https://github.com/coderabbitai/git-worktree-runner · Apache-2.0 · Bash · 1,794★ · v2.11.1 2026-09-14 [V]): `new`, **`pr`**, `go`, `run`, `list`, `mv`, `rm`, `copy`; **`clean --merged` / `--closed`** by PR state; `gtr.copy.include`; `postCreate`, `postCd`; `--editor`, `--ai`; **`--porcelain`**; config in git config + committed `.gtrconfig` with **`git gtr trust`**; `doctor`.
-- **gwq** (https://github.com/d-kuro/gwq · Apache-2.0 · Go · 475★ · v0.1.2 2026-10-02 [V]): global `host/owner/repo/branch` layout under one base dir; fuzzy finder; `gwq status` across all worktrees with watch + **JSON/CSV**; `gwq tmux`; filesystem scan instead of a registry.
+- **git-worktree-runner** (https://github.com/coderabbitai/git-worktree-runner · Apache-2.0 · Bash · 1,794★ · v2.11.1 2026-09-14 [V]; **[V 2026-12-16]: 1,819★, v3.2.1 (2026-12-16), two major versions in three months; the new features were not read [U], so re-read before quoting its flags**): `new`, **`pr`**, `go`, `run`, `list`, `mv`, `rm`, `copy`; **`clean --merged` / `--closed`** by PR state; `gtr.copy.include`; `postCreate`, `postCd`; `--editor`, `--ai`; **`--porcelain`**; config in git config + committed `.gtrconfig` with **`git gtr trust`**; `doctor`.
+- **gwq** (https://github.com/d-kuro/gwq · Apache-2.0 · Go · 475★ · v0.1.2 2026-10-02 [V]; 486★ and dormant since 2026-10-02 on 2026-12-16): global `host/owner/repo/branch` layout under one base dir; fuzzy finder; `gwq status` across all worktrees with watch + **JSON/CSV**; `gwq tmux`; filesystem scan instead of a registry.
 - **Ideas:** `ptyro gc --merged|--closed` once M6 lands (R-WT-09); `ptyro open --editor`; `--porcelain` alias.
 
 #### A16. tsk (tsk-tsk)
-- **URL:** https://github.com/dtormoen/tsk-tsk · crate `tsk-ai` · MIT · Rust · 171★ · v0.10.9 (2026-07-29) [V]
+- **URL:** https://github.com/dtormoen/tsk-tsk · crate `tsk-ai` · MIT · Rust · 171★ · v0.10.9 (2026-07-29) [V; unchanged and dormant on 2026-12-16]
 - **What it is:** delegates tasks to Claude Code or Codex in **Docker/Podman with network isolation via a proxy**, YOLO mode inside, returns **branches for review**; `tsk add` queues; `tsk server start --workers 4` worker pool; **task chaining** (child starts from parent's result); `tsk shell`.
 - **Gaps:** task queue with a concurrency cap; chaining; network-restricted sandbox.
 - **Ideas:** `ptyro queue add "<prompt>"` with `max_parallel` per project/profile — doubles as quota management (R-RUN-01).
 
 #### A17. Native features in other agent CLIs (brief; full detail in segment G)
-- **Codex CLI** (130k★, v0.163.0, 2026-10-15 [V]): `codex resume` (picker, `--last`, id), `/fork`, `/side`, Goals (multi-session objectives), subagents (`agents.max_threads` default 6), `/ps`, named/pinned threads [S]; rollouts JSONL under `~/.codex/sessions/`; **no native `--worktree` in the CLI** (open issue) — ptyro fills that.
+- **Codex CLI** (as of 2026-10-15: `codex resume` (picker, `--last`, id), `/fork`, `/side`, Goals (multi-session objectives), subagents (`agents.max_threads` default 6), `/ps`, named/pinned threads [S]; rollouts JSONL under `~/.codex/sessions/`). The 2026-10-15 claim of "no native `--worktree`" was wrong by 2026-11-11; see the correction below.
 - **OpenCode** (218k★, v1.19.3 [V]): `--fork`, parent/child sessions, JSON export/import, server/client architecture; share links reportedly retired ~2026-10-15 [U].
 - **Copilot CLI:** Sessions sidebar (2026-08) [U].
-- **Correction (2026-11-11) [V]:** the Codex line above is out of date. Codex CLI is at **0.167.1** (2026-11-10; 134,906★) and its command reference documents a global **`--worktree`** flag ("Start in a new managed Git worktree"; new sessions, `codex fork`, `codex exec`, `codex exec fork`; local only), a `/worktree` slash command, and **`codex agents`**, an agent command center on a shared local or remote server, labelled *Stable* (https://learn.chatgpt.com/docs/developer-commands?surface=cli). Third-party changelogs date experimental worktrees to 0.154 and on-by-default to 0.156 [S]. Detail in G2 and F9. "ptyro fills the worktree gap for Codex" is no longer true; what ptyro adds for Codex is the same as for Claude: other vendors beside it, profiles, a real multiplexer, review and landing.
+- **Correction (2026-11-11) [V]:** the Codex line above is out of date. Codex CLI is at **0.167.1** (2026-11-10; 134,906★) and its command reference documents a global **`--worktree`** flag ("Start in a new managed Git worktree"; new sessions, `codex fork`, `codex exec`, `codex exec fork`; local only), a `/worktree` slash command (not found in the part of the reference read on 2026-12-16 [U]), and **`codex agents`**, an agent command center on a shared local or remote server, labelled *Stable* (https://learn.chatgpt.com/docs/developer-commands?surface=cli). Third-party changelogs date experimental worktrees to 0.154 and on-by-default to 0.156 [S]. Detail in G2 and F9. "ptyro fills the worktree gap for Codex" is no longer true; what ptyro adds for Codex is the same as for Claude: other vendors beside it, profiles, a real multiplexer, review and landing.
+- **Re-confirmed [V 2026-12-16]** (https://learn.chatgpt.com/docs/developer-commands?surface=cli): Codex 0.178.0 (rust-v0.178.0, 2026-12-15; 138,792★) documents the global `--worktree` ("Start in a new managed Git worktree", requires local execution), **`codex agents` labelled Stable**, and **`codex remote-control` labelled Experimental**. The same-day comparison page that said none of these were documented had read the wrong page.
 - **Copilot CLI (2026-11-11) [V]:** `/fleet` runs subagents in parallel under one orchestrator, and dynamic workflows are in public preview (F20). **OpenCode 2** is out with background subagents (G5).
 
 #### A18. Smaller projects worth tracking (mostly via *awesome-agent-orchestrators*, [U] beyond one-liners)
 - **initech** (Go, MIT, own PTYs): `initech send` returns an explicit error rather than dropping input; 13 **role templates** (pm, arch, eng, qa, shipper, sec, ops); states include **"stalled"** and **"idle-with-work-waiting"**; headless `serve`; `peers`.
-- **thurbox** (Rust core + Lua UI panes, MIT, v2.64.4): SSH hosts in `hosts.toml`; agent-neutral mailbox; **one session spanning several repos, each on its own worktree of a shared branch**, Ctrl-S to sync with base — **the closest thing found to M11 change sets**. Watch closely. (2026-10-21 [V] for ptyro: M11 shipped what thurbox lacks: a contract with versioned revisions and an approval gate, fenced per-repo roles, readiness wake-ups, set checkpoints, overlays, and a dependency-ordered merge train.) **Correction (2026-11-11) [V]:** the repository is https://github.com/Thurbeen/thurbox (MIT, **118★**). It is **tmux-based** (tmux 3.2+, psmux on Windows, RMUX opt-in), not its own PTYs. The README now says each session gets a worktree of *one* repository chosen at creation, with sessions on different repositories side by side; it no longer shows one session spanning several repositories, so the "closest to M11" note is unconfirmed [U]. It did gain a headless `thurbox-cli`/`fleet` CLI, `fleet send` mail between sessions, and **automations** (scheduled sends, spawns and commands in `automations.json`, run by an OS timer). A v2.28.0 of 2026-09-18 is reported [S], which conflicts with the "v2.64.4" above [U].
-- **tmuxai** (Go, Apache-2.0, 1.9k★): AI pair reading tmux panes; adjacent only.
+- **thurbox** (Rust core + Lua UI panes, MIT, v2.64.4): SSH hosts in `hosts.toml`; agent-neutral mailbox; **one session spanning several repos, each on its own worktree of a shared branch**, Ctrl-S to sync with base — **the closest thing found to M11 change sets**. Watch closely. (2026-10-21 [V] for ptyro: M11 shipped what thurbox lacks: a contract with versioned revisions and an approval gate, fenced per-repo roles, readiness wake-ups, set checkpoints, overlays, and a dependency-ordered merge train.) **Correction (2026-11-11) [V]:** the repository is https://github.com/Thurbeen/thurbox (MIT, **118★**). It is **tmux-based** (tmux 3.2+, psmux on Windows, RMUX opt-in), not its own PTYs. The README now says each session gets a worktree of *one* repository chosen at creation, with sessions on different repositories side by side; it no longer shows one session spanning several repositories, so the "closest to M11" note is unconfirmed [U]. It did gain a headless `thurbox-cli`/`fleet` CLI, `fleet send` mail between sessions, and **automations** (scheduled sends, spawns and commands in `automations.json`, run by an OS timer). A v2.28.0 of 2026-09-18 is reported [S], which conflicts with the "v2.64.4" above [U]. **Update [V 2026-12-16]:** 123★, MIT, **v3.45.2 (2026-12-16)**; both earlier version numbers are stale (current tags are 3.x). The README is rewritten around **Fleet**, "the engine under thurbox, orchestrates like Kubernetes": you declare resources (tasks), controllers run by `fleet up` reconcile them against the runtime and the forge in sweeps and write status back; `fleet apply`, `fleet send`; one list for every machine over ssh or WSL; a worktree per session, one repository per session (no multi-repo claim found; stays [U]). A declarative orchestration engine is the same shape as the recipes ptyro removed on 2026-11-17.
+- **tmuxai** (Go, Apache-2.0, 1.9k★): AI pair reading tmux panes; adjacent only. (initech, tmuxai, agent-manager not re-checked 2026-12-16.)
 - **agent-manager**, **agent-session-manager:** tmux TUIs that already ship in-terminal **diff review with comments sent back to the agent** (ptyro M6).
 - **YYLO:** risk-based merge queue (relevant to M11 merge train). **repomon** (Rust): supervises agents across many repos with phone approval. **pappardelle:** description → issue + worktree + PR + Claude session. Kage, Rove, tmux-ide, Cyclops, openkanban.
 
 #### A19. hcom *(added 2026-11-11)*
 - **URL:** https://github.com/aannoo/hcom · **Class:** hook-based messaging and control layer between agent CLIs, no multiplexer of its own · MIT · Rust/Python/Node parts [U]
-- **Maturity [V 2026-11-11]:** 655★, 662 commits; no tagged release shown on the repository page.
+- **Maturity [V 2026-11-11]:** 655★, 662 commits; no tagged release shown on the repository page. **[V 2026-12-16]:** 722★, v0.7.31 (2026-10-21), last push 2026-11-28 (no release for eight weeks); tagline now "Connect independent coding agents across terminals and machines".
 - **What it is:** start an agent with `hcom` in front and its hooks record activity to a local SQLite database and deliver messages from it. Agents message, watch, spawn, fork, resume and kill each other across terminals; `hcom` alone opens a TUI dashboard. Covers Claude Code, Gemini CLI, Codex, Antigravity, OpenCode, Kilo, Pi, Cursor CLI, Kimi, Copilot CLI, Qoder, Grok Build and Hermes; tools without hooks join with `hcom start` / `hcom listen`.
 - **Special:** messages arrive mid-turn after tool calls, or wake an idle agent at once; `hcom events --wait` chains actions and `hcom events --follow` streams JSON Lines; agents **subscribe** to status changes, commands, file edits and **collisions** with presets (`collision`, `created`, `stopped`, `blocked`) and react without a human; an **MQTT relay** joins machines (`hcom relay new` → a token → `hcom relay connect`, `--device` to spawn remotely).
 - **Gaps (positive):** agent-side event subscriptions with presets (ptyro's mail delivers; an agent cannot yet say "wake me when @api is blocked or touches my files" in one line [U against SPEC]); a collision event as a first-class thing agents react to; fourteen agents wired by hooks alone.
@@ -396,7 +490,23 @@ The list (https://github.com/andyrewlee/awesome-agent-orchestrators) now holds a
 - **Rove**: a kanban board whose cards launch sessions **and are moved by the agents**, with a `rove api` for agents to dispatch tasks that report back.
 - **Tortie**, **Calyx** (macOS, libghostty): native multiplexers without tmux; Calyx has an approval inbox and in-terminal diff review.
 - **YYLO**: typed task, validation, merge and release-readiness boundaries with "receipt-backed changes" and a risk-based merge queue (already in A18).
+- **Status [V API 2026-12-16]:** pando 11★ (Apache-2.0, created 2026-09-18); pohunek 11★ (Rust, MIT); **Termio 734★** (Swift, MIT; "a terminal-first agentic development environment... Tmux alternative"); Rove 202★; **Calyx 373★** (Swift, MIT); repomon 25★; YYLO 69★; Tortie not checked. Also seen, [S]/API only, none created since 11-11: **agterm** (umputun, Swift, 823★, native macOS terminal with workspaces and a scriptable API), **Prowl** (onevcat, Swift, 709★), **termany** (thinkany-ai, TS, 531★, panes tagged by job state, diffs, worktrees, token cost), **agentbox** (madarco, TS, 600★, a VM per agent with checkpoints), **ai-devkit** (codeaholicguy, TS, Apache-2.0, 1,677★, managed tmux and shared memory), **reevesagents** (EschatiaLabs, Apache-2.0, 239★, TUI + web + CLI + MCP), **Vigil** (26★, GPL-3.0, a manager agent spawns workers).
 - **Lesson:** "a daemon that keeps agent terminals, a worktree each, three states" is now a weekend project in Go or Rust. The combination is the product (executive summary, item 1).
+
+#### A21. git-mq (stefanpenner) *(added 2026-12-16)*
+- **URL:** https://github.com/stefanpenner/git-mq · **Class:** local PRs, stacked worktrees and a merge queue kept in Git refs, for coding agents · MIT · Rust
+- **Maturity [V 2026-12-16]:** 146★, created 2026-12-08, pushed 2026-12-16; no release read.
+- **What it is [S, API description only; README not read [U]]:** "Local PRs, stacked worktrees, and a merge queue in Git refs, for coding agents." A landing and queue layer, not a session manager; the queue lives in git refs with no server.
+- **Gaps (positive):** a local merge queue with stacked worktrees: ptyro removed its merge train on 2026-11-17.
+- **Weaknesses vs ptyro:** no PTY host, status, profiles or UI [U].
+- **Ideas:** none; watch only.
+
+#### A22. swarmy (koorchik) *(added 2026-12-16)*
+- **URL:** https://github.com/koorchik/swarmy · Apache-2.0 · Rust · 150★, created 2026-11-22, pushed 2026-12-06 [V API 2026-12-16]
+- **What it is [S, API description; README not read [U]]:** "Real-time analytics dashboard for coding agents in your terminal" (Claude Code, Codex, Antigravity). A read-only monitoring TUI in the usage-meter family, not a host.
+- **Ideas:** confirms meters as table stakes; no new R-id.
+
+No other terminal agent manager created since 2026-11-11 reached 100★ in a GitHub search (search limited to the query wording; the awesome list carries no dates, so no diff by date was possible). No rename, acquisition or shutdown was found among A1–A20; all 20 repos are unarchived. Dormant (no commit or release in three or more months): dmux, tsk, gwq, uzi; claude-squad has one fix commit; mixpeek/amux commits without releases.
 
 #### A — capability matrix (others ship today vs ptyro)
 
@@ -404,17 +514,17 @@ The list (https://github.com/andyrewlee/awesome-agent-orchestrators) now holds a
 |---|---|---|
 | Own PTY daemon (no tmux) | herdr, tuios, initech, ccmanager (partly) | **Has** |
 | Hook-based status | Claude native, ccmux, herdr/tuios integrations, workmux, agent-deck | **Has** |
-| OSC 7501 status | Claude Code (emitter), tuios; herdr own report API | **Has** — write down state mapping |
+| OSC 7501 status | Claude Code (emitter), tuios; herdr (master and preview since 2026-12-05) | **Has** — write down state mapping |
 | Answer from inbox/notification | tuios, Claude peek/reply, ccmux, agent-deck web | Attention yes; reply-from-inbox unspecified |
 | Per-profile accounts | agent-deck (config_dir, switch-account) | **Has**, wider (git, SSH, gh); no session move |
-| Cost & quota meters, budgets | agent-deck | Backlog |
+| Cost & quota meters, budgets | agent-deck (plan-limit % per account, fleet stats since 2026-12-06) | Backlog |
 | Fork session into new worktree | agent-deck, AoE, Claude, Codex, OpenCode | Not planned |
 | Fan-out one prompt → N agents | tuios `fan`, dmux | M7 |
 | Diff review with comments → agent | agent-manager, agent-session-manager, sidecar, workmux | M6 |
 | PR-aware grouping / cleanup on merge | Claude Agent View, git-gtr | M6 partly |
 | Lead agent / orchestrator | agent-deck conductor, herdr API, Claude teams, mixpeek/amux | M7 |
 | Agent↔agent mailbox / handoff | herdr, tuios, thurbox, ccmux, Claude | M7 |
-| Web / PWA / mobile | AoE, agent-deck, mixpeek/amux, tuios-web, herdr (Moshi) | M9 |
+| Web / PWA / mobile | AoE, agent-deck, mixpeek/amux, tuios-web (+ experimental Android), herdr (native phone apps over SSH since 2026-10-30) | M9 |
 | SSH hosts in one list | herdr, agent-deck, tuios, thurbox | M9 |
 | Structured chat (ACP) | AoE Structured View (likely ACP) | M10 (removed 2026-12-08) |
 | Multi-repo sessions | AoE, thurbox | M11 |
@@ -436,7 +546,10 @@ The list (https://github.com/andyrewlee/awesome-agent-orchestrators) now holds a
 > Air (Mar, preview), Antigravity 2.0 (May), VS Code Agents window, Zed Parallel Agents + Terminal
 > Threads. Independents (Orca, Superset, Emdash, Conductor) compete on breadth: 15–30 agents,
 > mobile, SSH/remote hosts, cloud, issue intake, automations. **Consolidation:** BloopAI closed
-> (Vibe Kanban community-maintained); Crystal deprecated for Nimbalyst.
+> (Vibe Kanban community-maintained); Crystal deprecated for Nimbalyst. **Added 2026-12-16 [V/S]:**
+> **Conductor acquired by Meta (2026-11-04; Cloud shut 2026-11-20)**, **Cursor absorbed into SpaceX
+> and renamed Grok Build (2026-11-30)**, **Jules closing 2026-12-31** (D3); the independents that
+> remain (Orca 188k★, Paradev, Emdash, Nimbalyst, Jean) now each ship phone apps and remote hosts.
 >
 > **Table stakes:** worktree per task, setup script, `.env` / `.worktreeinclude` copy, port per
 > workspace, diff review with line comments to the agent, PR + CI status, "fix failing checks",
@@ -446,28 +559,29 @@ The list (https://github.com/andyrewlee/awesome-agent-orchestrators) now holds a
 > an MCP server/SDK for the app itself, container isolation.
 >
 > **ptyro's edge here:** terminal-native (no Electron); daemon-owned PTYs survive closing the UI
-> (most GUIs only "restore"); per-workspace identity profiles; hook + OSC precedence engine; CLI
+> (most GUIs only "restore"; **cmux 2.0 now claims the same**, unverified: see C1); per-workspace identity profiles; hook + OSC precedence engine; CLI
 > `--json` parity; multi-repo change sets. **Behind:** browser/design mode, cloud/always-on hosts,
 > automations, issue intake, usage meters/account switching, multiplayer.
 
 #### B1. Conductor (Melty Labs)
 - **URL:** https://www.conductor.build · docs `/docs` · LLM index `/llms-full.txt`
-- **Class:** Mac desktop app + Conductor Cloud · closed · Free (local, BYO subscription) / Pro $50/mo (cloud hours, multiplayer ≤5, API, mobile) / Teams $60/user / Enterprise [V]
-- **Maturity [V]:** YC S24, $24M raised, "10× since January"; users include Linear, Vercel, Ramp, Notion, Stripe; SOC 2 Type II.
-- **What it is:** workspaces from a branch, PR, GitHub issue or **Linear issue**; each = branch + worktree + run env + shared **`.context` folder**; Claude Code / Codex / Cursor / OpenCode chats; several agents per workspace (implementer + reviewer); diff viewer and **Checks tab** (git status, CI, deployments, comments, todos); PR → merge → archive. Cloud runs in Vercel sandboxes (8 vCPU/16 GB) that keep going after the app closes.
-- **Special:** layered TOML settings **with a published JSON schema** (`~/.conductor/settings.toml`, `.conductor/settings.toml`, `.conductor/settings.local.toml`, managed org settings); setup/run scripts with `CONDUCTOR_PORT` range and concurrent/exclusive run mode; env vars `CONDUCTOR_ROOT_PATH`, `CONDUCTOR_WORKSPACE_PATH`, `CONDUCTOR_IS_LOCAL`, `CONDUCTOR_API_URL`, `CONDUCTOR_API_TOKEN`, `CONDUCTOR_SESSION_ID` (ptyro plans aliases, M3.11); **Spotlight testing** (sync worktree into repo root for apps that can't run from a worktree); Codex "goals"; Conductor API (REST: workspaces, sessions, transcripts; webhook "routines"); hosted MCP at `api.conductor.build/mcp`; multiplayer; Slack.
-- **Gaps:** closed-laptop cloud; Linear intake (ptyro: issue URL M6.6, Linear backlog); Spotlight (partly M6.7 pair mode); combined Checks tab (M6.5 is CI only); webhook routines; multiplayer; shared `.context`; JSON schema for config.
-- **Weaknesses vs ptyro:** Mac-only; closed; cloud stores chats; app-owned terminals (no detach); no identity profiles; no documented hook status engine.
-- **Ideas:** publish a **JSON Schema for `.ptyro.toml`** (R-UX-05); `.ptyro/context/` hand-off folder, git-excluded, linked into every session (R-ORC-20); "promote" command beyond M6.7; webhook-triggered recipes (R-RUN-03); keep the M3.11 env aliases.
+- **Class:** Mac desktop app (+ Conductor Cloud until 2026-11-20) · closed · the 2026-10 pricing was Free (local, BYO subscription) / Pro $50/mo (cloud hours, multiplayer ≤5, API, mobile) / Teams $60/user / Enterprise [V 2026-10]; **no longer sold since 2026-11-04**
+- **Maturity [V 2026-12-16]: acquired by Meta, reported 2026-11-04** (Axios first; Meta confirmed to TechCrunch, https://techcrunch.com/2026/11/04/meta-acquires-ai-coding-startup-conductor/; detail in The Next Web 2026-11-06 [S]). The team (CEO Charlie Holtz) joins Meta Superintelligence Labs. **Sign-ups stopped 2026-11-04 [S; TechCrunch does not say this]; Conductor Cloud went read-only 2026-11-13 and shut down 2026-11-20 with cloud data deleted; the desktop app keeps getting new models and critical fixes "until early 2027"** [S, TNW; TechCrunch confirms 11-20 and "core features keep working until early next year"]; subscribers refunded. conductor.build still shows v0.105.0 and its blog's newest post is 2025-09-29 (no acquisition post there) [V]. Funding per its own blog: **$22M Series A (2026-03-30, Spark and Matrix)**, not "$24M raised" [V https://www.conductor.build/blog]. The earlier "10x since January", SOC 2 and customer claims no longer describe a live business. Treat the product as in wind-down; Holtz promised "something new" at Meta in early 2027 [S].
+- **What it is:** workspaces from a branch, PR, GitHub issue or **Linear issue**; each = branch + worktree + run env + shared **`.context` folder**; Claude Code / Codex / Cursor / OpenCode chats; several agents per workspace (implementer + reviewer); diff viewer and **Checks tab** (git status, CI, deployments, comments, todos); PR → merge → archive. Cloud ran in Vercel sandboxes (8 vCPU/16 GB) that kept going after the app closed (**shut down 2026-11-20**).
+- **Special:** layered TOML settings **with a published JSON schema** (`~/.conductor/settings.toml`, `.conductor/settings.toml`, `.conductor/settings.local.toml`, managed org settings); setup/run scripts with `CONDUCTOR_PORT` range and concurrent/exclusive run mode; env vars `CONDUCTOR_ROOT_PATH`, `CONDUCTOR_WORKSPACE_PATH`, `CONDUCTOR_IS_LOCAL`, `CONDUCTOR_API_URL`, `CONDUCTOR_API_TOKEN`, `CONDUCTOR_SESSION_ID` (ptyro plans aliases, M3.11); **Spotlight testing** (sync worktree into repo root for apps that can't run from a worktree); Codex "goals"; Conductor API (REST: workspaces, sessions, transcripts; webhook "routines"); hosted MCP at `api.conductor.build/mcp`; multiplayer; Slack (the cloud, multiplayer, hosted MCP and mobile parts went with Cloud on 2026-11-20).
+- **Gaps:** nothing new is being built; its design (layered TOML with a JSON schema, `CONDUCTOR_*` env, Spotlight, `.context`) is a reference only. Before the wind-down: closed-laptop cloud; Linear intake (ptyro: issue URL M6.6, Linear backlog); Spotlight (partly M6.7 pair mode); combined Checks tab (M6.5 is CI only); webhook routines; multiplayer; shared `.context`; JSON schema for config.
+- **Weaknesses vs ptyro:** acquired and sunsetting; Mac-only; closed; app-owned terminals (no detach); no identity profiles; no documented hook status engine.
+- **Ideas:** publish a **JSON Schema for `.ptyro.toml`** (R-UX-05); `.ptyro/context/` hand-off folder, git-excluded, linked into every session (R-ORC-20); "promote" command beyond M6.7; webhook-triggered recipes (R-RUN-03); keep the M3.11 env aliases, now as a low-priority courtesy because the `CONDUCTOR_*` names are legacy (2026-12-16).
 
 #### B2. Orca (Stably AI) — credited inspiration (SPEC §20.6)
 - **URL:** https://www.onorca.dev · https://github.com/stablyai/orca · MIT, free
 - **Stack:** Electron/Vite/TS [U]; WebGL terminal
-- **Maturity:** ≈99k★ on GitHub (one directory said ≈55k — [U]); ships daily; macOS/Windows/Linux; iOS + Android companion. **[V 2026-11-11]:** **122,204★** by the GitHub API, MIT, pushed the same day; the ≈55k figure was wrong. The OSC 7501 spec names Orca's own **OSC 9999** as earlier work on program status (https://www.superlogical.com/rex/docs/build/program-status); its format was not read [U].
+- **Maturity:** ≈99k★ on GitHub (one directory said ≈55k — [U]); ships daily; macOS/Windows/Linux; iOS + Android companion. **[V 2026-11-11]:** **122,204★** by the GitHub API, MIT, pushed the same day; the ≈55k figure was wrong. **[V 2026-12-16]: 188,415★** (13.2k forks, ~13.9k open issues, ~5.9k open PRs; created 2026-03-17), MIT, v1.4.312 (2026-12-16), releases about daily. Three sources agree on the number: the GitHub API, orca.dev (~188.2k) and Trendshift (188.4k, **+93,931 stars in the 61 days to 2026-12-16**, best day +3,299 on 12-10; a snapshot of about 2026-11-22 showed 132.3k [S]). Possible causes, none provable: a README pivot to "Bots inside your agent IDE" (bots from Slack, Linear, GitHub, Gmail, Sentry, Telegram that run on your own Claude Code or Codex subscription); Trendshift and GitHub-trending virality; and a merge pace only agents sustain (Trendshift shows 19,088 merged PRs in 61 days; an open issue cites 3,627 merges in a week; bot authors such as `orca-remote-automation[bot]`). **[U]:** the stargazers endpoint returned 404, so star timestamps and account ages could not be sampled and inorganic stars cannot be ruled out; Trendshift is itself a star-velocity ranking. Treat 188k as attention, not users or adoption. Contributors: 469 (API) against 108 (Trendshift) [V, they disagree]. The OSC 7501 spec names Orca's own **OSC 9999** as earlier work on program status (https://www.superlogical.com/rex/docs/build/program-status); its format was not read [U].
 - **What it is:** a worktree per task; ~27 preconfigured CLI agents; one prompt to several agents, compare, merge the winner; WebGL terminal with splits and restored scrollback; VS Code-style editor; GitHub & Linear boards; SSH worktrees; diff annotations to the agent; Chromium **Design Mode**.
 - **Special:** Design Mode (click an element → HTML, CSS, cropped screenshot to the agent); **account switcher with usage tracking** (Claude & Codex 5 h / 7 d windows, reset times, hot-swap Codex accounts without re-login, also from the phone); SSH worktrees with reconnect, port forwarding, passphrase caching; agent-facing CLI (`orca worktree create`, `snapshot`, `click`, `fill`) and agent-updated **"worktree comments"**; cross-search.
-- **Gaps:** design mode/browser; usage meters + account hot-swap (ptyro: backlog); mobile apps (M9); SSH worktrees with port forwarding; boards; agent-written per-worktree notes.
-- **Weaknesses vs ptyro:** Electron; not a multiplexer (no detach, no plain-SSH story); no identity isolation (git author/SSH/gh); undocumented status semantics.
+- **Update (what it is now) [V 2026-12-16, orca.dev and README]:** sells itself as an **"agent IDE"** with **Orca Bots** (Slack, Linear, GitHub, Gmail, Sentry, Notion and webhook intake running on your own subscription), a **Chat UI or raw terminal per agent** with context moving between, **coordinator-and-workers** orchestration, remote Orca servers, SSH hosts, **cloud VMs per worktree**, automations (scheduled prompts), usage tracking for Claude, Codex and Grok limits with **auto-switch between saved accounts** (v1.4.311, `/usage` in chat v1.4.312), a plugin marketplace, multi-window, Telegram/Feishu/iMessage/Discord connectors, **iOS and Android apps** whose updates need no store release, and cross-machine folder workspaces; more than 25 agents plus any CLI. YC-backed, company Lovecast Inc. d/b/a Stably AI, funding amount not stated.
+- **Gaps:** design mode/browser; usage meters + account hot-swap (ptyro: backlog); mobile apps (M9); SSH worktrees with port forwarding; boards; agent-written per-worktree notes. Added 2026-12-16: bots and connectors, a coordinator that spawns workers, Chat UI for any agent, automations, a plugin marketplace. ptyro is behind on chat-style UI, connectors and automations.
+- **Weaknesses vs ptyro:** Electron; not a multiplexer (no detach, no plain-SSH story); no identity isolation (git author/SSH/gh); undocumented status semantics; the tracker's ~8.0k open issues and ~5.9k open PRs (GitHub search, 2026-12-16; its `open_issues_count` of ~13.9k already includes PRs) suggest triage strain.
 - **Ideas:** per-profile usage meter in the status bar (R-USE-01); agent-written one-line note per session via `ptyro note` or OSC 7501 `msg` (R-UX-06); out-of-process `ptyro browser` helper (R-EXT-02).
 
 #### B3. Superset (superset.sh)
@@ -479,104 +593,118 @@ The list (https://github.com/andyrewlee/awesome-agent-orchestrators) now holds a
 - **Weaknesses:** Electron; macOS-first; not OSI; no precedence model; no profiles.
 - **Ideas:** recipe `schedule` (cron) and `trigger` (gh review-request polling) (R-RUN-02/03); promote session templates (`[layouts.dev]` = agent + shell + dev server) to M3/M4 (R-UX-07); document the same honest limits.
 - **Update [V 2026-11-11]: renamed Paradev.** `superset-sh/superset` redirects to https://github.com/ParadevAI/Paradev, "an open-source Codex App and Conductor alternative"; **MIT** now (was Elastic 2.0), 16,219★. The CLI is still `superset` and the SDK still `@superset_sh/sdk`. Automations, Remote Access, cloud workspaces and the iOS/iPadOS app are Pro features; a pull-request pane shows checks, review threads and merge controls, and PR feedback can be sent to an agent. Still macOS first, Linux experimental, no Windows.
+- **Update [V 2026-12-16]:** ParadevAI/Paradev **17,478★**, MIT, desktop **v2.0.19** (2026-12-16); the `superset` CLI is still an alias; site paradev.com. README: Free = local workspaces, desktop app and CLI; **Pro = remote access, automations, iOS and Android apps, Linear and Slack integrations** (the README is inconsistent on whether cloud workspaces are in every paid plan or Pro only). An **Android app** is now listed (the 11-11 text had iOS only). macOS, experimental Linux AppImage, Windows "not yet available".
 
 #### B4. Emdash (General Action)
 - **URL:** https://emdash.com · https://github.com/generalaction/emdash · Apache-2.0 [V] · YC W26
-- **Maturity:** ≈6.0k★; docs (2026-10-17) mention "Emdash 2.0" early access [U].
+- **Maturity:** ≈6.0k★; docs (2026-10-17) mention "Emdash 2.0" early access [U]. **[V 2026-12-16]:** 6,377★, Apache-2.0, **v1.2.19 (2026-12-10)**, canaries daily; "Emdash 2.0" still unverified (the 1.2.x line is current). Release notes show **remote machines** (Settings > Machines) with a "workspace server" on the remote host, tmux-backed sessions that survive updates, and **Windows** support with known limits (parallels ptyro M9 remote).
 - **What it is:** worktree + branch per task; auto-detects 22–28 agent CLIs; side-by-side diffs across agents; PR, CI, merge; **issue intake from ~10 trackers** (Linear, GitHub, Jira, GitLab, Asana, Featurebase, Monday, Forgejo, Plain, YouTrack, Notion); SSH/SFTP remote projects with credentials in the OS keychain; marker-tagged hooks written into user-level agent config that are inert outside Emdash [V]; local SQLite.
 - **Gaps:** multi-tracker intake; OS keychain credentials.
 - **Weaknesses:** Electron; writes into users' agent config (ptyro deliberately doesn't — SPEC M4.1 materialises integrations under `data/integrations/`); no multiplexer; no profiles.
 - **Ideas:** pluggable issue sources starting with `gh issue`, then Linear (R-GIT-02); `keyring` backend for profile secrets next to `command = [...]` (R-PRF-03).
 
-#### B5. Vibe Kanban (BloopAI) — company shut down 2026-04-10
+#### B5. Vibe Kanban (BloopAI) — company wound down 2026-04-10; releases continue
 - **URL:** https://github.com/BloopAI/vibe-kanban · https://vibekanban.com/blog/shutdown · Apache-2.0 · ≈28.4k★ · README: "sunsetting" [V]
 - **Stack:** Rust backend (sqlx) + TS web UI — architecturally closest to ptyro.
 - **What it is:** moving a card to In Progress creates a worktree and starts an agent (~10 agents); each workspace has branch, terminal, dev server; inline review comments → agent; preview browser with inspect mode and device emulation; PR with AI-written description; MCP server.
 - **Lesson:** "no business model" — most users were on free plans. Agents-as-async-workers on a board is a compelling view.
-- **Update [V 2026-11-11]:** the README still opens with "Vibe Kanban is sunsetting"; 28,650★; the repository had a push on 2026-11-11 but names no new owner or community maintainer. The board idea has many heirs [S]: Kander, octomux, Rove, Agetor, automaker, kandev, dev-3.0, and Orchestrator.inc's lanes (F11).
+- **Update [V 2026-11-11]:** the README still opens with "Vibe Kanban is sunsetting"; 28,650★; the repository had a push on 2026-11-11 (a maintainer is named in the 2026-12-16 update below). The board idea has many heirs [S]: Kander, octomux, Rove, Agetor, automaker, kandev, dev-3.0, and Orchestrator.inc's lanes (F11).
+- **Update [V 2026-12-16]:** 29,019★, Apache-2.0. The README is still headed "sunsetting", but **releases continue weekly: v0.1.46 (11-15), v0.1.47 (11-29), v0.1.48 (12-05)**, committed by one BloopAI-affiliated engineer plus bots. The 12-05 commits are **security fixes**: git option injection via remote URLs (GHSA-4w59-4jrc-cmf3), AppleScript injection in macOS notifications (GHSA-x6h4-4gmc-prwv), preview-proxy exposure (GHSA-r5v8-r4wp-gwfc), and `/api/preview` limited to paired devices. Shutdown post (2026-04-10): the hosted service ends after 30 days, the project "will live on, open source and community maintained", local-only afterwards [V https://www.vibekanban.com/blog/shutdown]. So "company wound down; former staff still ship releases", not "dead". **Security note for ptyro:** a paired-device preview proxy was exploitable; audit the web server's scoped-device model against the same classes (a proxy exposing its own API, notification command injection).
 - **Ideas:** a **board view** in the sidebar — columns Backlog / Working / Blocked / Review / Done driven by status engine + PR state (R-UX-08); `ptyro pr create --describe` asks the session's agent for the body (R-GIT-06); a "Coming from Vibe Kanban" doc — ptyro has no service to shut down.
 
 #### B6. Crystal → Nimbalyst (Stravu)
-- **URL:** https://nimbalyst.com · MIT (vendor claim) · Crystal's last release v0.3.5 (2026-02-26), deprecated
+- **URL:** https://nimbalyst.com · MIT (vendor claim) · Crystal's last release v0.3.5 (2026-02-26), deprecated · **[V 2026-12-16]:** nimbalyst/nimbalyst 2,194★, MIT, v0.86.4 (2026-12-14); "free MIT desktop app for macOS, Windows, Linux with a mobile companion for iOS and Android" (repo description)
 - **What it is:** parallel sessions with optional worktrees; session kanban; WYSIWYG markdown/mockups/diagrams/data models; tasks; **agent-written wiki** (also an MCP plugin for any agent); iOS approvals; Claude + Codex first-class, others alpha via ACP.
 - **Gaps:** shared agent-written knowledge base / decision log (ptyro: M11 ledger is a narrow version).
 - **Ideas:** per-project `decisions` log fed via `ptyro mcp` `log_decision`, surfaced in the inbox — generalise the M11 ledger to single repos (R-ORC-20).
 
 #### B7. Sculptor (Imbue)
 - **URL:** https://imbue.com/sculptor · closed · free in beta [U]
-- **Maturity:** rebuilt 2025-09-26; Apple Silicon + Linux; Codex added 2025-12; cached dev-container images cut start-up from minutes to seconds (2026-04 blog).
+- **Maturity:** (not verified since 2026-04: no December news or shutdown found, and aggregators show no Sculptor entries after 2026-04 [S]) rebuilt 2025-09-26; Apple Silicon + Linux; Codex added 2025-12; cached dev-container images cut start-up from minutes to seconds (2026-04 blog).
 - **What it is:** each agent in its own Docker container with its own repo copy and branch; **Pairing Mode** two-way syncs a container with your local checkout (cited by ptyro M6.7); **flags potential merge conflicts between agents** and hands them back; "Suggestions" beta reviewer; full history saved; fork-from-history planned.
 - **Gaps:** containers (backlog); **conflict prediction across worktrees**; fork from history; background reviewer.
 - **Ideas:** **`ptyro conflicts` / sidebar conflict radar** via `git merge-tree --write-tree` between sibling worktrees (R-ORC-11); `[sandbox] = "devcontainer"` with a per-project cached image (R-SEC-05); `ptyro fork` (R-AGT-04).
 
 #### B8. Jean (coollabs, makers of Coolify)
-- **URL:** https://jean.build · https://github.com/coollabsio/jean · Apache-2.0 [V] · Tauri v2 + Rust + React · ≈1.3k★
+- **URL:** https://jean.build · https://github.com/coollabsio/jean · Apache-2.0 [V] · Tauri v2 + Rust + React · ≈1.3k★ (**[V 2026-12-16]: 1,481★, v1.1.4 (2026-12-16)**; v1.1.4 notes: **iOS push notifications** ("Session finished", "Plan ready for review", "Session failed", "Needs your input") through a hosted APNs relay, per-type settings, held back while the desktop is in use; configurable subagent limits for Codex/Claude/Copilot with matching Jean MCP tools; agent-CLI install and update target the selected remote server)
 - **What it is:** many projects with worktrees (create/archive/restore/labels); Plan / Build / Yolo modes with plan approval; "magic" prompts (investigate, review, commit message, merge conflicts, release notes); PRs as worktrees, **auto-archived on merge**; **headless `jean-server`** (systemd/Docker) serving the full UI over HTTP+WS with token auth; **desktop connects to several servers** at once; **"Mr. Robot"** (beta) creates a worktree per open issue and executes approved plans; RTK/"Caveman" token-saving plugins.
 - **Gaps:** one client ↔ many daemons; issue → plan → approval batch flow; auto-archive on merge.
 - **Ideas:** `gc.archive_on_merge = true` running the safe-removal matrix (R-WT-09); multi-daemon sidebar as M9 polish (R-REM-01); built-in `triage-issues` recipe — one worktree per labelled issue in plan mode behind a gate (R-ORC-06).
 
 #### B9. Claudia / opcode
-- **URL:** https://github.com/winfunc/opcode · AGPL-3.0 · Tauri · ≈20k★, slowing
+- **URL:** https://github.com/winfunc/opcode · AGPL-3.0 · Tauri · ≈20k★, slowing (**[V 2026-12-16]: 22,498★; last release v0.2.0 on 2025-08-31, last push 2026-11-06: effectively dormant**)
 - **What it is:** browse Claude projects & sessions, **session timeline with restorable checkpoints**, custom agents, usage analytics, MCP manager.
 - **Ideas:** single-worktree checkpoints at every turn end via the M11.8 ref mechanism, `ptyro restore <session> --turn N` (R-ORC-03).
 
 #### B10. Claude Code desktop — Code tab (Anthropic)
 - **URL:** https://code.claude.com/docs/en/desktop · proprietary, in Claude plans · macOS, Windows, Linux beta
 - **What it is [V]:** session sidebar (group, filter, side-by-side); optional worktree per session under `.claude/worktrees/` with `.worktreeinclude`, cleaned ~30 days after archive; draggable panes (chat, diff, browser, terminal, file, plan, tasks, subagent, iOS Simulator); click a diff line to comment, ⌘↵ sends all; `/code-review` findings cards ("Fix this one", "Apply fixes"); PR monitoring with **Auto-fix** (failing checks + review comments from trusted authors) and **Merge when ready**; auto-archive on PR merge/close; Browser pane verifying against dev servers from **`.claude/launch.json`** (`autoPort`); side chats; **cross-session work** — Claude lists, reads, messages, renames, archives your other sessions and suggests "task chips" for new worktree sessions; SSH sessions; cloud handoff; Dispatch; usage ring.
+- **Update [V 2026-12-16]** (changelog 2.1.337 to 2.1.348): `claude agents` keeps finished agents "ready" up to 4 hours and remembers `/model`, `/effort`, `/fast`; deleting a background session no longer deletes a worktree another session uses (2.1.346); Remote Control, `/background` and `/fork` in Code mode (2.1.339), `/remote-control <message>` (2.1.347), a folder and computer picker at claude.ai/code; worktrees: asks before using another repo's worktree; hooks: `UserPromptSubmit` gets `attachments`, tool, permission and Stop hooks receive `model` and `context_window_size`; sandbox: `sandbox.allowNewRepositories`, the Linux sandbox needs system `bwrap` and `socat`, sandboxed commands stop reading saved SSH and cloud credentials by default (2.1.341); memory: `MEMORY.md` is no longer presented as must-follow instructions (2.1.348); `/desktop` and `claude --desktop`. First-party agent view ships weekly fixes; its worktree-safety bugs are exactly what ptyro's removal refusal avoids.
 - **Gaps:** merge-when-ready + review-comment auto-fix (M6.5 has only "fix failing checks"); `.claude/launch.json` import; findings-card UX; cross-session messaging is now first-party (ptyro's M7.7 must be **cross-agent** to matter).
 - **Weaknesses:** Claude-only; no multi-account UI; not usable over plain SSH/tmux; closed.
 - **Ideas:** import `.claude/launch.json` as `[scripts.run]` with a port from the block (R-WT-03); `ptyro pr automerge` (wraps `gh pr merge --auto`) and "address review comments" (R-GIT-01); headline M7.7 as cross-agent.
 
 #### B11. Codex app (OpenAI)
-- **URL:** https://learn.chatgpt.com/docs/app · proprietary · macOS (2026-02-02), Windows, Linux preview [S]
+- **URL:** https://learn.chatgpt.com/docs/app · proprietary · macOS (2026-02-02), Windows (2026-03-04 [S]), Linux preview [S] · not re-verified 2026-12-16 (no December entry found); the CLI now emits OSC 7501 (merged to main 2026-10-09, 10-14 and 11-27 [V gh search], see the protocol table)
 - **What it is:** threads local or in a worktree under `$CODEX_HOME/worktrees`, **handoff of a live thread between local checkout and worktree**; committable `.codex/` "local environments" with setup scripts and project **actions** (buttons); **Automations** on schedule, webhook or manually with a review queue for their output; 2026-04 overhaul added background computer use, in-app browser, 90+ plugins.
 - **Gaps:** session handoff checkout ↔ worktree; actions palette; automations.
 - **Ideas:** `ptyro wt adopt <session>` — promote a main-checkout session into a new worktree carrying uncommitted changes, resume the agent there (R-WT-05); `:` actions palette listing `[scripts.*]` and recipes (R-UX-09); import `.codex/` setup scripts (R-WT-03).
 
 #### B12. GitHub Copilot app (technical preview, ~2026-06-17)
-- **URL:** https://infoq.com/news/2026/06/github-copilot-app
+- **URL:** https://infoq.com/news/2026/06/github-copilot-app · **2026-12-16:** GitHub Universe 2026 (late October) opened with the Copilot app and "issue-to-merge in one app"; "Copilot Fusion" and multi-agent "Projects" were headline items, and Octoverse reports more than 40% of PRs started with an agent in September 2026, up from 17% in March [S, github.blog recap and press; not checked against GitHub's own post]
 - **What it is:** "My Work" view unifying sessions, issues, PRs and automations across repos; worktree per session; **Canvases** (plans, PRs, terminals, deployments) shared by humans and agents; **Agent Merge** drives review → checks → merge incl. CI fixes and feedback; **local sandboxes with filesystem + network policy**; ephemeral cloud VMs; Anthropic/OpenAI/Google models.
 - **Ideas:** optional **`sandbox = "landlock"`** spawn mode on Linux (writes limited to the worktree + caches; network allowlist) — cheap vs containers and unique for a TUI (R-SEC-05); a "My Work" sidebar section (gh PRs awaiting you + assigned issues → "start worktree") (R-GIT-02).
 
 #### B13. Cursor 3 Agents Window
 - **URL:** https://cursor.com/changelog/3-0 · Cursor 3.0 released 2026-04-02 [V]
+- **Ownership and rename [V 2026-12-16]:** cursor.com now carries the banner "**Cursor is now Grok Build**" (linking to a grok.com announcement), though the page still uses Cursor branding. Details [S, consistent across several outlets, Wikipedia citing CNBC, NYT and an 8-K]: SpaceX got an option to buy Cursor for $60B (2026-04-21), exercised it in an all-stock deal (06-16) and **closed it on 2026-08-14**, Cursor now a wholly owned subsidiary. **On 2026-11-30 SpaceXAI renamed the Cursor app "Grok Build"**; the earlier Grok Build terminal agent became its terminal companion and runs Cursor's agent harness (see G19); the **Agents Window was rewritten** (company claim: 3x more responsive); in Slack, GitHub, Linear and Jira teams tag **`@Build` instead of `@Cursor` from 2026-12-07**; Claude Code settings import with `/import-claude`. **cursor.com/changelog 2026-12-07 [V]:** "Multiplayer Agents Everywhere you Work": cloud agents shared by default, **team-owned service accounts** so personal secrets and files do not ride on the cloud VM, agents act with the steering teammate's auth and billing, approvals go to that person privately. **[U, single source]:** OpenAI said on 2026-08-28 it would wind down model supply to Cursor (cutoff 11-12) and on 11-12 extended access with no end date; do not repeat without a second source. **Weakness vs ptyro:** owned by a model vendor, so the roadmap is tied to Grok; third-party-model neutrality is the claim to watch ("Grok Build does not mean Grok only" [S]). The text below (the Agent SDK, `/best-of-n`, Await tool) is unchanged but the product name has changed.
 - **What it is:** many agents across local / worktree / cloud / SSH; sidebar includes agents started from Slack, GitHub, Linear, mobile, web; `/worktree`, `/best-of-n` (one task, several models, each in a worktree, compared); grid view of agent tabs; **Await tool** — agents wait for background shells/subagents or for output like "Ready"/"Error"; Design Mode; push a local agent to the cloud.
 - **Ideas:** **`ptyro wait --match 'Ready|Error'`**, also via MCP (R-ORC-22); tile view (prefix T) — auto-grid every session in a status (R-UX-10).
 - **Update [V 2026-11-11]** (https://cursor.com/changelog): an **Agent SDK** went GA on 2026-10-20 — agents as code folders tested with evals, run with `agent-sdk dev` or deployed to Cursor, with templates for a security reviewer, a PR autofixer and a Linear/Jira triager; cloud agent **canvases** shared by link and an Environments API in beta with up to **300 repositories** per environment (10-16); cloud agents that build and deploy a live web app behind an explicit publish approval (11-05); realtime **voice calls with agents** that keep working while you talk (11-06). Nothing new on `/best-of-n` or hooks in this window.
 
 #### B14. Warp — ADE + Oz (see also C-segment)
+- **Update [V 2026-12-16]** (https://docs.warp.dev/changelog/2026.md through 2026-12-10): 66,337★, AGPL-3.0, repo pushed daily; the latest stable GitHub tag is still `v0.2026.06.03` (channel layout not verified [U]). The Nov–Dec changelog is Oz-centred: agents notified when another run waits (11-19), prewarmed sandboxes (11-20/25), a **preview-URLs MCP** to share apps running in cloud agents (12-03), blocked cloud agents resume from follow-up prompts (12-03), third-party agents' MCP calls in transcripts, cross-agent wait for messages (11-19); **no tab, worktree or terminal-side changes** in the window.
 - **What it is (GUI side):** third-party CLI agents first-class (Claude Code, Codex, Gemini, OpenCode); vertical tabs with branch/worktree/PR metadata; **Tab Configs** (dir, startup commands, theme, worktree in one schema); notification centre fed by a Warp plugin for Claude (needs `jq`); review comments to a running third-party agent; voice; saved /prompts; publish a session to the cloud for phone steering; **Oz** cloud agents with shareable URL per agent, governance, audit logs, cross-harness subagents (launched 2026-02-10; multi-harness beta 2026-05).
 - **Ideas:** session-scoped share tokens `ptyro share <session> --read-only --ttl 1h` (R-REM-09); prompt library as `@snippet` expansion in `ptyro send` and the TUI (R-UX-11).
 
 #### B15. Google Antigravity 2.0 — Agent Manager
-- **Maturity:** 1.0 Nov 2025; 2.0 at I/O 2026-05-19 [S]; Antigravity CLI replaced Gemini CLI for consumers on 2026-06-18 (confirmed in segment G).
+- **Maturity:** 1.0 Nov 2025; 2.0 at I/O 2026-05-19 [S]; Antigravity CLI replaced Gemini CLI for consumers on 2026-06-18 (confirmed in segment G). **[S 2026-12-16, 9to5Google 2026-11-06]:** Antigravity **2.29** (week of 11-06): a redesign, Gemini Live voice mode and **Remote Agents** (paid AI Pro/Ultra): cloud projects from a GitHub repo or Drive folder in isolated cloud environments that keep running when the laptop is closed, monitored and approved from the phone; reorganised Automations page, built-in browser; the changelog mentions conversation forking and "Dynamic Workflows" for parallel subagents (dates not seen). It is the declared replacement for Jules (D3).
 - **What it is:** parallel agents, dynamic subagents, "Agent Teams" in sandboxes; pause/redirect/kill; **Artifacts** — task lists, implementation plans, diffs, walkthroughs, screenshots, browser recordings — that you comment on and the agent revises without restarting.
 - **Ideas:** **plan review** — when a session is blocked on plan approval (Claude `ExitPlanMode`), open the plan in the M6 inspector with line comments, then approve or send comments (R-GIT-07); retarget M4.8 to the Antigravity CLI (R-AGT-01).
 
 #### B16. JetBrains Air (+ Junie CLI)
 - **URL:** https://www.jetbrains.com/help/air/ · free download; JetBrains AI or BYO
-- **Maturity:** preview from 2026-03 (macOS), Windows 2026-06, July added Copilot, OpenCode, Pi, Cline, **any ACP Registry agent**, local models [V].
+- **Maturity:** preview from 2026-03 (macOS), Windows 2026-06, July added Copilot, OpenCode, Pi, Cline, **any ACP Registry agent**, local models [V]. **[S 2026-12-16]:** on 2026-09-22 JetBrains announced an Air family (Air in JetBrains IDEs and "Air Governance", ex JetBrains Central); an EAP of Air inside IntelliJ, PyCharm, WebStorm, CLion and RustRover opened 2026-10-02; no December release found.
 - **What it is:** tasks run concurrently in one of three modes — local, **Docker container**, or **git worktree**; cloud preview; IDE code intelligence in agent context.
 - **Ideas:** ACP Registry discovery (R-ACP-01); choose execution target per task in the new-worktree wizard (worktree / container / remote host) so the architecture leaves room now (R-SEC-05).
 
 #### B17. VS Code Agents window / Agent Sessions
 - **URL:** https://code.visualstudio.com/docs/agents/run/sessions/manage-sessions (2026-10-14)
-- **What it is:** sessions across workspaces with status, type, file changes, pins, groups; worktrees for Copilot sessions; **archiving commits uncommitted worktree changes to the session branch before removing the worktree** — restorable; "Worktree Cleanup" by inactivity; auto-done when PR merges; **app badge counts unread, waiting-for-input and failing-CI**; an "Agent Host Protocol" (~1.129).
+- **What it is:** sessions across workspaces with status, type, file changes, pins, groups; worktrees for Copilot sessions (**not verified 2026-12-16** for December notes; 1.130 in July made the Agents window create a worktree per session for all harnesses [S, Visual Studio Magazine 2026-07-23]); **archiving commits uncommitted worktree changes to the session branch before removing the worktree** — restorable; "Worktree Cleanup" by inactivity; auto-done when PR merges; **app badge counts unread, waiting-for-input and failing-CI**; an "Agent Host Protocol" (~1.129).
 - **Ideas:** **`ptyro wt archive`** = snapshot to `refs/ptyro/archive/<wt>`, remove worktree, keep branch; `ptyro wt restore` — a safe alternative to refusing removal (R-WT-06); `ci_failed` attention event + outer-terminal title badge (R-NOT-03).
 
 #### B18. Zed — Parallel Agents & Terminal Threads
 - **URL:** https://zed.dev/docs/ai/parallel-agents.html · https://zed.dev/blog/terminal-threads (2026-05-20) [V]
 - **What it is:** Threads Sidebar grouped by project mixing Zed Agent threads, external **ACP** threads (Claude Code, Codex…), and **Terminal Threads** — a raw `claude`/`amp`/`codex` terminal becomes a sidebar entry with attention notifications. Amp uses `AMP_FORCE_BEL=1`.
 - **Special:** the only editor mixing structured ACP threads and raw terminal agents in one list — exactly ptyro's M10 vision (M10 removed 2026-12-08).
+- **Update [V 2026-12-16]** (https://zed.dev/releases/stable; 97,038★): **1.33.0 (2026-12-16)** adds an "agents sidebar: import threads" command and `agent.terminal_output_limit_bytes`; **1.32.0 (12-09): agent and terminal thread alerts use native system notifications**; 1.31.0 (12-02) per-thread model/profile switch, Markdown plans and subagent display for ACP agents; 1.28.1 (11-11) tracks the latest ACP. This is the same attention signal as the idea row on BEL / OSC 9 / 777, moved to native OS notifications.
 - **Ideas:** document per-agent "force notification" env vars in generic launch plans; ensure the generic adapter maps BEL / OSC 9 / 777 to attention.
 
 #### B19. Kiro (AWS)
-- **URL:** https://kiro.dev · Pro / Pro+ / Power
+- **URL:** https://kiro.dev · Pro / Pro+ / Power · (not verified 2026-12-16: no November–December news found, only re:Invent 2025 coverage)
 - **What it is:** prompt → requirements → design → **task graph**; independent tasks run in parallel batches of 3; the graph is immutable while running [V]; the autonomous agent example opens 15 PRs across 15 microservices.
 - **Ideas:** built-in `spec-to-tasks` recipe (R-ORC-06). The 15-service example overlaps M11 — ptyro's contract + merge train are more rigorous.
 
+#### B20. OpenChamber *(added 2026-12-16)*
+- **URL:** https://github.com/openchamber/openchamber · https://openchamber.dev · **Class:** "agentic development environment based on OpenCode": desktop app, web/PWA, VS Code extension, iOS and Android · MIT · TypeScript · Patreon-supported
+- **Maturity [V 2026-12-16]:** 13,778★, 1,640 forks, created 2025-09-11, v2.10.2 (2026-12-16), pushed daily; not in this document before.
+- **What it is:** **Session Goals** (the agent keeps working until the goal is done, blocked or at a limit, and continues after the app closes); **Multi-run** (one task to up to five models, each in its own session and worktree, pick one or "Fusion" combine); **Changes Walkthrough** (an AI-guided tour of a diff); a Preview pane with element pointing (screenshot, styles, browser errors); GitHub issue and PR context in, failed checks and review comments back to the agent; **private remote access** with a self-hostable relay (`openchamber-relay`, a Cloudflare Worker with a Durable Object); continue on another device and reattach to a running terminal.
+- **Gaps (positive):** goal loops; best-of-N with fusion; diff walkthroughs; VS Code, phone and web in one project.
+- **Weaknesses vs ptyro:** built around OpenCode (other agents not verified); not a multiplexer or daemon for arbitrary CLIs [U]; no identity profiles found.
+- **Ideas:** a "session goal" as a recipe over `ptyro wait` and `ptyro send` (check the result after each turn); a diff walkthrough as an inspector mode (no new R-id; both are small variants of existing orchestration rows).
+
 #### Other 2026 entrants
-Parallel Code (MIT, Electron/SolidJS), FleetCode, ChatML — confirm commoditisation; nothing new.
+Parallel Code (MIT, Electron/SolidJS), FleetCode, ChatML — confirm commoditisation; nothing new (no change found 2026-12-16). Mentions only, [S], undated, no star counts, unverified: **ctx** ("a Rust daemon plus desktop app with a merge queue for parallel agent worktrees", Show HN; its merge queue overlaps what ptyro removed with M11), **Maestro** (a cross-platform "functional clone of Conductor") and **Shikigami** (free, a real PTY per worktree, macOS and Linux).
 
 ---
 
@@ -589,18 +717,21 @@ Parallel Code (MIT, Electron/SolidJS), FleetCode, ChatML — confirm commoditisa
 >    (2026-10-06)** and **rev 0.4 (2026-10-10)** — it is moving weekly. libghostty-vt parsing merged
 >    for Ghostty 1.4 (PR #14560, the GUI ignores reports for now) [V]; Rex is the reference
 >    implementation; tuios implements it; emitters include Claude Code (2.1.295+), Crush v0.98,
->    opentui, plus PoCs for Codex/Terraform/Homebrew. ptyro already answers the probe and consumes
+>    opentui, plus PoCs for Codex/Terraform/Homebrew (Codex has since put it in main, 2026-12-16 update). ptyro already answers the probe and consumes
 >    reports (SPEC §5.6, §9.2) — **audit against the latest revision** (R-STA-01).
 > 2. **Rex (Superlogical, beta)** — a client/server multiplexer from the spec's author with native
 >    7501, Lua events, an agent skill, and a planned mobile push + "unified priority inbox". The
 >    closest new competitor to ptyro's core.
 > 3. **tmux 3.7/3.8 is a quiet threat:** OSC 9;4 into formats, floating panes (3.7); OSC 133 → hook
 >    events, key/value hooks, `wait-for -E`, monitor hooks, `pane_last_output_time`, line timestamps
->    (3.8, 2026-09-09). "tmux + a plugin" now covers much of a status story.
+>    (3.8, 2026-09-09). "tmux + a plugin" now covers much of a status story. **Update 2026-12-16:**
+>    tmux master now implements OSC 7501 itself (formats plus forwarding; see C9 and the headline
+>    update below).
 > 4. **iTerm2 3.7** ships first-class Claude Code status via its own `OSC 21337`, a Cockpit panel,
 >    snooze, and an iOS companion.
 > 5. **cmux** (~28k★) leads agent terminals but does **not** keep processes across relaunch — it
 >    delegates detach to tmux/Zellij. That is ptyro's clearest structural advantage.
+>    **(2026-12-16: contested by cmux 2.0's website, unverified; see the update below and C1.)**
 > 6. **Zellij 0.44** already ships a production web client + PWA + mobile UI with read-only tokens
 >    — roughly M9.2/M9.3.
 > 7. **Contour 0.7** added experimental daemon sessions over TCP+TLS and tmux control mode both ways.
@@ -616,25 +747,47 @@ Parallel Code (MIT, Electron/SolidJS), FleetCode, ChatML — confirm commoditisa
 > - **kitty 0.50.0 (2026-11-03) is the first mainstream terminal to *show* it:** a
 >   `tab.program_status` field for `tab_title_template`. **Ghostty 1.4.0 (2026-10-27)** parses it
 >   in libghostty, but "the Ghostty GUI ignores it for now"; a tagged libghostty is promised
->   before Ghostty 1.5 (March 2027).
+>   before Ghostty 1.5 (March 2027) [superseded: tagged 2026-11-06, see the 2026-12-16 update].
 > - **Zellij 0.46.0 (2026-11-11) is "now also a desktop terminal"** (`zellij terminal`, sharing
 >   sessions with the multiplexer); 0.45 had added a mobile web client and PWA, OSC 133 prompt
->   jumps and first-class nested sessions. Still no agent status of its own.
-> - **tmux** is still 3.8; **herdr** has no release since 2026-10-14.
+>  jumps and first-class nested sessions. Still no agent status of its own.
+> - **tmux** was still 3.8 and **herdr** had no release since 2026-10-14 (both changed by 2026-12-16, below).
+>
+> **Update (2026-12-16) [V unless marked]:**
+> - **The "agent status through the terminal" lane is closing from the outside in.** In five weeks
+>   tmux master (unreleased), Microsoft Intelligent Terminal (C19), kitty, Codex (main), Grok Build,
+>   Pi, Crush and cmux adopted or consumed OSC 7501 while the spec stood at rev 0.4 (still the
+>   revision on 2026-12-16; history 0.1 09-28, 0.2 10-06, 0.3 10-07, 0.4 10-10; two months without a
+>   revision; no multiplexer or passthrough text; no implementer list). herdr has it on master and in
+>   its preview build (A1). Open request: wezterm#8474 (opened 2026-12-12, no replies).
+> - **tmux master has OSC 7501** (3.8a was released 2026-12-09; the entry C9 has the detail). This
+>   overturns headline 3 in the other direction: a multiplexer now passes an agent's status to the
+>   terminal outside it.
+> - **libghostty-vt is tagged** (`vt-1.0.0` 2026-11-06, `vt-1.1.0` 2026-12-10) with a stable C ABI;
+>   "a tagged libghostty is promised" and "no tagged release, API unstable" are superseded (C4).
+> - **cmux 2.0.0 shipped 2026-12-16** and its website now claims that background processes survive
+>   quitting the app. That contests headline 5 above; the claim is **unverified** (C1: the repo
+>   README on the same day still says processes do not survive). Until re-tested, phrase ptyro's
+>   edge as "survives without tmux or a vendor cloud".
+> - **Windows Terminal 1.25 is GA** (2026-11-11); **Contour 0.8.0** (2026-10-23) consumes OSC 3008;
+>   **kitty 0.51.1** (2026-11-23); **zmx 1.0**; **Zellij 0.46.1** adds `zellij events`.
 > - Libraries have appeared around the protocol [S]: `buildkite/osc7501` (Go), `linyiru/termstate`
 >   (Rust, JavaScript, shell, with conformance vectors), `ysskrishna/osc7501` (Python).
 
 #### C1. cmux (manaflow)
 - **URL:** https://github.com/manaflow-ai/cmux · https://cmux.com · GPL-3.0+ app; server parts BSL 1.1 [V]
-- **Stack:** Swift/AppKit on libghostty (reads Ghostty config) · **Maturity [V]:** 28.3k★, nightly builds, YC · **[V 2026-11-11]:** 28,763★, pushed the same day; growth has flattened (about +450 in three weeks, against herdr's +5,300).
+- **Stack:** Swift/AppKit on libghostty (reads Ghostty config) · **Maturity [V]:** 28.3k★, nightly builds, YC · **[V 2026-11-11]:** 28,763★, pushed the same day; growth has flattened (about +450 in three weeks, against herdr's +5,300). **[V 2026-12-16]:** 29,209★; **v2.0.0 released 2026-12-16** (see the update below); licence still NOASSERTION in the API (GPL-3.0+ app, BSL server parts per the README).
 - **What it is:** macOS terminal with vertical workspace tabs for parallel agents; blue ring on panes needing attention; notification panel; ⌘⇧U to newest unread.
 - **Special:** *every action* via CLI + Unix socket (workspaces, splits, send input, read screen, **screenshots**); `cmux hooks setup` for ~8 agents; **scriptable in-app browser pane** (accessibility snapshot, click, fill, eval JS, console/network logs); sidebar git branch + ports; `cmux ssh` (routes browser panes via the remote; drag-image upload via scp); iOS companion on TestFlight.
 - **Gaps:** browser pane; phone app; one-command hooks across agents; screenshot API; image drag over SSH; polish.
-- **Weaknesses vs ptyro:** macOS-only GUI; **processes don't survive relaunch** (layout + best-effort scrollback, auto-resume by session id); no worktree model [U]; BSL server.
+- **Update [V 2026-12-16]: cmux 2.0.0** (https://github.com/manaflow-ai/cmux/releases/tag/v2.0.0; https://cmux.com): "redesigned workspace, terminal and agent chat experience; embedded browser and macOS Computer Use; background task output viewer; **SSH remote daemon `cmuxd-remote`** for macOS and Linux (arm64, amd64); signed, notarised, Sparkle updates". Agents that speak ACP (Claude Code, Codex, OpenCode, Pi) run as **chat tabs** with tool calls and diffs; "Chief" starts agents in their own workspaces and flags when one needs you; `cmux agent launch-claude-teams` and `launch-codex-teams`; remote Mac, Linux or server machines over SSH or Tailscale in the sidebar, agents keep running when the laptop sleeps; an **iPhone app (beta; README says TestFlight with Pro early access, cmux.com links the App Store)** mirrors agent chats and terminals over Tailscale or LAN with input-needed notifications; free app, CLI, browser and remote machines, with a **cmux Pro** tier (early access to Cloud machines and the phone app, plus credits).
+  - **Persistence conflict [U]:** the website says "terminals and agents run in background processes, so quitting, updating, or crashing the app doesn't stop them" (Quit and End Sessions stops them). The repo README on main the same day still says quitting restores layout, scrollback and agent session ids but **does not keep arbitrary live processes**, with an opt-in `cmux local-tmux` for live detach, and the changelog page read stopped at 0.65.2.2 (2026-10-27). The 2.0 claim is unverified in the docs: **re-test before using "processes survive" as ptyro's structural advantage.** `claude --worktree` is followed by the sidebar, splits and Files ("Unreleased" changelog), so "no worktree model" is softened: it follows Claude's worktrees but does not manage them.
+  - **Gaps (positive) now:** ACP chat tabs, an App Store phone app, a remote daemon, Computer Use, a browser pane.
+- **Weaknesses vs ptyro:** macOS-only GUI; **processes don't survive relaunch per the repo README (2026-12-16; the 2.0 website disagrees, see [U] above)** (layout + best-effort scrollback, auto-resume by session id); no worktree model beyond following Claude's [U]; BSL server.
 - **Ideas:** `ptyro hooks setup` auto-detect + idempotent install (fold into `ptyro init`, R-AGT-06); "jump newest unread" and "cycle unread without marking read" (R-UX-02); sidebar metadata row (branch, ports, last line); `ptyro screenshot <session>` → PNG/SVG (R-UX-12).
 
 #### C2. Rex (Superlogical) — new, highly relevant
-- **URL:** https://www.superlogical.com/rex · license/pricing not stated · macOS app + Linux server · Lua 5.1 config · `rex` CLI · self-documenting server API · beta
+- **URL:** https://www.superlogical.com/rex · license/pricing not stated · macOS app + Linux server · Lua 5.1 config · `rex` CLI · self-documenting server API · beta · **[V 2026-12-16]:** native apps for **Mac, iPhone/iPad and Windows** ("Linux and Android are on the way"); servers on Linux, FreeBSD and Windows; an "Activity" feature shows what needs you with rich notifications (no inbox or push description; no version, licence, price or changelog visible; the inbox/push claim stays [U]); workmux added it as an experimental backend (A7)
 - **Special:** OSC 7501 reference implementation; session-picker indicators for completed/blocked; spinners on unfocused tabs; Lua `terminal.program_status_changed` event; built-in **agent skill** so Claude/Codex can open tabs, split, read screens; per-user login server mode; no telemetry. Planned: mobile push, **unified priority inbox**.
 - **Gaps:** scriptable event hooks; agent skill for driving the mux (ptyro plans MCP in M7.6); multi-user server; it sets the protocol's direction.
 - **Weaknesses:** beta; macOS client; no evidence of worktrees, adapters, review or orchestration [U].
@@ -642,65 +795,70 @@ Parallel Code (MIT, Electron/SolidJS), FleetCode, ChatML — confirm commoditisa
 - **Ideas:** filterable `ptyro events --follow` (M5); ship a **Claude Code skill/plugin** teaching `ptyro send/read/split` before MCP (R-ORC-18); track the spec and file feedback (multiplexer passthrough semantics are unspecified).
 
 #### C3. Warp (terminal side; see B14)
-- **URL:** https://github.com/warpdotdev/warp · **AGPL-3.0** (open-sourced 2026-04-28; `warpui*` crates MIT) [V] · Rust GPU UI · 65.6k★
+- **URL:** https://github.com/warpdotdev/warp · **AGPL-3.0** (open-sourced 2026-04-28; `warpui*` crates MIT) [V] · Rust GPU UI · 65.6k★ (66,337★ on 2026-12-16; no terminal-side changes since 2026-11-11, see B14)
 - **Special:** blocks UI; code review panel; vertical tabs; modes from pure terminal to full ADE; agent-editable settings file; Oz cloud agents.
 - **Weaknesses:** heavy GUI, no plain-SSH use, no daemon-owned PTYs [U, high confidence]; account-oriented; third-party agents second-class.
 - **Ideas:** a `--ui minimal|full` ladder so ptyro can be "just a multiplexer" for sceptics (R-UX-13); documented, agent-editable config with JSON Schema (R-UX-05).
 
 #### C4. Ghostty + libghostty
-- **URL:** https://ghostty.org · MIT · Zig · 1.3.0 (2026-03-09), 1.4 slipped into October with "1000+ changes" [S]
+- **URL:** https://ghostty.org · MIT · Zig · 1.3.0 (2026-03-09), 1.4 slipped into October with "1000+ changes" [S] · **[V 2026-12-16]:** 65,220★; the latest release notes are still 1.4.0 (2026-10-27); no GUI support for OSC 7501 found
 - **1.3 [V]:** scrollback search; `notify-on-command-finish` (never/unfocused/always, after N s) via OSC 133; fuller OSC 133 incl. `click_events` / `cl=line` click-to-move cursor; AppleScript control (preview); fixed a leak Claude Code triggered. OSC 9;4 renders a per-split progress bar with ~15 s timeout.
-- **libghostty-vt:** zero-dependency VT parser/state with Zig + C APIs (macOS, Linux, Windows, WASM); **no tagged release, API unstable**, no Rust bindings found; used by zmx, gpui-ghostty, herdr (likely). OSC 7501 parsing landed for 1.4.
+- **libghostty-vt:** zero-dependency VT parser/state with Zig + C APIs (macOS, Linux, Windows, WASM); **tagged `vt-1.0.0` (2026-11-06) and `vt-1.1.0` (2026-12-10) [V git tags]; 1.0 made the C ABI stable with semver and CI-enforced compatibility, signed tarballs, shared and static builds [S, AlternativeTo 2026-11-10]** (earlier text: "no tagged release, API unstable" [superseded 2026-12-16]), no Rust bindings found; used by zmx, gpui-ghostty, herdr (likely). OSC 7501 parsing landed for 1.4.
 - **Ideas:** OSC 133-driven command-finish notifications for plain shell panes (R-NOT-04); support OSC 133 `cl=line` click-to-move inside panes; keep the libghostty backend in backlog (OSC 7501 now native there); forward OSC 9;4 outward when the outer terminal is Ghostty (R-STA-07).
-- **Update [V 2026-11-11]: 1.4.0 released 2026-10-27** (https://ghostty.org/docs/install/release-notes/1-4-0); 64,005★. OSC 7501 is parsed by libghostty and ignored by the GUI. Processes get a **`GHOSTTY_SURFACE_ID`** environment variable naming their terminal; AppleScript and Shortcuts expose `pid` (foreground process) and `tty`, a writable `name override`, and `send key` for character keys; GTK gets `+new-tab` and `+toggle-quick-terminal`; **OSC 5522** lets programs read and write non-text clipboard data behind a permission prompt; OSC 99 is parsed, not implemented; tmux control mode is "still not hooked up to the GUI". libghostty has no tagged release yet.
+- **Update [V 2026-11-11]: 1.4.0 released 2026-10-27** (https://ghostty.org/docs/install/release-notes/1-4-0); 64,005★. OSC 7501 is parsed by libghostty and ignored by the GUI. Processes get a **`GHOSTTY_SURFACE_ID`** environment variable naming their terminal; AppleScript and Shortcuts expose `pid` (foreground process) and `tty`, a writable `name override`, and `send key` for character keys; GTK gets `+new-tab` and `+toggle-quick-terminal`; **OSC 5522** lets programs read and write non-text clipboard data behind a permission prompt; OSC 99 is parsed, not implemented; tmux control mode is "still not hooked up to the GUI". libghostty has no tagged release yet [superseded 2026-12-16: `vt-1.0.0` and `vt-1.1.0` exist].
 - **Ideas (2026-11-11):** `GHOSTTY_SURFACE_ID` is a cheap way for ptyro's client to know which outer surface it runs in (evidence for R-STA-07, R-NOT-03).
 
 #### C5. iTerm2 3.7 (2026-09)
 - **URL:** https://iterm2.com · GPL-2.0 [U]
+- **Status [S 2026-12-16]:** 18,379★ (gnachman/iTerm2), pushed 2026-12-16; 3.7.0 dated 2026-09-08 with point releases to 3.7.6 [S, agentsroom.dev dated 2026-10-19]; no 3.8 found; not otherwise re-verified. Codex's main branch already emits iTerm's `OSC 21337` together with 7501 (tests in `codex-rs/tui/src/iterm_session_status_tests.rs`) [V gh search].
 - **Special [V]:** **Session Status** via `OSC 21337;status=Working;indicator=#ffa500;status-color=…;detail=… ST`, `it2 session set-status`, or triggers; Session Status list sorted waiting → working → idle with **snooze** (dims and sinks until the next status change); **Cockpit** floating panel across windows; Claude Code hook installer writing `cc-status` hooks into `~/.claude/settings.json`, treats Claude background tasks as working, detail line shows the tool needing permission, **repair prompt if Claude drops the hook**; Claude Code Workgroup (Chat, Diff, Code Review; findings back via "Clippings"); orchestration AI chat seeing all sessions; session archive; **iTerm2 Buddy** iOS (Noise-encrypted, relayed, QR pairing).
 - **Ideas:** accept **OSC 21337** as a low-confidence status source (R-STA-01); **snooze** in the inbox (R-UX-02); hook health check + auto-repair banner (fold into `doctor`, R-AGT-06); treat "background tasks still running" as working; QR pairing for M9.
 
 #### C6. kitty
-- **URL:** https://sw.kovidgoyal.net/kitty · GPL-3.0 · 0.49.2 (2026-10-01) [V]
+- **URL:** https://sw.kovidgoyal.net/kitty · GPL-3.0 · 0.49.2 (2026-10-01) [V]; **latest 0.51.1 (2026-11-23)** [V 2026-12-16]; 36,104★
 - **2026 [V]:** 0.47 OSC 9;4 progress, drag-and-drop kitten (over SSH), `kitten @ ls` session name + last-focused; 0.48 vertical tabs, `get-text` on alt screen; 0.49 `kitten @ screenshot`, session layouts; 0.49.2 `detect_url_regex` for clickable file references. Owner of kitty keyboard, graphics and **OSC 99** notifications (actions, icons, close reports). A kitty PR references OSC 7501 [V mention].
 - **Ideas:** clickable `path:line:col` in agent output → `$EDITOR` or M6 diff (R-UX-14); **emit OSC 99 with action buttons** ("Approve", "Open") when the outer terminal supports it — remote approvals without a phone (R-NOT-02); `last_focused` in `ptyro ls --json`.
 - **Update [V 2026-11-11]: 0.50.0 (2026-11-03)** (https://sw.kovidgoyal.net/kitty/changelog/) supports "the Program Status Protocol (OSC 7501) that lets programs report whether they are working, finished, failed or blocked waiting on the user", shown in the tab bar through `tab.program_status`. Also: **docked windows** (`launch --type=window-dock|tab-dock`, saved in sessions), tabs as named workspaces (`launch --focus-existing`), `restore_session_after_logout`, and remote-control fixes including a bypass of password authentication. Rev 0.4 of the spec came out of the kitty maintainer's public review (kitty issue #10638) [S].
+- **Update [V 2026-12-16]** (https://sw.kovidgoyal.net/kitty/changelog/): **0.51.0 (2026-11-18):** `launch --type=os-window-dock`, screen-shake shaders with uniforms for command start and finish, watchers get `on_close` reason and `on_cwd_change`, **OSC 9;9 (ConEmu) is now treated as a cwd report like OSC 7**, fixes for sessions after detach. **0.51.1 (2026-11-23):** `clear_bell_indicators`, `launch --hold` with a wrapper, and a **security fix: programs could inject commands into saved session files through newlines in the cwd or user variables**. The 0.50.0 tab-bar display of OSC 7501 still holds. No agent-specific features.
 - **Ideas (2026-11-11):** inside kitty 0.50+, a ptyro client that re-emits one aggregate OSC 7501 record lights the user's tab with no setup (evidence for R-STA-07; raises its priority).
 
 #### C7. WezTerm
-- **URL:** https://wezterm.org · MIT · Rust/Lua · last stable **20240203** — nightlies only [V]
+- **URL:** https://wezterm.org · MIT · Rust/Lua · last stable **20240203** — nightlies only [V; still true 2026-12-16: master commits through 2026-12-15, 29,893★; **issue wezterm#8474 "Support OSC 7501 (Program Status Protocol)" opened 2026-12-12, no comments**; an AI-focused fork "Kaku" appears in one roundup [S, not verified]]
 - **Special:** real mux domains (local/SSH/TLS); `tmux -CC` client "now very usable" [V nightly]; OSC 9;4 via `pane:get_progress()`; Lua everything.
 - **Weaknesses:** stale stable, slowed solo maintainer; no agent features.
 - **Ideas:** a **tmux control-mode (`-CC`) facade** so iTerm2/WezTerm/Contour render ptyro sessions as native tabs — large, strategic, unplanned (R-EXT-03); `progress` field in `ls --json`.
 
 #### C8. Zellij
-- **URL:** https://zellij.dev · MIT · Rust, WASM plugins (wasmtime → wasmi in 0.44) · 0.44.0 (2026-03-23) → 0.44.3 (2026-05-13) [V]
+- **URL:** https://zellij.dev · MIT · Rust, WASM plugins (wasmtime → wasmi in 0.44) · 0.44.0 (2026-03-23) → 0.44.3 (2026-05-13) [V]; **latest 0.46.1 (2026-11-24)** (see the 2026-12-16 update below)
 - **Special [V]:** **web client** (opt-in; `zellij-no-web` build), hashed login tokens, **read-only tokens**, TLS, **bookmarkable URLs that start/attach/resurrect a session**, **mobile UI** (touch scroll, pane/tab pickers, on-screen keyboard, single-pane fullscreen), **PWA install**, `base_url` for proxies; **remote `zellij attach https://…`** with `--token`/`--remember`; resurrection with `post_command_discovery_hook`; 0.44 native Windows, CLI `list-panes`, `send-keys`, **`subscribe`**, `detach`, blocking `run`, plugin APIs (read scrollback, highlight, recolor), protobuf client/server contract; 0.44.1 OSC 99 forwarding; 0.44.2 CSI 2031. Community agent plugins: zjbar, cc-zjstatus, cc-zellij-tab-status.
 - **Gaps:** M9.2/9.3 already shipped; read-only tokens; plugins; Windows; `subscribe`.
 - **Weaknesses:** no native agent status (community plugins); no worktrees/orchestration; resurrection re-runs commands.
 - **Keys [S, 2026-10-22]:** the default preset quits Zellij on `Ctrl+q`, which is ptyro's default prefix since 2026-10-22. Inside Zellij, use its unlock-first preset or change `[ui] prefix` (SPEC §21.2).
 - **Ideas:** **read-only device tokens**; bookmarkable `/<session>` attach-or-resume URLs; mobile key row (Esc, Ctrl, arrows, **y/n for approvals**) (R-REM-03); `ptyro subscribe`; zjbar-compatible status feed = backlog `ptyro status-line` (R-EXT-04).
-- **Update [V 2026-11-11]** (https://github.com/zellij-org/zellij/releases; 36,008★): the release page lists two releases between the "0.44.3" above and today, dated "20 Aug" and "28 Aug" with no year shown, which conflicts with this entry's 2026-10-20 check (see IV.2). **0.45.0:** nested sessions as a first-class workflow (`nested_session_handling ask|fullscreen|descend|never`), the kitty graphics protocol, OSC 133 prompt jumps and "copy the last command's output", per-client tab sizes, notifications forwarded only when the host terminal supports them, OSC 52 reads behind `dangerously_enable_paste_buffer_read`. **0.45.1:** nested-session detection over SSH without forwarding environment variables. **0.46.0 (2026-11-11):** `zellij terminal`, Zellij as its own desktop terminal on Linux, macOS and Windows, sharing sessions with the in-terminal multiplexer. No agent status in any of them.
+- **Update [V 2026-11-11]** (https://github.com/zellij-org/zellij/releases; 36,008★): the release page lists two releases between the "0.44.3" above and today, dated "20 Aug" and "28 Aug" with no year shown (**resolved 2026-12-16 [V GH]: 0.45.0 = 2026-08-20, 0.45.1 = 2026-08-28, 0.46.0 = 2026-11-11**; 0.44.3 was 2026-05-13). **0.45.0:** nested sessions as a first-class workflow (`nested_session_handling ask|fullscreen|descend|never`), the kitty graphics protocol, OSC 133 prompt jumps and "copy the last command's output", per-client tab sizes, notifications forwarded only when the host terminal supports them, OSC 52 reads behind `dangerously_enable_paste_buffer_read`. **0.45.1:** nested-session detection over SSH without forwarding environment variables. **0.46.0 (2026-11-11):** `zellij terminal`, Zellij as its own desktop terminal on Linux, macOS and Windows, sharing sessions with the in-terminal multiplexer. No agent status in any of them.
+- **Update [V 2026-12-16]:** 36,640★; **0.46.1 (2026-11-24)** adds a **`zellij events` CLI command** streaming Zellij events (pane opened, tabs reordered, focus changed) as JSON, as plugins already get them. The release body positions the project against agent-first terminals: "venture capital supported firms have been moving into this space and using their funding and influence to take it over. Zellij is a community funded project", with a sponsorship request. Still no native agent status.
 - **Ideas (2026-11-11):** R-UX-17 is built as a refusal (`PTYRO_ALLOW_NESTED=1` to override). Zellij's choices — ask, show fullscreen, or descend into the inner session — are the gentler next step if the refusal turns out to annoy; evidence only, no new id.
 
 #### C9. tmux 3.6–3.8 and its agent plugin ecosystem
-- **URL:** https://github.com/tmux/tmux · ISC · **3.8 (2026-09-09)** [V]
+- **URL:** https://github.com/tmux/tmux · ISC · **3.8 (2026-09-09)** [V]; **3.8a (2026-12-09, a bug-fix release)** [V 2026-12-16]; 50,924★
+- **Update [V 2026-12-16]: master (CHANGES "FROM 3.8a TO 3.9") already contains OSC 7501 support**: "tmux makes the program name, state and message reported with OSC 7501 available as formats and forwards the active pane's status to the terminal" (Brian Cosgrove, issues 5830 and 5907). Commits: "Minimal support for OSC 7501 program status" (2026-11-12), "Forward active pane OSC 7501 status" (11-23; option `forward-program-status`, off by default per the PR text), "Keep the OSC 7501 kind of a blocked program status" (12-14). The maintainer (11-18): "I don't have any plans to do this so if you want it you will need to come up with a PR"; he asked for the root record only, no fields tmux does not use. Other 3.9 items: **kitty graphics protocol image display**, **floating panes replace popups**, a `side-status` vertical status line, a key-table-changed hook, `refresh-client -q`, faster redraw. Unreleased. **Effect:** "tmux is a quiet threat" gets stronger, and "not supported by multiplexers" in the protocol table is false for master: tmux will pass an agent's status to kitty, Rex or Intelligent Terminal outside it and expose it to status lines. ptyro's own aggregate re-emission (R-STA-07) is now table stakes for a multiplexer.
 - **Changes [V]:** 3.6 scrollbars, mode 2031, OSC 52 detection; 3.7 floating panes, OSC 9;4 → formats; 3.8 OSC 133 → `pane-command-started/finished`, `pane-shell-prompt`; hooks as key/value events; `wait-for -E`; `set-hook -B` monitor hooks; new client/pane-activity/prompt-change/window/zoom hooks; `pane_last_output_time`, `pane_output_generation`; `capture-pane -I` line timestamps; JSON-subset layouts; built-in themes; mouse on by default.
 - **Ecosystem [S]:** tmux-agent-sidebar (Claude, Codex, OpenCode; prompts, tool calls, subagent tree), agent-manager, tmux-ide, ATM (dashboard with cost), clorch, agent-status-tmux.
 - **Ideas:** per-line arrival timestamps in scrollback (`read --timestamps`) for M8 (R-OBS-03); `output_generation` + `last_output_time` in `ls --json`; a monitor-hook pattern `ptyro on <event> --when '<expr>' -- cmd` as a light alternative to plugins (R-STA-06); **`ptyro import tmux`** migration story (R-UX-15). **(2026-11-04)** Its windows are the model for SHELLS (R-UX-40, ROADMAP SH): numbered, made with one key, reached with a digit; defaults checked on 3.6b are in SPEC §20.14 [V-local]. Monitor options → R-UX-41; a tmux key preset → R-UX-42.
 
 #### C10. Wave Terminal
-- **URL:** https://github.com/wavetermdev/waveterm · Apache-2.0 · Electron/TS/Go · 22.5k★ · v0.14.5 (2026-04-16) [V]
+- **URL:** https://github.com/wavetermdev/waveterm · Apache-2.0 · Electron/TS/Go · 22.5k★ · v0.14.5 (2026-04-16) [V; unchanged 2026-12-16: 22,838★, pushed 2026-12-11, no release in eight months]
 - **Special [V]:** **`wsh badge`** — block badges with colour + priority that roll up to the tab bar; **PID-linked badges auto-clear on process exit** ("Great for use with Claude Code hooks"); Claude icon in block header; durable SSH sessions; remote file editing; BYO-key AI.
 - **Ideas:** **`ptyro badge`** CLI (set/clear with priority, optional PID lifetime) so any script raises attention without OSC 7501 (R-NOT-05); priority roll-up pane → workspace → project.
 
-#### C11. Contour 0.7 (2026-08-23) [S]
-- **URL:** https://github.com/contour-terminal/contour · C++/Qt
+#### C11. Contour 0.8 (2026-10-23; 0.7 was 2026-08-23)
+- **URL:** https://github.com/contour-terminal/contour · C++/Qt · 3,124★
+- **Update [V 2026-12-16]** (GH release v0.8.0.9335, 2026-10-23): **command blocks** with exit marks, output folding, a gutter with line numbers and timestamps, a sticky command header, finish notifications driven by **OSC 133 or OSC 3008** (systemd context tracking, no setup), URL and path detection with Ctrl+click, **OSC 9;4 progress to the Windows taskbar, KDE launcher and macOS Dock** (combined across tabs and splits), kitty graphics animation, OSC 99 close reports, OSC 777/9 notifications only when the pane is unfocused. Contour therefore consumes OSC 3008 (the protocol table said no mainstream consumer).
 - **Special:** experimental `contour daemon` sessions (TCP + TLS + pre-shared token); **tmux control mode both directions**; kitty graphics, iTerm2 images, ReGIS, Good Image Protocol; accessibility (caret exposure, screen-reader labels).
 - **Ideas:** control-mode facade (R-EXT-03); **accessibility pass** — screen-reader-friendly status announcements, a linear "plain" mode (R-UX-16).
 
 #### C12. Windows Terminal
-- **URL:** https://github.com/microsoft/terminal · MIT · 1.24 stable / 1.25 preview (2026-03) [V]
+- **URL:** https://github.com/microsoft/terminal · MIT · 1.24 stable / 1.25 preview (2026-03) [V]; **[V 2026-12-16] 1.25 is GA: v1.25.3131.0 on 2026-11-11** ("being rolled out to General Availability"; includes kitty keyboard protocol fixes across main and alt screen), 1.26 preview 1.26.3133.0 the same day; 105,673★. See C19 (Intelligent Terminal, a fork)
 - **Special:** mode 2026 synchronized output (1.24); **kitty keyboard protocol** in 1.25 preview (Shift+Enter for agents); taskbar OSC 9;4 [U].
 - **Idea:** forward aggregate progress via OSC 9;4 when `WT_SESSION` is set (WSL users).
 - **Shell integration [V 2026-10-31]:** OSC 133 A/B/C/D (marks stable since 1.21, D colours the
@@ -709,17 +867,17 @@ Parallel Code (MIT, Electron/SolidJS), FleetCode, ChatML — confirm commoditisa
 - **More ideas (2026-10-31):** accept OSC 9;9 (R-WIN-03); open a session in a new WT tab (R-WIN-07); see DD3.
 
 #### C13. Rio and Tabby (minor)
-- **Rio** (MIT, Rust+wgpu, WASM build `librio-wasm`, ≈7.6k★): no agent/persistence features; its WASM path could inform an M9 canvas renderer.
-- **Tabby** (≈70.9k★, Electron, last push 2026-05 [S]): SSH/serial profiles, plugins; no agent story — a reminder that stars without an agent story stagnate.
+- **Rio** (MIT, Rust+wgpu, WASM build `librio-wasm`, ≈7.6k★; 7,828★, v0.5.32 on 2026-12-16 check, nothing agent-related): no agent/persistence features; its WASM path could inform an M9 canvas renderer.
+- **Tabby** (≈70.9k★ then; 75,884★, last release 2026-10-07, pushed 2026-12-14 on 2026-12-16 [V]; Electron): SSH/serial profiles, plugins; no agent story — a reminder that stars without an agent story stagnate.
 
 #### C14. zmx
-- **URL:** https://github.com/neurosnap/zmx · MIT · **Zig + libghostty-vt** · ≈2.2k★ · v0.8.1 [V]
+- **URL:** https://github.com/neurosnap/zmx · MIT · **Zig + libghostty-vt** · ≈2.2k★ · v0.8.1 [V]; **[V 2026-12-16] 2,338★, v1.0.0 and v1.0.1 (2026-11-06), v1.0.2 (2026-11-24)**; the release bodies are empty, so the 1.0 change list was not verified [U]
 - **What it is:** daemon + client per session over a Unix socket; libghostty-vt mirrors state, snapshot on reattach; **native terminal scrollback**; multi-client; deliberately no windows/splits.
 - **Special:** agent-oriented CLI — `run -d`, `send`, **`print`** (inject display text), `write <file>`, `history --vt|--html|--screen`, `wait`, `tail`, labels; `ZMX_SESSION_PREFIX` grouping; README warns agents about **recursive attach** via `ZMX_SESSION`.
 - **Ideas:** `ptyro read --format html|vt|text` (HTML transcript sharing) (R-OBS-03); **guard recursive attach** when `PTYRO_SESSION` is set (R-UX-17); `wait --prefix/--project` group waits; `ptyro print <session> <text>` annotation lines ("ptyro: approved by phone").
 
 #### C15. shpool
-- **URL:** https://github.com/shell-pool/shpool · Apache-2.0 · Rust (`shpool_vt100`) · ≈2.0k★
+- **URL:** https://github.com/shell-pool/shpool · Apache-2.0 · Rust (`shpool_vt100`) · ≈2.0k★ (2,045★, v0.11.7 on 2026-11-13; no material change 2026-12-16)
 - **Special:** named persistent shells with **native scrollback**; templated names + `shpool var set`; prompt prefix; `list --json`; `--ttl`.
 - **Ideas:** `--ttl` for throwaway sessions (complements hibernation); optional prompt hint showing session + worktree.
 
@@ -727,35 +885,47 @@ Parallel Code (MIT, Electron/SolidJS), FleetCode, ChatML — confirm commoditisa
 - Minimal detach/attach, frozen; no state restore. **Idea:** advertise exact screen restore in README; `ptyro attach --readonly`.
 
 #### C17. mosh / Eternal Terminal
-- mosh stuck at 1.4.0 (2022) in 2026 distros [S]; ET 6.2.8 [S].
+- mosh stuck at 1.4.0 (2022) in 2026 distros [S] (still 1.4.0 of 2022-10-27, last push 2026-03-22, 14,724★ on 2026-12-16 [V]); ET 6.2.8 [S] (not rechecked).
 - **Gap:** roaming + **predictive echo**. **Ideas:** make M9.1 reconnect-transparent (sequence-numbered stream, resend frame diff) (R-REM-10); optional predictive echo for the remote input line; document mosh/ET as a transport fallback.
 - 2026-11-19: predictive echo built for the web terminal (WEB2.4, R-UX-46), taking mosh's ideas, not its code: an overlay confirmed or wiped by the next frames, epochs restarted by keys that move the cursor, shown only above an echo-time threshold and once an epoch has confirmations [V, ptyro's own simulation and e2e]. What it adds over mosh: it learns when each key was typed from the daemon's `Typed` acks (WEB2.3) instead of an echo-ack state, holds letters typed after an Enter and places them once the screen has caught up, and needs two confirmations with a changed cell, so letters erased again never prove a prompt that doesn't echo [V]. Claude Code 2.1.304 keeps a visible cursor at its prompt in the alternate screen under synchronized output (fixture `claude-main.100x30.ptylog`), so its echo can be predicted [V].
 
 #### C18. Browser/terminal sharing — ttyd, tmate, sshx, upterm
-- **ttyd** (MIT, ≈12.5k★, C/libuv + xterm.js WebGL2; sixel, ZMODEM, basic auth, TLS) [V].
-- **tmate** — dormant [U].
-- **sshx** (MIT, ≈7.7k★, Rust): E2E (Argon2 + AES), server blind; **infinite canvas** of terminals; live cursors and chat; predictive echo; **no self-hosting** [V].
-- **upterm** (Apache-2.0, ≈1.3k★, Go): share over SSH/WebSocket; **authorise by forge username** (`github:user`, GitLab, Codeberg…); forced command; self-hostable `uptermd`; `action-upterm` for CI debugging [V].
+- **ttyd** (MIT, ≈12.5k★, C/libuv + xterm.js WebGL2; sixel, ZMODEM, basic auth, TLS) [V]; 12,736★ on 2026-12-16, latest release still 1.7.7 (2024-03-30).
+- **tmate** — dormant [U] (not rechecked 2026-12-16).
+- **sshx** (MIT, ≈7.7k★, Rust; last release v0.4.1 2025-02-12, last push 2026-09-21 [V 2026-12-16]): E2E (Argon2 + AES), server blind; **infinite canvas** of terminals; live cursors and chat; predictive echo; **no self-hosting** [V].
+- **upterm** (Apache-2.0, ≈1.3k★ (1,367★, v0.41.1 on 2026-11-05), Go): share over SSH/WebSocket; **authorise by forge username** (`github:user`, GitLab, Codeberg…); forced command; self-hostable `uptermd`; `action-upterm` for CI debugging [V].
 - **Ideas:** **`ptyro share <session> [--readonly] [--allow github:alice]`** on the M9 server + relay with upterm-style forge-key auth (R-REM-09); sshx canvas as inspiration for a PWA multi-agent grid; status-aware sharing (show 7501 state + inbox, not just pixels).
 
 #### C — Terminal protocol landscape 2026
 
 | Sequence | Purpose | Support | ptyro status / suggestion |
 |---|---|---|---|
-| **OSC 7501** Program Status Protocol | Per-terminal status records: `state=idle\|working\|done\|blocked\|error\|clear`, `kind` (`permission\|question\|auth`), `progress`, hierarchical `id` (≤8 levels), `app`, base64 `title`/`msg`; probe `OSC 7501;?` → `OSC 7501;?:states=…:kinds=…` then DA1 | Spec rev 0.4 (2026-10-10) [V]; libghostty-vt (Ghostty 1.4, parse only) [V]; Rex [V]; tuios [V]; Claude Code 2.1.295+ [V]; Crush 0.98 [V]; opentui [U]; Codex/Terraform/Homebrew PoCs; kitty PR [V mention]. **2026-11-11:** still rev 0.4 [V]; **kitty 0.50.0 shows it in the tab bar** [V]; Ghostty 1.4.0 released, GUI ignores it [V] | **Implemented.** Audit vs latest rev: ids & subtrees; LRU eviction at 256 records; reject control chars in decoded base64; `done`/`error` survive OSC 133 A and exit while `working`/`blocked` drop; RIS clears, DECSTR doesn't; stop mapping OSC 9;4 onto the root record once 7501 seen; rate-limit notifications. **Re-emit outward** for the focused/aggregate session. |
+| **OSC 7501** Program Status Protocol | Per-terminal status records: `state=idle\|working\|done\|blocked\|error\|clear`, `kind` (`permission\|question\|auth`), `progress`, hierarchical `id` (≤8 levels), `app`, base64 `title`/`msg`; probe `OSC 7501;?` → `OSC 7501;?:states=…:kinds=…` then DA1 | Spec rev 0.4 (2026-10-10) [V]; libghostty-vt (Ghostty 1.4, parse only) [V]; Rex [V]; tuios [V]; Claude Code 2.1.295+ [V]; Crush 0.98 [V]; opentui [U]; Terraform/Homebrew PoCs; kitty PR [V mention]. **2026-11-11:** still rev 0.4 [V]; **kitty 0.50.0 shows it in the tab bar** [V]; Ghostty 1.4.0 released, GUI ignores it [V]. **2026-12-16 [V unless marked]:** still rev 0.4. **Emitters added:** **Codex in main** (PRs merged 2026-10-09, 10-14, 11-27 [V gh search]; a same-day secondary read says "not yet Codex", the PRs are the primary evidence), **Grok Build 1.0.52, Pi 1.1.0, Oh My Pi 18.8.7, Docker Agent 1.150.0** [S, a 2026-10-14 article], Antigravity (opt-in `AGY_CLI_OSC7501=on`); Cursor not yet; OpenCode not yet (OpenTUI has an interface [S]). **Receivers added:** **tmux master** (formats and forwarding, unreleased), **Microsoft Intelligent Terminal** (C19), cmux, herdr (master and preview). Ghostty's GUI still ignores it; wezterm#8474 is an open request | **Implemented.** Audit vs latest rev: ids & subtrees; LRU eviction at 256 records; reject control chars in decoded base64; `done`/`error` survive OSC 133 A and exit while `working`/`blocked` drop; RIS clears, DECSTR doesn't; stop mapping OSC 9;4 onto the root record once 7501 seen; rate-limit notifications. **Re-emit outward** for the focused/aggregate session. |
 | **OSC 21337** (iTerm2) | Presentational status: `status`, `indicator`, `status-color`, `detail` | iTerm2 3.7 [V] | Accept as low-confidence input; the 7501 spec calls it misaligned. |
-| **OSC 9;4** (ConEmu progress) | `9;4;st;pct` — 0 off, 1 progress, 2 error, 3 indeterminate, 4 paused | Ghostty, kitty 0.47+, WezTerm nightly, tmux 3.7+, Windows Terminal [S]; Claude Code emits (flicker bug during tool calls [S]) | Parsed. Add a timeout like Ghostty's; forward an aggregate outward. |
+| **OSC 9;4** (ConEmu progress) | `9;4;st;pct` — 0 off, 1 progress, 2 error, 3 indeterminate, 4 paused | Ghostty, kitty 0.47+, WezTerm nightly, tmux 3.7+, Windows Terminal [S]; **Contour 0.8 maps it to the Windows taskbar, KDE launcher and macOS Dock** [V 2026-12-16]; Claude Code emits (flicker bug during tool calls [S]) | Parsed. Add a timeout like Ghostty's; forward an aggregate outward. |
 | **OSC 9** / **OSC 777;notify** | Desktop notifications | Ghostty, iTerm2, WezTerm, cmux, WT (partly) | Parsed; notifier M4.6. |
+| **OSC 9;9** (ConEmu cwd) | Working directory as a Windows path | Windows Terminal; **kitty 0.51 reads it like OSC 7**, Contour too [V 2026-12-16] | Accept it (R-WIN-03). |
 | **OSC 99** (kitty) | Rich notifications with ids, **actions**, close/activation reports | kitty, cmux, Zellij forwarding (0.44.1) [V]; Ghostty [U] | Parsed. **Emit outward with action buttons** where supported. |
 | **OSC 133** (semantic prompts) | Prompt/command/exit marks; Ghostty `click_events`, `cl=line` | Ghostty 1.3, tmux 3.8 events [V]; WezTerm, kitty, iTerm2, WT [U]; fish 4.1+, nushell 0.111+ [V] | Parsed; prompt jumps M2. Add command-finish notifications for shell panes; OSC 133 A now matters for 7501 record lifetimes. |
-| **OSC 3008** (systemd/UAPI context) | Context push/pop: shell, sudo, container, ssh | Emitted by systemd profile scripts (e.g. newer Ubuntu) [S]; no mainstream consumer | **Swallow silently** (verify alacritty_terminal drops it); later: "elevated" tint under sudo. |
+| **OSC 3008** (systemd/UAPI context) | Context push/pop: shell, sudo, container, ssh | Emitted by systemd profile scripts (e.g. newer Ubuntu) [S]; **Contour 0.8 consumes it** (finish notifications, [V 2026-12-16]); otherwise no mainstream consumer | **Swallow silently** (verify alacritty_terminal drops it); later: "elevated" tint under sudo. |
 | **OSC 7** / **OSC 52** | cwd / clipboard | Universal | Parsed; OSC 52 read denied (good). |
 | **Mode 2026** synchronized output | Flicker-free redraws | WT 1.24 [V]; most others [U]; Claude Code uses it | Ensure frames aren't split mid-update. |
 | **Mode/CSI 2031** | Dark/light theme notifications | tmux 3.6, Zellij 0.44.2 [V] | Forward/answer for inner apps. |
-| **Kitty keyboard protocol** | Unambiguous keys (Shift+Enter) | kitty, Ghostty, WezTerm, foot, WT 1.25 preview [V] | Implemented (M1). |
-| **Kitty graphics / sixel / iTerm2 images** | Inline images | kitty, Ghostty, WezTerm, Contour, iTerm2 | Backlog passthrough. |
+| **Kitty keyboard protocol** | Unambiguous keys (Shift+Enter) | kitty, Ghostty, WezTerm, foot, WT 1.25 (GA 2026-11-11) [V] | Implemented (M1). |
+| **Kitty graphics / sixel / iTerm2 images** | Inline images | kitty, Ghostty, WezTerm, Contour, iTerm2; **tmux master (3.9, unreleased)** [V 2026-12-16] | Backlog passthrough. |
 
 No ratified OSC registry exists yet (the freedesktop terminal-wg issue is open [S]). OSC 7501 is the first agent-specific proposal with real momentum; iTerm2's 21337 competes.
+
+**ACP [V 2026-12-16, https://agentclientprotocol.com/updates]:** **v2 moved Draft to Preview on 2026-11-20** (background work, subagents in the baseline, replay and retry rules; v2 removes the file-system, terminal and session-mode Client APIs); the stable v2 date is not stated. Stabilised since 11-11: subagent sessions, plan operations (11-20), a speed config category (11-26), client-set session titles `session/set_title` (12-09), auth status (12-07), `session/options` (12-15). The registry's first release was 2026-03-09. cmux, Devin Desktop, Zed, JetBrains Air and Intelligent Terminal all host ACP agents. The older "alpha.15 on 11-10" is superseded (segment G, G17, has the schema numbers).
+
+#### C19. Microsoft Intelligent Terminal *(added 2026-12-16)*
+- **URL:** https://github.com/microsoft/intelligent-terminal · https://devblogs.microsoft.com/commandline/category/intelligent-terminal/ · **Class:** agent-native terminal, a fork of Windows Terminal · MIT · Microsoft Store and WinGet
+- **Maturity [V 2026-12-16]:** 2,375★, pushed 2026-12-16; announced 2026-06-02 (0.1); 0.1.1 (06-17) bash and slash commands; 0.2 (08-10) local models, a per-tab agent, WSL; 0.2.2572 (09-14); **0.3 (2026-11-04): a sidebar managing tabs and agents, including recent agent sessions and agents running in other windows, global search, an agent filter**. **OSC 7501 support and the later "keep waiting-for-input and error indicators accurate" fix are dated differently by two sources [U for the exact dates]:** GitHub release tags read v0.3.3213 (2026-11-19, "Agent Status in the sidebar") and v0.3.3301 (2026-12-01); the devblog category page reads 0.3.33 (2026-12-02). Either way it has been consuming OSC 7501 since November–early December.
+- **What it is:** Windows Terminal with an Agent Pane and a sidebar of agent sessions; OpenCode is in the built-in lineup; agents may run inside WSL; supported agents can be auto-approved; agents' native slash commands are exposed; a headless mode keeps tabs running after the window closes; session restoration; native profiles for custom agents; autofix.
+- **Special:** the first big-vendor terminal to treat agent sessions as first-class sidebar items and to consume OSC 7501; Microsoft backing; Windows 10 support. It is the terminal a WSL user is likeliest to have.
+- **Gaps (positive):** an agent sidebar with cross-window sessions; an OSC 7501 receiver on Windows. ptyro dropped native Windows on 2026-11-18, so WSL users now have a native-agent terminal option beside it.
+- **Weaknesses vs ptyro:** Windows only; no worktree mention in the posts; no daemon-owned PTYs documented (the headless host may persist tabs, unverified); experimental; no cross-machine, profiles or phone.
+- **Ideas:** a WSL user already in Intelligent Terminal sees ptyro-hosted agents' status for free if ptyro re-emits one aggregate OSC 7501 record outward (R-STA-07, R-WIN-07).
 
 ---
 
@@ -767,11 +937,19 @@ No ratified OSC registry exists yet (the freedesktop terminal-wg issue is open [
 > `@cursor` on PRs). ptyro has no post-PR loop planned; it is the biggest workflow gap in this
 > segment. **Hybrid local/cloud** is the 2026 shape: your machine as a "runner" (Amp), Claude Remote
 > Control server mode with `--spawn worktree`, Cursor Self-Hosted Machines.
+>
+> **Update (2026-12-16):** the segment is consolidating, and cloud-only products from big vendors
+> have closed within a year: **Jules winds down 2026-12-31** (D3), Conductor Cloud shut on
+> 2026-11-20 (B1), Cursor is now owned by SpaceX and renamed Grok Build (D5), Ona's acquisition by
+> OpenAI has no closing announcement (D9). Vendors keep adding hybrid shapes (Amp orbs and a Threads
+> HTTP API, Antigravity Remote Agents, Copilot's cloud sandbox session type). ptyro's local
+> ownership of sessions and its export story are the counterweight; use dated, sourced rows because
+> these products are moving targets.
 
 #### D1. OpenAI Codex (cloud, web, CLI, integrations)
 - **URL:** https://chatgpt.com/codex · https://learn.chatgpt.com/docs/cloud
 - **Class:** first-party cloud agent · proprietary, ChatGPT plans (tier details [U])
-- **Maturity:** reusable cloud *environments* with internet allowlists, secrets, OIDC [V]; Linear (assign or mention → cloud task) [V]; Slack [V]. DevDay Oct 2026: closed-laptop cloud sessions, CLI `/agents` view with colour-coded running/waiting/complete/interrupted, `/fork`, Code Review as a GitHub/GitLab reviewer, scheduled security scans that open fix PRs [S]. Best-of-N `--attempts 1–4` [U].
+- **Maturity:** reusable cloud *environments* with internet allowlists, secrets, OIDC [V]; Linear (assign or mention → cloud task) [V]; Slack [V]. DevDay Oct 2026: closed-laptop cloud sessions, CLI `/agents` view with colour-coded running/waiting/complete/interrupted, `/fork`, Code Review as a GitHub/GitLab reviewer, scheduled security scans that open fix PRs [S]. Best-of-N `--attempts 1–4` [U] (documented under `codex cloud` as Experimental per the 2026-11-11 read; not re-opened 2026-12-16, and whether it applies to cloud exec stays [U]). No new December facts found in primary sources (not verified 2026-12-16).
 - **Special:** one account across CLI, desktop, web, mobile, Slack, Linear; environments as a first-class reusable object; "request Codex as reviewer".
 - **Gaps:** issue-tracker triggers (ptyro: backlog); closed-laptop execution (backlog: cloud/SSH hosts); reviewer-request-triggered review; scheduled scans → PRs.
 - **Weaknesses vs ptyro:** OpenAI-only; no local multiplexer; `/agents` covers Codex only.
@@ -781,13 +959,15 @@ No ratified OSC registry exists yet (the freedesktop terminal-wg issue is open [
 - **URL:** https://code.claude.com/docs/en/claude-code-on-the-web
 - **Class:** first-party cloud agent · in Pro/Max/Team/Enterprise usage, no VM charge [V]
 - **Maturity [V]:** `claude --cloud "task"`; `claude -p "msg" --cloud <id> --output-format json` queues a follow-up into a running cloud session from anywhere; `--teleport` / `/teleport` / `/tasks` pull a cloud session plus branch into the terminal; repos without a GitHub remote are bundled and uploaded (credential-named files skipped); self-hosted environments; diff view with inline comments to Claude; **Auto-fix** subscribes to PR CI failures and review comments, pushes fixes, asks when a comment is ambiguous; "Projects" coordinate many cloud sessions; Routines (scheduled or GitHub-event runs); Ultrareview.
+- **Update [V 2026-12-16]** (changelog 2.1.337–2.1.348): Remote Control from Code mode (2.1.339), cloud "run in background" skills (2.1.337), subagent auto-resume after a cloud restart (2.1.341), an Owner setting to turn off personal cloud environments on Team and Enterprise (2.1.347), `/memory` in cloud sessions (2.1.348).
 - **Special:** moving work between surfaces (terminal → cloud → terminal → phone); GitHub credentials never enter the VM (proxy attaches them); Auto-fix replies on review threads as Claude.
 - **Gaps:** **post-PR auto-fix loop** (M6 has PR + checks, no follow-up loop); teleport; fire-and-forget follow-ups from scripts; scheduled/event runs; coordinator over many sessions.
 - **Weaknesses:** Claude-only, GitHub-centric; no API-key/Bedrock/Vertex/ZDR; environments expire and lose background work; not a real terminal.
 - **Ideas:** `ptyro send … --json` to any session without attaching (already planned M5 — keep it remote-capable); `ptyro watch-pr` (R-GIT-01); session-id marker in PR bodies so `ptyro pr open <url>` finds the session ("teleport by PR", R-GIT-03); skip credential-pattern files when copying worktrees to remote hosts.
 
-#### D3. Google Jules
+#### D3. Google Jules — **shutting down 2026-12-31**
 - **URL:** https://jules.google · proprietary, Google AI Pro/Ultra; quotas 15/100/300 per day [S]
+- **Shutdown [V 2026-12-16, https://jules.google/docs/changelog, "Jules Turndown", 2026-10-29]:** Jules **winds down on 2026-12-31**; sessions had to be finished by 2026-11-11 and it went **read-only after 2026-11-11**; export (settings, env vars, scheduled tasks, repos, memories, setup scripts, all sessions with plans and patches) with `npm i -g @google/jules && jules login`; code, branches and PRs stay in GitHub; the replacement is **Google Antigravity** and the Antigravity CLI (the page names Antigravity as where Google is unifying agentic coding rather than a direct successor). It is the only entry after 2026-10-01 on that page. A TechRadar date of "November 11, 2027" is wrong or misread (secondary, contradicted by the primary). **Lesson:** a cloud-only async agent from a big vendor closed within a year of GA; ptyro's local ownership of sessions and its export story are worth one line in positioning. The rest of this entry is history.
 - **Maturity [V changelog]:** **CI Fixer** for Jules' own PRs and selectable commit authorship (Jules / you / co-authored) (2026-02-19); MCP (2026-02-02); "Planning Critic" reviewing auto-approved plans, repoless REST sessions, editable scheduled tasks (2026-01-26). "Jules V2 / Project Jitro" [U].
 - **Special:** plan-first async with a critic pass; commit authorship as a setting; scheduled tasks.
 - **Gaps:** scheduled/recurring tasks (not on ptyro roadmap); CI fixer loop; plan-review gate before autonomous execution.
@@ -796,16 +976,17 @@ No ratified OSC registry exists yet (the freedesktop terminal-wg issue is open [
 
 #### D4. GitHub Copilot cloud agent + Agent HQ
 - **URL:** https://docs.github.com/en/copilot/concepts/agents/coding-agent/about-coding-agent
-- **Maturity [V]:** renamed "Copilot cloud agent"; start from agents panel, chat, issues & PRs, MS Teams, Slack, security campaigns; environments via `copilot-setup-steps.yml`; Automations in the repo's Agents tab; one repo / branch / PR per task; **59-minute hard timeout**; Claude and Codex as agents inside Copilot (Feb 2026) with Local/Cloud/Background session types; GA June 2026.
+- **Maturity [V]:** renamed "Copilot cloud agent"; start from agents panel, chat, issues & PRs, MS Teams, Slack, security campaigns; environments via `copilot-setup-steps.yml`; Automations in the repo's Agents tab; one repo / branch / PR per task; **59-minute hard timeout (applies only to GitHub Actions-based sessions, per the docs read 2026-12-16; see the update below)**; Claude and Codex as agents inside Copilot (Feb 2026) with Local/Cloud/Background session types; GA June 2026.
 - **Special:** "assign the issue to Copilot" is the default trigger; enterprise governance (designated branches, firewalled sandbox); multi-vendor control plane; GitHub Mobile.
 - **Gaps:** issue assignment as trigger; org governance & audit; mobile via an app users already have.
 - **Weaknesses:** GitHub-only; time cap; no local terminal; your own Claude subscription doesn't apply.
 - **Ideas:** `ptyro issue start <url>` (R-GIT-02); honour **repo-native bootstrap files** (`copilot-setup-steps.yml`, `.cursor/environment.json`, Claude setup scripts) as worktree setup hooks (R-WT-03); per-session wall-clock budget.
-- **Update [V 2026-11-11]: "a new, connected Copilot cloud experience"**, rolling out from 2026-10-28 on paid plans (https://github.blog/changelog/2026-10-28-work-from-anywhere-with-a-new-connected-copilot-cloud-experience/). One session list on github.com, GitHub Mobile, the CLI, the Copilot app, VS Code, Slack and Teams; a task started on one surface continues on any other. Every session runs by default in a **cloud sandbox** that snapshots at shutdown and resumes later; the compute draws on one dollar-based Actions entitlement, billed from November 2026. A **local device registers through Mission Control as an environment** (from the CLI or VS Code; `copilot --environment-host` for your own computer or VM), after which GitHub Mobile starts and steers sessions on it (E10). Also in the changelog: `@GitHub` in Slack and Teams went GA (11-06); the usage metrics API reports code-review detail and an "addressed rate" (11-05); the impact dashboard adds VS Code agent usage (11-06); Copilot is offered inside JetBrains Air (11-03) and Xcode (11-04). No GitHub Universe 2026 announcement about Agent HQ was found [U].
+- **Update [V 2026-11-11]: "a new, connected Copilot cloud experience"**, rolling out from 2026-10-28 on paid plans (https://github.blog/changelog/2026-10-28-work-from-anywhere-with-a-new-connected-copilot-cloud-experience/). One session list on github.com, GitHub Mobile, the CLI, the Copilot app, VS Code, Slack and Teams; a task started on one surface continues on any other. Every session runs by default in a **cloud sandbox** that snapshots at shutdown and resumes later; the compute draws on one dollar-based Actions entitlement, billed from November 2026. A **local device registers through Mission Control as an environment** (from the CLI or VS Code; `copilot --host-environment` for your own computer or VM; this entry said `--environment-host` until 2026-12-16, and the Copilot CLI changelog 1.0.127 and 1.0.128 spell it `--host-environment` [V]), after which GitHub Mobile starts and steers sessions on it (E10). Also in the changelog: `@GitHub` in Slack and Teams went GA (11-06); the usage metrics API reports code-review detail and an "addressed rate" (11-05); the impact dashboard adds VS Code agent usage (11-06); Copilot is offered inside JetBrains Air (11-03) and Xcode (11-04). No GitHub Universe 2026 announcement about Agent HQ was found [U].
+- **Update [V 2026-12-16]** (https://docs.github.com/en/copilot/concepts/agents/coding-agent/about-coding-agent): the doc is now titled around "Copilot in the cloud". The **59-minute hard limit applies to GitHub Actions-based sessions only**; the **cloud sandbox session type is not time-capped in the docs, can be shared, resumed across clients and span several repositories in one org, honours firewall allowlists, but has no custom compute or self-hosted runners**. Session kinds: chat, agentic work, code review, **Agent Merge**, Automations and **GitHub Agentic Workflows** (Markdown tasks as Actions); compute comes from one monthly GitHub allowance separate from AI credits. The term "mission control" did not appear on that page. Copilot CLI 1.0.128 (2026-12-16): remote CLI sessions follow the host's approval and plugin policies, not the local machine's; 1.0.126 (12-14) adds "Copilot Fusion" (revises a response using earlier tool results; avoids a second worker for the same task), what it is beyond that is unknown [U].
 - **Gaps (2026-11-11):** one session list across seven surfaces with handoff in both directions; a snapshotting sandbox as the default place to run; a phone app the user already has, steering their own machine.
 
-#### D5. Cursor Cloud Agents
-- **URL:** https://cursor.com/docs/cloud-agent · paid plan, API pricing, spend limit set on first use [V]
+#### D5. Cursor Cloud Agents (now Grok Build; see B13)
+- **URL:** https://cursor.com/docs/cloud-agent · **2026-12-16 [V cursor.com banner, changelog 2026-12-07]:** the product is being renamed **Grok Build** (SpaceX owns Cursor since 2026-08-14; app renamed 2026-11-30; `@Build` replaces `@cursor` in Slack, GitHub, Linear and Jira from 2026-12-07). **Multiplayer Agents Everywhere you Work (2026-12-07):** cloud agents shared by default, teammates join via `@Build` in Slack or Teams or `@cursor` on PRs, **team-owned service accounts** so personal secrets and files do not ride on the cloud VM, agents act with the steering teammate's auth and billing, approvals go privately to that person. The cursor.com changelog shows no other entry in the 11-12 to 12-16 window (the page may be partial). · paid plan, API pricing, spend limit set on first use [V]
 - **Maturity [V]:** launch from iOS, web (Android PWA), desktop, Slack/Linear, **`@cursor` on GitHub/Bitbucket PRs and issues**, API; environments via agent-led setup, snapshot, or Dockerfile in `.cursor/environment.json`; Tailscale private networking; **multi-repo environments**; computer use with screenshot/video/log **artifacts** and remote-desktop takeover; cloud-run `.cursor/hooks.json`; Self-Hosted Machines. "Projects" coordinator (2026-09) [S].
 - **Gaps:** verification artifacts attached to PRs; multi-repo tasks (ptyro: M11); shipping PWA; per-run spend limit (ptyro: backlog meter only).
 - **Weaknesses:** Cursor's own agent; no multiplexer; teammates read-only by default.
@@ -813,12 +994,13 @@ No ratified OSC registry exists yet (the freedesktop terminal-wg issue is open [
 
 #### D6. Devin (Cognition) + Windsurf / "Devin Desktop"
 - **URL:** https://devin.ai · https://docs.devin.ai · pricing [U]
-- **Maturity:** web app with embedded IDE, shell, browser [V]; Slack & MS Teams [V]; **Devin CLI `/handoff`** sends a local task to cloud Devin [V]; Linear/Jira [V]; Windsurf 2.0 "Agent Command Center", rebrand to Devin Desktop (2026-06) [S].
+- **Maturity:** web app with embedded IDE, shell, browser [V]; Slack & MS Teams [V]; **Devin CLI `/handoff`** sends a local task to cloud Devin [V]; Linear/Jira [V]; Windsurf 2.0 "Agent Command Center", rebrand to Devin Desktop (2026-06) [S]. **[V 2026-12-16, https://docs.devin.ai/release-notes/overview, partial page]:** Nov 12 to Dec 14: Slack improvements (images, tables, charts 11-17; `/ask-devin` deprecated for `@Devin !ask` 12-14), schedules and reminders, **organisation usage limits deprecated into budgets (12-14)**; no CLI, handoff or desktop headline entries. Cognition acquired Zellic on 2026-12-16, its second security acquisition in two months [S, TechCrunch].
 - **Gaps:** handoff of a running local session to remote execution; Teams & Jira triggers.
 - **Ideas:** `ptyro handoff <session> --host <ssh>` — commit/stash, push, recreate worktree remotely, resume conversation, keep session id stable (R-REM-05).
 
 #### D7. Factory (Droids)
 - **URL:** https://factory.ai · https://docs.factory.com
+- **Funding [S 2026-12-16]:** a $200M raise announced 2026-09-15 at a $5B valuation (SiliconANGLE via search; Sacra says total above $400M); a $150M Series C on 2026-04-16; a partner network (Wipro and others) 2026-08. No November–December product news found.
 - **Maturity [V]:** Droid CLI, desktop, web, mobile; cloud session sync; **"Droid Computers"** (persistent, API-addressable remote machines); headless `droid exec`; "Software Factory" automations (triage, review, QA, docs, incidents); "Missions"; analytics API.
 - **Gaps:** persistent remote machines as targets; analytics API.
 - **Ideas:** `ptyro stats --json` — time blocked vs working, sessions per agent/project, PRs opened/merged (R-OBS-02).
@@ -832,23 +1014,24 @@ No ratified OSC registry exists yet (the freedesktop terminal-wg issue is open [
 - **Weaknesses:** Amp's own harness; closed; no raw terminal multiplexing.
 - **Ideas:** agent-callable **`ptyro wake --in 30m --session X "check CI"`** (R-RUN-02); port **portals** via the M9 relay (R-REM-06; `ptyro-pty/src/ports.rs` exists); later, a shared daemon with per-user auth.
 - **Update [V 2026-11-11]** (https://ampcode.com/news, 17 posts since 2026-10-12): **self-hosted orbs** on your own infrastructure (10-22), addable without an admin (10-28); **macOS satellites**, an orb that starts a Mac to build and run iOS and Mac apps (10-29); Amp on **Android** (10-27); **Artifacts**, thread-owned documents edited by you, teammates and the agent (11-02); **service accounts**, threads that belong to the team (11-03); GitLab, hosted or self-hosted (11-05); **Spaces**, "a higher-level way to work with many agents and teammates together" (11-06); "Close the Loop", select an element on your site and have Amp change it (11-06); **portals on your own runner** (11-09); **Boxes**, always-on computers for what you build (11-10); the runner's macOS desktop viewable remotely (10-16); "Puck" usable from other agents over MCP (10-13).
+- **Update [V 2026-12-16]** (https://ampcode.com/news): 11-12 a model selector replaces Dial; 11-17 **Amp for Windows** (desktop app); 11-21 "Puck in the Car" (hands-free); **12-02 Amp on Apple Watch** and a **Threads HTTP API** (create threads, read replies, send follow-ups over HTTP); **12-03 hot-swappable orbs** (temporary, swappable, for security) and web use in orbs; 12-10 a Honeycomb note (agents moved to the cloud, "rethinking human review and local development"). A public HTTP API for threads is what ptyro's remote protocol aims to be (R-REM-07).
 - **Gaps (2026-11-11):** portals to a local machine now ship (R-REM-06 is no longer ahead of anyone); team-owned sessions; a coordinating layer above threads.
 
 #### D9. Ona (formerly Gitpod) — "joining OpenAI"
-- **URL:** https://ona.com · enterprise · announced joining OpenAI 2026-06-11 [V]; close status [U]
+- **URL:** https://ona.com · enterprise · announced joining OpenAI 2026-06-11 [V]; close status [U] (a mid-August secondary source says still pending regulatory approval; no closing announcement found by 2026-12-16)
 - **What it is:** background agents task → PR; Automations triggered by PRs, schedules, webhooks; runs in customer VPC with kernel-level policy, audit trails, scoped credentials.
 - **Gaps:** sandboxed sessions (backlog); webhook triggers; audit trail.
 - **Ideas:** daemon **audit log** `ptyro log --json` of every approval/permission decision (R-SEC-02); `POST /tasks` webhook on the M9 server.
 
 #### D10. OpenHands — Cloud, Agent Canvas, SDK
-- **URL:** https://openhands.dev · MIT core, **91.4k★**, pushed 2026-10-20 [V]
+- **URL:** https://openhands.dev · MIT core, **91.4k★**, pushed 2026-10-20 [V]; **[V 2026-12-16]:** the repo is now `OpenHands/OpenHands` (renamed from All-Hands-AI), **95,682★**, v1.54.0 (2026-12-12); the `agent-canvas` repo was archived by its owner on 2026-07-27 with Agent Canvas moved into the main repo [S]; funding $18.8M Series A (Madrona) dated 2025-11-18, not 2026 [S]
 - **Maturity [V]:** Agent Canvas (browser control centre; local, self-host, cloud); CLI in maintenance mode; Software Agent SDK; Agent Server (REST + WebSocket); Sandbox Server; **Automation Server** (cron & events); legacy Docker GUI deprecated.
 - **Gaps:** automation server; documented REST+WS agent server.
 - **Ideas:** publish the M9 WebSocket protocol as a **stable, versioned API with small TS/Python clients** (R-REM-07).
 
 #### D11. Claude Code Projects (Anthropic) *(added 2026-11-11)*
-- **URL:** https://code.claude.com/docs/en/claude-projects · **Class:** first-party cloud coordinator over many sessions · proprietary, inside Pro, Max and Ultra usage; "not offered on Team or Enterprise plans yet"
-- **Maturity [V 2026-11-11]:** public beta, rolling out gradually, with a waitlist; listed in the docs as the fifth way to run Claude in parallel.
+- **URL:** https://code.claude.com/docs/en/claude-projects · **Class:** first-party cloud coordinator over many sessions · proprietary, public beta on **Pro, Max, Ultra, Team and Enterprise** [V 2026-12-16] (this line said "not offered on Team or Enterprise plans yet" on 2026-11-11, which is no longer true)
+- **Maturity [V 2026-11-11]:** public beta, rolling out gradually, with a waitlist; listed in the docs as the fifth way to run Claude in parallel. **[V 2026-12-16, https://code.claude.com/docs/en/claude-projects]:** "public beta on Pro, Max, Ultra, Team, and Enterprise"; Pro, Max and Ultra are still a gradual rollout with a waitlist; Team and Enterprise need an Owner to turn it on; Enterprise Standard and Chat seats reach it at claude.ai (no Code tab). A secondary source reports Team default-on from 2026-12-09 unless the Owner disables it, Enterprise opt-in, and threads cloud-only with no local files [S, not read from the vendor].
 - **What it is:** one ongoing conversation at claude.ai/code or in the desktop app's Code tab. You describe work and Claude starts a **thread** per task: a separate session with its own context, usually a cloud session on its own branch that opens a pull request. Every thread starts from the **project instructions** (up to 16,000 characters) and reads **project memory** (files Claude writes itself, indexed by a `MEMORY.md`). An **Overview** pane groups threads as Waiting on you / Ready for review / Landing / Working / Resolved. A thread can **run on your own computer through Remote Control** when it needs a local database, an emulator or a VPN; that thread gets the instructions but not the memory files.
 - **Special:**
   - **Auto-fix is on for every thread's pull request**, whatever the account's setting: it pushes fixes when CI fails, addresses review comments, and reports when checks pass. Cards carry buttons **Resolve conflicts / Fix CI / Address comments / Merge it / Create PR**.
@@ -861,7 +1044,8 @@ No ratified OSC registry exists yet (the freedesktop terminal-wg issue is open [
 - **Ideas:** → R-ORC-49 (show a vendor's own orchestrator as rows under the session that hosts it), R-ORC-37 (the "Landing" lane as a real, rehearsed queue), R-UX-45; evidence for R-GIT-01 (the PR loop is now the default, not an option).
 
 #### Dead / pivoted (A)
-- **Terragon Labs** — shut down; `terragon-labs/terragon-oss` last push 2026-02-10 [V]. It validated "run Claude Code CLIs in the cloud".
+- **Google Jules** — closing **2026-12-31** (D3). **Conductor Cloud** — shut 2026-11-20 after Meta bought the company (B1). **Vibe Kanban** — company wound down 2026-04-10, releases continue (B5).
+- **Terragon Labs** — shut down; `terragon-labs/terragon-oss` last push 2026-02-10 [V; unchanged 2026-12-16, 266★]. It validated "run Claude Code CLIs in the cloud".
 - **Sweep** — pivoted to a JetBrains assistant [V]. **Charlie Labs, Replit Agent** — not researched.
 
 ---
@@ -873,60 +1057,75 @@ No ratified OSC registry exists yet (the freedesktop terminal-wg issue is open [
 > multi-machine. ptyro's M9 matches the baseline; everything here *ships today* while ptyro's is
 > planned. ptyro's edge must be **terminal fidelity for any program, vendor-neutrality (API keys,
 > gateways, Bedrock), per-workspace identities, and CLI/`--json` parity.**
-
+>
+> **Update (2026-12-16):** **T3 Code (E11, 102,732★, MIT)** belongs in the first line: desktop, web and
+> native iOS and Android apps over a local server, any ACP agent, Tailscale, LAN and QR pairing, a
+> one-button PR flow. Paseo (28.2k★) ships weekly. Both tell the same "your phone approves what the
+> desktop agent asks" story with native apps today, so **ptyro's self-hosted phone access is no
+> longer unique** (ptyro now has a web app and pairing, so the older line "ptyro's M9 is planned" is
+> out of date; its phone path has not been run on a real phone by hand, per the 2026-12-16
+> comparison page). What still differs: T3, Paseo, Happy and TaroBird are chat or thread UIs over
+> structured protocols, not a terminal for arbitrary programs; none shows per-workspace identity
+> profiles; ptyro's CLI/TUI/web parity is checked by CI; and it has a local knowledge base (claims
+> phrased as "found none in the docs read"). Star counts of 188k (Orca) and 102k (T3 Code) are far
+> above everything else; forks and issue counts look organic, but treat stars as attention only and
+> watch for sponsored or incentivised starring [U].
 #### E1. Claude Code Remote Control (+ Cowork Dispatch)
-- **URL:** https://code.claude.com/docs/en/remote-control · Pro/Max/Team/Enterprise; **no API keys or custom `ANTHROPIC_BASE_URL`** [V]
-- **Maturity [V]:** launched 2026-02-25 [S]; `claude remote-control` (server mode), `--remote-control`, `/rc`; `remoteControlAtStartup`; QR code; server flags `--spawn same-dir|worktree|session`, `--capacity N` (default 32), `--permission-mode`, `--continue`/`--session-id`; phone **starts new sessions** on registered machines; diff pane; model/effort control; subagents & workflows visible/stoppable; phone images/files become `@` references; **Trusted Devices (beta)** — per-device passkeys, biometric re-prompt after 18 h, revocable. Outbound HTTPS only; **transcripts stored on Anthropic servers (not E2E)**.
+- **URL:** https://code.claude.com/docs/en/remote-control · **Pro/Max/Ultra/Team/Enterprise** (Ultra added to this list 2026-12-16 [V]); **no API keys or custom `ANTHROPIC_BASE_URL`** [V]
+- **Maturity [V]:** launched 2026-02-25 [S]; `claude remote-control` (server mode), `--remote-control`, `/rc`; `remoteControlAtStartup`; QR code; server flags `--spawn same-dir|worktree|session`, `--capacity N` (default 32), `--permission-mode`, `--continue`/`--session-id`; phone **starts new sessions** on registered machines; diff pane; model/effort control; subagents & workflows visible/stoppable; phone images/files become `@` references; **Trusted Devices** (labelled beta on 2026-11-11; **not labelled beta on 2026-12-16**: "available on Pro, Max, Ultra, Team, and Enterprise plans and is off by default", the user turns on "Require trusted devices") — per-device passkeys (Face ID, Touch ID, Windows Hello), biometric re-prompt after 18 h, a revocable device list at claude.ai/settings/account. Outbound HTTPS only; **transcripts stored on Anthropic servers (not E2E)**.
 - **Special:** zero setup for subscribers; worktree-per-remote-session server mode; device-bound auth.
 - **Gaps:** ships today; trusted-device model; file/photo upload into a session; remote model switching.
 - **Weaknesses:** Claude-only; not E2E; no gateways; not a terminal (other programs invisible); no cross-agent board.
 - **Ideas:** **WebAuthn/passkey device enrolment** with biometric step-up for approvals (R-REM-02); phone → file in worktree → referenced in prompt (R-REM-08); `ptyro serve --capacity N --spawn worktree`; interop flag to run Claude sessions with `--remote-control` and detect "taken over elsewhere".
 - **Update [V 2026-11-11]:** Remote Control is now also the **transport for Claude's own agent mail between machines** (https://code.claude.com/docs/en/cross-session-messaging): a session connected to it can list and message your cloud sessions and your sessions on other machines, the message travelling "through Anthropic servers"; `isolatePeerMachines: true` demands your approval before any message leaves the machine, even in bypass mode. It is also how a Projects thread runs on your own computer (D11). `claude remote-control` gained `--settings <file>` and sessions keep their starting folder (2.1.321). The interop flag idea above now has an id: R-REM-15.
+- **Update [V 2026-12-16]** (https://code.claude.com/docs/en/remote-control; changelog to 2.1.349): `/remote-control <message>` turns it on and sends the message, `/remote-control off` (2.1.347); the diff view and "branch behind base / PR has new commits" appear in Remote Control and cloud sessions (2.1.348); a message box inside a running subagent's panel (2.1.345; needs 2.1.339+); a Fast-mode switch (2.1.345); push notifications are documented ("Mobile push notifications", skipped while you type at the terminal); crashed `--spawn` server sessions are re-served when a device messages them. `--spawn same-dir|worktree` (`w` toggles it in the server terminal, saved per project), `--capacity` default 32, `--continue`, `--session-id`, `--create-session-in-dir` all re-confirmed. Still true: transcripts and traffic pass through Anthropic; Claude only; API keys unsupported.
 
 #### E2. Happy (slopus/happy)
-- **URL:** https://github.com/slopus/happy · MIT · **24.2k★**, pushed 2026-10-19 [V]
-- **What it is:** `happy claude` / `happy codex` wrapper; iOS, Android, desktop apps; E2E (relay stores encrypted blobs); self-hostable `happy-server`; team server and **multiplayer sessions**; push for permission/errors, voice, QR [S]; switches local ↔ remote by restarting the session.
+- **URL:** https://github.com/slopus/happy · MIT · **24.2k★**, pushed 2026-10-19 [V]; **[V 2026-12-16]: 25,095★**, pushed 2026-12-16, **`cli-1.2.8` (2026-12-07)** (the "`cli-1.2.5` on 2026-09-22" in the 2026-11-11 line is stale)
+- **Update [V 2026-12-16]** (README and https://happy.engineering/mobile-app/): now an "open-source harness" with a mobile app, not just a wrapper. Claude, Codex and **Grok** use your own subscriptions; **Gemini runs through Antigravity**; OpenCode or any ACP agent plugs in as a harness. Sessions can start from the phone, with images, permission answers, model and effort switching, file and git views. E2E: the relay sees that machines and sessions exist, not their contents. "Natively multiplayer": invite another person into a session and either can steer. A desktop app exists. **Voice is the only paid feature** (20 free minutes per 30 days). Commits this week add "Happy Cloud", bots, channels and DMs, a read-only Settings > Devices list and Team Sign-In with WorkOS (blog titles only). The site does not plainly state self-hosting; it mentions a "Bring your team" team-server guide [U]. **Gaps (positive):** bots, channels and DMs and Happy Cloud suggest a hosted multiplayer layer; delegation to subagents on any model.
+- **What it is:** `happy claude` / `happy codex` wrapper (2026-10 description; see the update above); iOS, Android, desktop apps; E2E (relay stores encrypted blobs); self-hostable `happy-server`; team server and **multiplayer sessions**; push for permission/errors, voice, QR [S]; switches local ↔ remote by restarting the session.
 - **Gaps:** shipping apps; multiplayer steering; team server.
 - **Weaknesses:** mode switch restarts the session (no real PTY multiplexing); Node; weak worktree model.
 - **Ideas:** mirror the "server sees ciphertext + routing only" model; one-command self-host relay (`ptyro relay install`); read-only vs steer roles on attach (R-REM-09).
 
 #### E3. Happier (happier.dev)
-- **URL:** https://happier.dev · MIT, free [V site]; relation to Happy [U]; repo not located
+- **URL:** https://happier.dev · MIT, free [V site]; relation to Happy [U]; repo not located (still not located and the site not re-fetched on 2026-12-16)
 - **What it is [V]:** **13 agents** plus **custom ACP backends**, per-machine CLI detection; E2E; push for turn finished / permission / question with a "Needs attention" group; **four permission modes** (Default / Read-only / Safe YOLO / YOLO) switchable mid-session; `happier setup` (relay, machine registration, service, QR); self-host relay; **multi-machine with session moves**; worktree per session; **voice approvals**.
 - **Gaps:** generic ACP backend; cross-agent permission presets switchable from the phone; session migration; voice.
 - **Ideas:** generic ACP agent profile (R-ACP-01); **cross-agent permission-mode abstraction** mapped to each agent's flags (R-SEC-03); "Needs attention" inbox sorted by time blocked.
 
 #### E4. Paseo (getpaseo/paseo) — nearest architectural twin
-- **URL:** https://github.com/getpaseo/paseo · Apache-2.0 per README · **21.5k★**, pushed 2026-10-20 [V]
+- **URL:** https://github.com/getpaseo/paseo · Apache-2.0 per README and per the LICENSE file [V 2026-12-16] (the GitHub API shows NOASSERTION only because the file has a preamble; one researcher read the LICENSE header as "portions licensed as follows", so treat as Apache-2.0 with a mixed header [U]) · **21.5k★**, pushed 2026-10-20 [V]
 - **What it is [V]:** **local daemon**; clients on Electron desktop, iOS, Android, web, and **CLI** (`paseo run/ls/attach/send`, `--host` for remote daemons); TS SDK `@getpaseo/client`; agents Claude Code, Codex, Copilot, OpenCode, Pi, Antigravity, Muse Code; optional E2E relay (Elixir) or TCP/Tailscale; worktree per agent; split terminals, editor, diffs, PRs, built-in browser; voice; plugins that can answer permission requests; no telemetry.
 - **Gaps:** ships mobile/desktop; third-party SDK; permission-answering plugins; `--host` targeting.
 - **Weaknesses:** Electron/TS; terminal fidelity likely lower [U]; no per-workspace identity profiles found.
 - **Ideas:** **`ptyro --host <target>` for every verb** (R-REM-01); **permission-policy hook** (stdin JSON → allow/deny/ask) before a human is asked (R-SEC-03); README positioning vs Paseo.
 - **Update [V 2026-11-11]:** 23,812★; v0.15.4 (2026-11-10), v0.16.0-beta.1 the same day (https://github.com/getpaseo/paseo/releases). **v0.15.0 (11-03): terminal programs keep running across daemon restarts**, with an opt-in setting that resumes interrupted agents; mobile terminals render natively with 10,000 lines of history; worktree setup copies ignored files chosen by `.worktreeinclude`; large daemon responses are split across relay frames. v0.15.2: first-run setup covers providers, projects, "agent orchestration" and the phone app, and suggests projects from folders where you already ran Claude Code, Codex, OpenCode or Pi. v0.16.0-beta.1: an agent's running background tasks shown above the composer with Stop buttons (Claude Code, Codex, OpenCode v2); **background agents** that open no tab and send no notifications; plugins that add sidebar views. The twin is closing the survival gap that was ptyro's clearest edge over it.
+- **Update [V 2026-12-16]:** **28,233★** (3,514 forks), **v0.21.5 (2026-12-15)**, daily releases. New since v0.16: **scheduled agents** (a scheduler reads schedule files); Docker installs of the MCP server; agents can create Pi and cross-provider agents through Paseo MCP tools (v0.20.2); **usage balances pinned in the sidebar** (Claude extra usage, Codex credits, OpenRouter spend); MCP server and tool name on approval cards; Antigravity as an ACP provider; a **plugin system with UI extension points** (screens, sidebar items, slash commands, composer pills); a finish-notification loop fix (v0.19.3: two agents waiting on each other kept waking each other); the README advertises "agents, editor, terminals, diffs, pull requests, and a browser in one window" with the mobile app "the full app, native". **Weaknesses vs ptyro:** unchanged (TS/Electron); the twin ships weekly while ptyro is pre-1.0.
 
 #### E5. CloudCLI / Claude Code UI (siteboon/claudecodeui)
-- **URL:** https://github.com/siteboon/claudecodeui · **AGPL-3.0** · 14.2k★ [V]; hosted from €7/month
+- **URL:** https://github.com/siteboon/claudecodeui · **AGPL-3.0** · 14.2k★ [V]; hosted from €7/month; **[V 2026-12-16]:** 15,032★, v1.37.13 (2026-12-10), pushed 2026-12-16
 - **What it is:** web UI for Claude Code, Cursor CLI, Codex (OpenCode); file tree + editing; git UI; shell; MCP config synced with `~/.claude`; **auto-discovers existing `~/.claude` sessions**; plugins.
 - **Ideas:** **`ptyro adopt`** — scan `~/.claude/projects` / Codex history and resume a session started outside ptyro as a managed session (R-AGT-03).
 
 #### E6. VibeTunnel (amantus-ai/vibetunnel)
-- **URL:** https://github.com/amantus-ai/vibetunnel · MIT · 4.7k★, last push 2026-08-05 (slowing) [V]
+- **URL:** https://github.com/amantus-ai/vibetunnel · MIT · 4.7k★, last push 2026-08-05 (slowing; **dormant on 2026-12-16**: 4,710★, no releases via the API) [V]
 - **What it is:** macOS menu-bar app + Node server + xterm.js front end; `vt` wraps any command into a browser terminal; ngrok/Tailscale.
 - **Ideas:** the PWA should offer a **true xterm.js view of the daemon PTY** (fed by ptyro's own frame diffs) next to the agent-card view — fidelity no chat companion has (R-REM-03); `ptyro serve --tailscale` as the zero-relay step.
 
 #### E7. CC Pocket (K9i-0/ccpocket)
-- **URL:** https://github.com/K9i-0/ccpocket · MIT · 1.1k★, created 2026-02-06 [V]
+- **URL:** https://github.com/K9i-0/ccpocket · MIT · 1.1k★, created 2026-02-06 [V]; **[V 2026-12-16]:** 1,136★, pushed 2026-12-16, android v1.237.0 (2026-12-16): a very active release train
 - **What it is:** mobile chat client ↔ Bridge Server (launchd/systemd); Claude + Codex; approvals; worktrees; pairing via **QR, mDNS discovery**, saved hosts, `ws://`/`wss://`.
 - **Ideas:** **LAN pairing via mDNS + QR** carrying a one-time secret and the daemon key fingerprint — no account, no relay — as the first M9 step (R-REM-02).
 
 #### E8. Omnara (pivoted to managed-agent platform)
-- **URL:** https://github.com/omnara-ai/omnara · Apache-2.0 · 2.9k★ [V]
-- **Now:** self-hostable alternative to Claude Managed Agents; `omnarad` outbound-only daemon; sandboxes from 9 providers; **approvals in Slack/Discord threads**; cron. Old mobile product not visible [U].
+- **URL:** https://github.com/omnara-ai/omnara · Apache-2.0 · 2.9k★ [V]; **[V 2026-12-16]:** 3,498★, pushed 2026-12-16, releases tagged `cluster-v0.2.x` (latest 2026-12-16)
+- **Now:** "the open-source managed agent platform ... alternative to Claude Managed Agents and OpenAI's Agents API" (README headline 2026-12-16; npm `@omnara/sdk`); self-hostable; `omnarad` outbound-only daemon; sandboxes from 9 providers; **approvals in Slack/Discord threads**; cron. The old mobile product: an App Store listing "Omnara: Claude & Codex Mobile" still exists (closed source per a search result [S]); the repo no longer shows it.
 - **Ideas:** **notification-sink abstraction** — ntfy, Pushover, Slack/Discord webhooks, Telegram, later Web Push — with **signed approve/deny callback links**; can ship long before the PWA (R-NOT-01). (See also *claude-push*: PermissionRequest hook + ntfy.sh Allow/Deny [S].)
 
 #### E9. Codex `remote-control` (OpenAI) *(added 2026-11-11)*
 - **URL:** https://learn.chatgpt.com/docs/developer-commands?surface=cli · **Class:** first-party remote control of a local agent · proprietary service around an Apache-2.0 CLI
-- **Maturity [V 2026-11-11]:** labelled *Experimental* in the command reference; Codex CLI 0.167.1.
+- **Maturity [V 2026-11-11]:** labelled *Experimental* in the command reference; Codex CLI 0.167.1. **[V 2026-12-16]:** still **Experimental** ("Runs or manages remote control for the local app-server, or creates a short-lived pairing code"); `codex app-server` Experimental; `codex agents` Stable; Codex rust-v0.178.0 (2026-12-15; 138,792★). The 0.178 notes say "New chats" and "Cloud chats": OpenAI now says **chat** where this document says thread or session. Windows users can open Cloud chats through the experimental `/agents` integration; 0.176.0 added searching and restoring archived chats from the Agents overview.
 - **What it is:** `codex remote-control start` starts the local app-server daemon with remote control enabled, `stop` stops it, and `pair` "creates a short-lived manual pairing code". It runs "through the managed background server when eligible, with a foreground fallback". The same daemon serves `codex agents`, the command center, and `--remote ws://…|wss://…|unix://…` with `--remote-auth-token-env`; `codex app-server` has `--ws-auth capability-token|signed-bearer-token` with token-file, issuer, audience and clock-skew flags.
 - **Special:** one background server per user behind the TUI, the command center and the remote clients; signed bearer tokens as a documented option for the WebSocket.
 - **Gaps (positive):** ships in the agent itself; a documented token scheme for a remote app-server.
@@ -935,15 +1134,38 @@ No ratified OSC registry exists yet (the freedesktop terminal-wg issue is open [
 
 #### E10. GitHub Mobile and Mission Control over a registered local device *(added 2026-11-11)*
 - **URL:** https://github.blog/changelog/2026-10-28-work-from-anywhere-with-a-new-connected-copilot-cloud-experience/ · **Class:** first-party remote control of local and cloud sessions · proprietary, paid Copilot plans
-- **Maturity [V 2026-11-11]:** rollout began 2026-10-28; remote control of Copilot CLI sessions from mobile, web and VS Code was already GA on 2026-05-18 (changelog title; the entry itself was not read [S]).
-- **What it is:** register a local device "through GitHub Mission Control as an environment" from the Copilot CLI or VS Code (`--environment-host` for a computer or VM of your own); then start and steer its sessions from GitHub Mobile on iOS or Android, by text, voice, or an attached image or file. Cloud and local sessions share one list.
+- **Maturity [V 2026-11-11]:** rollout began 2026-10-28; remote control of Copilot CLI sessions from mobile, web and VS Code is documented by GitHub (`/remote on`; docs.github.com steer-remotely); the earlier note of a GA date of 2026-05-18 could not be found in the changelog, so the status label is [U]. **[V 2026-12-16]:** Copilot CLI 1.0.127 (2026-12-15) "Restarting `copilot --host-environment` keeps projects added by connected clients"; 1.0.128 (2026-12-16) "Remote CLI sessions follow the host's approval and plugin policies instead of applying policies from your local machine"; github/copilot-cli 11,582★.
+- **What it is:** register a local device "through GitHub Mission Control as an environment" from the Copilot CLI or VS Code (`--host-environment` for a computer or VM of your own; spelled `--environment-host` here until 2026-12-16, but the Copilot CLI changelog entries 1.0.127 and 1.0.128 use `--host-environment` [V]); then start and steer its sessions from GitHub Mobile on iOS or Android, by text, voice, or an attached image or file. Cloud and local sessions share one list.
 - **Special:** the phone app is one most developers already have; a session can be started from any pull request, issue or repository.
 - **Gaps (positive):** no pairing step beyond signing in; a machine is a named *environment* you choose when starting work, the same way you choose a cloud sandbox.
 - **Weaknesses vs ptyro:** Copilot sessions only; GitHub's servers in the path; not a terminal.
 - **Ideas:** → R-REM-15; "environment" is a better word than "host" for where a session runs (wording only, for MM1).
 
 #### Also seen (2026-11-11) [S, awesome-agent-orchestrators and one web search]
-Collie (MIT; self-hosted PWA for agents in herdr, tmux or Zellij, push alerts, tap-to-reply buttons; its docs warn that anyone with the URL can read panes and run commands) · Sesori (desktop + iOS/Android, relay sees only ciphertext, FSL-1.1) · Reemoat (self-hosted, end-to-end encrypted) · Perch (macOS notch: allow, deny or reply with one key, then jump to the exact tab or pane) · Roamgate (herdr PWA) · Pi Pocket · opencode-manager (VAPID web push) · mobile-opencode-control (ntfy) · Moshi (commercial mobile terminal aimed at agents). Happy: 24,588★, last CLI release `cli-1.2.5` on 2026-09-22 [V, GitHub API]. A hosted relay for one of these (MuxAgent) is reported to have gone offline, leaving self-hosting as the only route [S] — a point for relays the user can run.
+Collie (MIT; self-hosted PWA for agents in herdr, tmux or Zellij, push alerts, tap-to-reply buttons; its docs warn that anyone with the URL can read panes and run commands) · Sesori (desktop + iOS/Android, relay sees only ciphertext, FSL-1.1) · Reemoat (self-hosted, end-to-end encrypted) · Perch (macOS notch: allow, deny or reply with one key, then jump to the exact tab or pane) · Roamgate (herdr PWA) · Pi Pocket · opencode-manager (VAPID web push) · mobile-opencode-control (ntfy) · Moshi (commercial mobile terminal aimed at agents). Happy: 24,588★, last CLI release `cli-1.2.5` on 2026-09-22 [V, GitHub API; superseded 2026-12-16: 25,095★, `cli-1.2.8` on 2026-12-07, see E2]. A hosted relay for one of these (MuxAgent) is reported to have gone offline, leaving self-hosting as the only route [S] — a point for relays the user can run.
+
+**Status of these on 2026-12-16 [V gh API unless marked]:** Sesori: monorepo 148★ (licence NOASSERTION), relay server Apache-2.0 (E2E relay), auth server separate, pushed 2026-12-16. Reemoat: 38★, **AGPL-3.0**, self-hosted remote control for Claude Code, Codex, OpenCode, Kimi Code, Grok Build and Cursor, with plugin repos and a macOS app, active. Perch: two repos, `mossfinch/perch` 116★ MIT (a notch companion) and `asafofer/perch` 49★ MIT (Claude Code, Codex, OpenCode, pi from the Mac notch). Roamgate: 330★ MIT, pushed 2026-12-16, "a Herdr client for any screen". Moshi: the App Store listing says Mosh protocol, built-in approve/reject/continue shortcuts for Claude Code, on-device Whisper dictation and **Apple Watch Approve/Deny**; the latest dated entry seen was 2.11.2 (15 May) [S]; near-clones with similar names exist (Moshline, Moshpit, MT) [S]. Collie: no repo found by search [U]. MuxAgent's relay outage: not re-checked.
+
+**Also seen (new since 2026-11-11) [V API metadata only unless marked]:** 9remote (decolua/9remote, 315★, Apache-2.0, "Terminal in Your Pocket"), MobileCLI (MIT daemon + iOS app; repo not located [S]), Øphio (ophio.app, Apache-2.0, Android and Linux, no iOS [S]), AnywhereAI (170★, a self-hosted workspace coordinating 30+ agents), Octopus (AIDotNet, 230★, "61 coding agents"), verre (183★, a 14 MB Rust UI for 22 agents), ApexCluster (336★, self-promotional wording). All under 1k★ and unverified beyond descriptions; none is a threat alone, but together they show the phone-companion category keeps splitting. Skipped as noise: mobile-agent-testers (4.8k★, QA agents on phones).
+
+#### E11. T3 Code (pingdotgg/t3code) *(added 2026-12-16; the biggest miss of the earlier sweeps)*
+- **URL:** https://github.com/pingdotgg/t3code · https://t3.codes · **Class:** open-source control plane for coding agents, desktop + web + native phone · MIT (README: "fork it under your own branding"; trademark carve-out) · TypeScript
+- **Maturity [V 2026-12-16]:** **102,732★**, 17,258 forks, 5,361 open issues, created 2026-02-08, pushed 2026-12-16, v0.1.16 (2026-12-12). The fork and issue counts are consistent with real use, but it cannot be proven that the stars are organic [U].
+- **What it is [V README]:** "runs the coding agents on your machine and gives them one fast interface." Agents: Claude Code, Codex, OpenCode, Grok Build, Antigravity, Kiro, Pi, Muse Code, fx, and any ACP agent; your own subscriptions (no resold tokens). Desktop apps for macOS, Windows and Linux (brew, winget, scoop, apt `.deb`, Nix), a `t3` CLI that starts the server and web app (`npx t3@latest`), a hosted web app, and **iOS and Android apps**. "Each thread can work in its own worktree. Review the diff, then commit, push, and open a pull request with one button." Change models mid-thread; "Let Claude hand a task to Codex".
+- **Special:** remote access options (docs/user/remote-access.md [V]): LAN (`t3 serve --lan`, a one-time link or QR), **Tailscale** (`t3 serve --tailscale-serve`, needs MagicDNS and HTTPS certificates) and **"T3 Connect"**, an account-linked relay or tunnel (free accounts link three host machines; whether it is E2E is not stated [U]). New devices can be forced through "Require approval for new devices": a 10-minute code approved from an existing device or the CLI; paired sessions unused for 30 days must re-pair. Push alerts and approvals are covered elsewhere: docs/user/mobile-notifications.md says iOS and Android get push alerts, Live Activities and widgets when agents finish, fail or need approval or input (background push needs a T3 Connect account; direct LAN/Tailscale does not push) [V 2026-12-16]. Also documented: `t3 service install` (background service), `t3 thread start/send/show/list --wait --json`, `delegate_task`, per-thread worktrees that keep local changes on cleanup, `t3.json` setup actions, multiple Claude/Codex accounts, Turn-changes diffs and conversation rewind [V]. T3 Tools, Inc. owns the trademarks (README) [V].
+- **Gaps (positive):** native iOS, Android and desktop apps; a PR button; any ACP agent; a huge community; the same pairing, QR and Tailscale shape as ptyro's web app. It is the closest product to ptyro's self-hosted phone access.
+- **Weaknesses vs ptyro:** a chat or thread UI over structured protocols (it also has integrated host terminals), not a session host for arbitrary programs; no per-workspace identity profiles found; a hosted relay account for the easy path; no knowledge base found [U].
+- **Ideas:** device-approval codes ("approve from an existing device") and a 30-day re-pair expiry (R-REM-17); the ACP-agent plugin model (R-ACP-01).
+
+#### E12. TaroBird (cloveric/tarobird) *(added 2026-12-16)*
+- **URL:** https://github.com/cloveric/tarobird · **Class:** self-hosted "agentic development environment that works like a chat app" · **AGPL-3.0** · free
+- **Maturity [V 2026-12-16]:** 710★, created 2026-11-05, **v1.11.1 (2026-12-16)**, plugin repo `tarobird-plugins`; a near-copy repo exists (swapxss/tarobird, 0★). A DEV post dated 2026-12-13 promotes it; its author may be the project's own promoter [U].
+- **What it is [S via that post]:** runs official CLIs (Codex, Claude Code, Kimi Code, DeepSeek Harness, Antigravity, Pi, oh-my-pi) on a local host, each exposed as a **Bot**; clients on macOS, Windows, iPhone, iPad and Android; reach by LAN, Tailscale, Cloudflare Tunnel or **a VPS relay that "only forwards the connection and does not run Bots"**; no AI credits included. E2E and worktrees not mentioned [U].
+- **Weaknesses vs ptyro:** a chat metaphor, not a terminal; unclear promotion provenance.
+
+#### E13. Hoprig (allswebtech/hoprig) *(added 2026-12-16)*
+- **URL:** https://github.com/allswebtech/hoprig · Apache-2.0 · **Maturity [V 2026-12-16]:** 999★, created 2026-11-14, pushed 2026-12-16.
+- **What it is [V description only; details unread [U]]:** "sets up and keeps Claude Code and OpenCode on any computer or server, syncs projects through GitHub, and runs it all from one dashboard."
 
 #### Also seen (B) [S, mostly via an Agentastic comparison updated 2026-10-05]
 Agentastic Companion (iPhone + Mac host, E2E, TestFlight) · Nimbalyst Mobile (E2E sync) · Superset Mobile (relay, $20/seat) · Orca desktop companion · SSH + tmux via Blink / Termius / Moshi (the baseline ptyro's remote TUI should beat outright) · Kibitz (fringe) · Conductor (no mobile app found).
@@ -967,16 +1189,26 @@ Agentastic Companion (iPhone + Mac host, E2E, TestFlight) · Nimbalyst Mobile (E
 > hand off (F23, F24, A19). Still nobody ships a contract plus an ordered landing across
 > repositories; Claude Projects' "one goal across many repositories" is a pull request per
 > repository with no order between them (D11). The synthesis is in §II.6.
-
+>
+> **Update (2026-12-16):** the vendors keep absorbing the middle layer (all single-vendor, so the
+> cross-vendor pitch survives): Claude Code agent view, worktrees with `.worktreeinclude` and PR
+> checkout, cross-machine messaging, **workflow resume** (2.1.345) and Remote Control server mode
+> `--spawn worktree`; Codex `agents` (Stable), a documented `--worktree` and an experimental
+> `remote-control`; Copilot GA remote control of local sessions. Cross-vendor orchestrators with a
+> company behind them keep shipping weekly: **Orchestrator.inc** (15.9k★, v0.16.0), **AWS Labs CAO**
+> (v2.6.0), **Paseo** (E4, scheduled agents and a plugin system), **tuios** (a board that runs itself
+> from a card to a pull request, A3), **thurbox Fleet** (declarative reconcile, A18), **AoE** (MCP
+> agent-to-agent prompts, A5). ptyro removed fan-out, compare, review, recipes and change sets on
+> 2026-11-17, so it does not compete on orchestration today; do not claim novelty for it anywhere.
 #### F1. Claude Code native multi-agent (subagents, agent view, agent teams, cross-session messaging, dynamic workflows)
 - **URL:** https://code.claude.com/docs/en/agents (+ `/agent-teams`, `/agent-view`, `/cross-session-messaging`, `/workflows`)
 - **Class:** first-party agent with built-in orchestration · proprietary, in Claude plans
 - **Maturity [V 2026-10-20]:** subagents GA; agent view research preview (2026-05-11); agent teams experimental (`CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`); cross-session messaging v2.1.224+, on by default; dynamic workflows on paid plans.
 - **What it is [V]:**
   - *Agent view:* per-user supervisor; states working / needs input / idle / completed / failed / stopped; `claude --bg`, `claude attach|logs|stop|respawn|rm`; `claude agents --json` (`state`, `waitingFor`). Background sessions move into `.claude/worktrees/` before editing; on finish auto-commit, push, maybe draft PR, never push main. Supervisor restarts crashed sessions, survives auto-update.
-  - *Agent teams:* lead + teammates; mailbox = JSON files `~/.claude/teams/{team}/inboxes/{agent}.json`; shared task list with dependencies and file-locked self-claim; plan-approval & shutdown protocol messages; quality-gate hooks `TeammateIdle`, `TaskCreated`, `TaskCompleted` (exit 2 = block with feedback). Limits: one team per session, no nesting, no teammate resume, **no worktree isolation for teammates**.
+  - *Agent teams:* lead + teammates; mailbox = JSON files `~/.claude/teams/{team}/inboxes/{agent}.json`; shared task list with dependencies and file-locked self-claim; plan-approval & shutdown protocol messages; quality-gate hooks `TeammateIdle`, `TaskCreated`, `TaskCompleted` (exit 2 = block with feedback). Limits: one team per session, no nesting, no teammate resume, **no worktree isolation for teammates** (the docs' limits list on 2026-12-16 no longer says this; nothing found either way, so it is [U] today).
   - *Cross-session messaging:* `ListAgents` / `SendMessage` over per-session Unix sockets (`CLAUDE_CODE_MESSAGING_SOCKET` + token); delivered between tool calls or starts a turn when idle; `notify_when_idle` subscriptions (12 h); `crossSessionInbound = accept|hold|refuse`; **a peer message can never approve a permission or change config**; rate/loop throttles.
-  - *Dynamic workflows:* JS scripts with `agent()`, `pipeline()`, `parallel()`, `phase()`, JSON-schema structured outputs; deterministic replay for resume (`Date.now()`/`Math.random()` throw); 16 concurrent / 1000 per run; stalled agents auto-restart ≤5×; saved under `.claude/workflows/`. **No mid-run human input.**
+  - *Dynamic workflows:* JS scripts with `agent()`, `pipeline()`, `parallel()`, `phase()`, JSON-schema structured outputs; deterministic replay for resume (`Date.now()`/`Math.random()` throw); 16 concurrent / 1000 per run; stalled agents auto-restart ≤5×; saved under `.claude/workflows/`. **No mid-run human input.** (**2026-12-16:** failed or stopped workflows can now be **resumed** with `p` in `/workflows`; finished agents do not rerun (2.1.345), so "no deterministic resume beyond replay" is stale; the "no mid-run user input" quote was not re-read.)
   - `/batch`: splits one change across 5–30 worktree subagents.
 - **Special:** zero-install, deep semantics (structured mailbox, task DAG, plan approval) and a real security model for agent↔agent messages.
 - **Gaps (positive, vs ptyro):** structured per-step outputs + replay-on-resume (M7.4 lacks both); verify/vote idioms; message trust model (M7.7 doesn't specify one); auto commit/push/draft-PR on finish.
@@ -991,6 +1223,14 @@ Agentastic Companion (iPhone + Mac host, E2E, TestFlight) · Nimbalyst Mobile (E
   - *Still true:* "In every approach the workers are Claude sessions. To involve a different tool, expose it to Claude as an MCP server."
 - **Gaps (2026-11-11, vs ptyro):** runs that wait out a usage limit instead of failing; a size guideline and a large-run warning before the tokens are spent; a per-run approval that shows the plan; saved orchestrations as slash commands distributed in plugins; agent mail that crosses machines with no setup.
 - **Ideas (2026-11-11):** → R-ORC-45, R-ORC-46, R-ORC-49, R-REM-16; evidence for R-ORC-07 (MCP Tasks now has one coding client).
+- **Update [V 2026-12-16]** (Claude Code **2.1.349**; https://code.claude.com/docs/en/agents, `/agent-view`, `/agent-teams`, `/changelog`):
+  - *Status:* agent view still **research preview**; agent teams still **experimental, off by default** (`CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`); cross-session messaging needs 2.1.224+ (2.1.234+ on native Windows), on by default.
+  - *Agent teams:* with teams enabled, a subagent Claude *names* launches as a **teammate** (teams can form unasked; `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=0` turns this off); split-pane display needs tmux or iTerm2 (`teammateMode`, `--teammate-mode`, undocumented in `--help`); task states pending / in progress / completed plus **blocked**; teammate permission prompts bubble to the lead; plan approval auto-approves unless the lead is in plan mode; no per-teammate permission mode at spawn.
+  - *Agent view:* the supervisor survives sleep; `Ctrl+T` pins a session; PR labels (`#N`, `!N` for GitLab); `worktree.bgIsolation: "none"`; 2.1.346 fixed "deleting a background session also deleting a worktree another session uses, with its uncommitted changes" (the hazard was real).
+  - *Concurrency:* the default cap on simultaneous subagents rose from 20 to **64** (32 with 4 GB RAM or less), `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` (2.1.349); separate from the 16-agent workflow default.
+  - *MCP event subscriptions* (opt-in beta, Pro, Max and Ultra, 2.1.349) are Claude's answer to the MCP roadmap's "agentic messaging primitives" (F15).
+  - *Worktrees page:* `--worktree`/`-w`, `--worktree "#1234"` or a PR/MR URL, `.worktreeinclude`, `worktree.baseRef` fresh|head, `isolation: worktree` on subagents, a periodic sweep that leaves worktrees holding work, `git worktree lock` while an agent runs, `WorktreeCreate`/`WorktreeRemove` hooks for non-git VCS; `/batch` runs without git when a hook exists (2.1.281+). **Channels** (https://code.claude.com/docs/en/channels.md) are linked as a way to push external events such as CI results or chat messages into a session; not read in detail [U].
+  - *Still true:* "In every approach the workers are Claude sessions." Releases of this kind in a week make the vendor's own supervisor the baseline a single-vendor user compares ptyro with.
 
 #### F2. Gas Town + Beads (Steve Yegge)
 - **URL:** https://github.com/gastownhall/gastown · https://github.com/gastownhall/beads
@@ -1001,11 +1241,11 @@ Agentastic Companion (iPhone + Mac host, E2E, TestFlight) · Nimbalyst Mobile (E
 - **Gaps:** bisecting batch merge (M11.9 is dependency-ordered cross-repo only); an *acting* supervisor ("Witness") — ptyro detects status but doesn't recover; durable external work graph with memory.
 - **Weaknesses:** whimsical vocabulary, steep curve; tmux-based, status inferred not hooked; single repo per rig.
 - **Ideas:** → R-ORC-09 (watchdog), R-ORC-12 (merge queue), R-ORC-13 (identity ≠ session), R-ORC-15 (tracker adapters).
-- **Update [V 2026-11-11]:** Gas Town 18,765★, 7,779 commits, 394 open issues, last tagged release v1.2.1 (2026-06-06); Beads 28,673★ (GitHub API and README). The README now describes itself as "multi-agent orchestration for Claude Code, GitHub Copilot, and other AI agents" and confirms what was rumoured: the **Wasteland** federation links Gas Towns through DoltHub so rigs post, claim and complete each other's work with portable reputation "stamps". Also a web dashboard (`gt dashboard`), a scheduler for capacity limits, session recovery (`gt seance`), escalations and OpenTelemetry. Presets now cover Gemini, Codex, Kiro, Cursor, Auggie, Amp, OpenCode, Copilot, Pi and OMP. The stated comfort range is 20–30 agents. Growth is flat (+350★ in three weeks).
+- **Update [V 2026-11-11]:** Gas Town 18,765★, 7,779 commits, 394 open issues, last tagged release v1.2.1 (2026-06-06); Beads 28,673★ (GitHub API and README). The README now describes itself as "multi-agent orchestration for Claude Code, GitHub Copilot, and other AI agents" and confirms what was rumoured: the **Wasteland** federation links Gas Towns through DoltHub so rigs post, claim and complete each other's work with portable reputation "stamps". Also a web dashboard (`gt dashboard`), a scheduler for capacity limits, session recovery (`gt seance`), escalations and OpenTelemetry. Presets now cover Gemini, Codex, Kiro, Cursor, Auggie, Amp, OpenCode, Copilot, Pi and OMP. The stated comfort range is 20–30 agents. Growth is flat (+350★ in three weeks). **[V 2026-12-16]:** Gas Town 19,123★, **last push 2026-11-14** (a month stalled), still v1.2.1 (2026-06-06); Beads 29,679★, **v1.4.0 (2026-12-10)**.
 
 #### F3. Ruflo (formerly Claude Flow, ruvnet)
 - **URL:** https://github.com/ruvnet/ruflo · MIT
-- **Maturity:** ≈77.6k★, 9.7k commits [V]; renamed at v3.5 (2026-02-27) [S]. **[V 2026-11-11]:** 81,483★, pushed 2026-11-11 (GitHub API); not re-read.
+- **Maturity:** ≈77.6k★, 9.7k commits [V]; renamed at v3.5 (2026-02-27) [S]. **[V 2026-11-11]:** 81,483★, pushed 2026-11-11 (GitHub API); not re-read. **[V 2026-12-16]:** 84,478★, **v3.88.0 (2026-12-14)**, MIT; the README now calls it "an agent meta-harness for Claude Code and Codex" (a ChatGPT plugin "RuFlo Federation" and a Claude plugin directory listing are advertised), carries a commercial funnel (cognitum.one) and self-reported download counts (120.95 M "observed npm download events"): treat the counts as marketing [V README, U numbers].
 - **What it is:** swarm topologies (hierarchical/mesh/adaptive), "consensus", ~314 MCP tools, 27 hooks, HNSW vector memory, cross-machine federation; the repo itself flags its counts and benchmarks as inconsistent/self-reported.
 - **Special:** enormous mindshare; MCP-first packaging; reusable prompt/skill library.
 - **Gaps:** persistent cross-session memory; daemon↔daemon federation (M9 is client↔daemon).
@@ -1014,7 +1254,7 @@ Agentastic Companion (iPhone + Mac host, E2E, TestFlight) · Nimbalyst Mobile (E
 
 #### F4. Overstory → Warren (Jaymin West)
 - **URL:** https://github.com/jayminwest/overstory (archived) · https://github.com/jayminwest/warren · MIT
-- **Maturity:** Overstory ≈1.3k★, **archived**, moved to Warren (≈391★, TS; local sandbox / Docker / Kubernetes runs) [V/S]. **[V 2026-11-11]:** Warren 516★, last push 2026-11-06 (GitHub API); not re-read.
+- **Maturity:** Overstory ≈1.3k★, **archived**, moved to Warren (≈391★, TS; local sandbox / Docker / Kubernetes runs) [V/S]. **[V 2026-11-11]:** Warren 516★, last push 2026-11-06 (GitHub API); not re-read. **[V 2026-12-16]:** Warren 522★, v0.19.3 (2026-10-07), pushed 2026-11-14; Overstory still archived; no change of substance.
 - **What it is [V]:** worktree per worker in tmux; **SQLite-WAL mail with 8 typed protocol messages and group addresses `@all`, `@builders`**; FIFO merge queue with 4-tier conflict resolution; 3-tier watchdog (mechanical liveness → AI triage → monitor agent); 11 runtime adapters; `ov serve` web UI; a candid `STEELMAN.md` saying compounding errors and merge conflicts are the normal case.
 - **Special:** the closest design to ptyro M7.7; honest risk documentation.
 - **Gaps:** tiered automatic conflict resolution; tiered watchdog; Warren signals the move to **container-per-run**.
@@ -1022,8 +1262,8 @@ Agentastic Companion (iPhone + Mac host, E2E, TestFlight) · Nimbalyst Mobile (E
 - **Ideas:** write ptyro's own steelman / failure-mode doc (fits SPEC §15.5.11); conflict ladder for pick/merge (R-ORC-11); optional container-per-worktree (R-ADJ sandbox).
 
 #### F5. ccswarm (nwiizo)
-- **URL:** https://github.com/nwiizo/ccswarm · Rust · license unverified
-- **Maturity [S]:** ≈137★, last push 2026-03-05, experimental.
+- **URL:** https://github.com/nwiizo/ccswarm · Rust · **MIT [V 2026-12-16]** (was "license unverified")
+- **Maturity [S]:** ≈137★, last push 2026-03-05, experimental. **[V 2026-12-16]:** 157★, v0.10.2 (2026-10-09), **pushed 2026-12-16** (the "last push 2026-03-05" is stale).
 - **Special:** Rust + worktrees + role-specialised agents (frontend/backend/devops/QA).
 - **Ideas:** ship **role briefs** as presets usable in recipes and change sets (R-ORC-21).
 
@@ -1044,12 +1284,13 @@ Agentastic Companion (iPhone + Mac host, E2E, TestFlight) · Nimbalyst Mobile (E
 - **Ideas:** a run timeline view for every run (R-ORC-14); ingest Claude team/task hook events into the ledger.
 
 #### F8. Conductor — checkpoints (see also B-segment entry)
+- **Status [V 2026-12-16, site]:** Conductor is **owned by Meta since 2026-11-04** and its cloud closed 2026-11-20 (B1); the site still says "Run parallel coding agents on your Mac" (macOS only; Claude Code, Codex and Cursor; v0.105.0; no mobile app mentioned). The per-turn checkpoint claim was not re-checked.
 - **Gaps:** **automatic per-turn checkpoints** in ordinary single-repo sessions [S]. ptyro's checkpoints are change-set-scoped (M11.8).
 - **Ideas:** generalise M11.8 down to every session (R-ORC-03).
 
 #### F9. OpenAI Codex — subagents & cloud best-of-N
 - **URL:** https://learn.chatgpt.com/docs/agent-configuration/subagents
-- **Maturity:** subagents on by default, spawn on request [V]; `codex cloud exec --attempts 1..4` [S]; Agents API public beta 2026-09-10 exposing the Codex harness [S].
+- **Maturity:** subagents on by default, spawn on request [V]; `codex cloud exec --attempts 1..4` [S] (**[U 2026-12-16]:** the official reference was read only to 100,000 of 147,000 characters, so `cloud --attempts` was not re-confirmed; the 2026-11-11 confirmation below stands as dated); Agents API public beta 2026-09-10 exposing the Codex harness [S].
 - **What it is [V]:** custom agents in `.codex/agents/*.toml` (`name`, `description`, `developer_instructions`, `model`, effort); built-ins default/worker/explorer; `agents.max_concurrent_threads_per_session`; subagents inherit sandbox & approvals; approvals from inactive threads surface with their source.
 - **Gaps:** remote/cloud attempts (ptyro fan-out is local only).
 - **Weaknesses:** best-of-N within Codex models only — no cross-harness compare.
@@ -1059,6 +1300,7 @@ Agentastic Companion (iPhone + Mac host, E2E, TestFlight) · Nimbalyst Mobile (E
   - **`codex agents`** (*Stable*) opens "the agent command center on a shared local or remote server"; 0.167.0 (2026-11-06) flags unread results in it and in the session picker and sorts tasks by recency within status groups; the subagent picker lists pending approvals first. 0.165 grouped it by directory across linked worktrees [S].
   - 0.167.0 also: "host-managed child startup can access parent context"; threads inherit instructions and execution policies from the host; **"hosts can wait for input activity without consuming it"**; thread section changes broadcast to connected clients; `prompt-user` command rules that require fresh human approval; PreToolUse hooks run before Guardian policy checks; shared MCP connections with per-chat leases; **"a new MCP adapter supports message-board tools"**; Guardian review of injected thread commands (experimental).
   - `codex exec --output-schema <path>` gives schema-shaped final answers; `--json` prints events as JSON lines.
+- **Update [V 2026-12-16]** (https://learn.chatgpt.com/docs/developer-commands?surface=cli; Codex rust-v0.178.0, 2026-12-15): **`--worktree` is a documented global flag** ("Start in a new managed Git worktree", no stability label; the same-day comparison page that said OpenAI documented neither it nor `codex agents` had read the wrong page). `codex agents` and `codex queue` are **Stable**; `codex remote-control` and `app-server` Experimental. 0.178.0: `/goal` on its own and `/persistent` (steer with `Tab` even while it sleeps), spending-limit warnings at 70% and 85%, `codex exec --json` now reports tool calls, hook prompts and subagent activity, an exec server handling up to 32 requests per connection, the default model "GPT-6.3 Astra" (also in Copilot's picker).
 - **Gaps (2026-11-11):** unread flags on finished work in the vendor's own list; a host API designed for programs like ptyro (inherit policy, wait for input without consuming it) that ptyro's hybrid session (R-ORC-35) does not use yet [U against the code].
 - **Ideas (2026-11-11):** → R-AGT-10.
 
@@ -1072,7 +1314,7 @@ Agentastic Companion (iPhone + Mac host, E2E, TestFlight) · Nimbalyst Mobile (E
 
 #### F11. Composio Agent Orchestrator (2026 newcomer)
 - **URL:** https://github.com/ComposioHQ/agent-orchestrator · MIT [S]
-- **Maturity [S]:** ≈7k★; TS rewrite; `@aoagents/ao-cli` v0.3.0. (Not to be confused with AgentWrapper/agent-orchestrator.)
+- **Maturity [S]:** ≈7k★; TS rewrite; `@aoagents/ao-cli` v0.3.0. **[V 2026-12-16]:** 15,926★ (14.4k on 11-11), Apache-2.0, **v0.16.0 (2026-12-12)** (310 added, 89 changed and 456 fixed pull requests since v0.15.10), weekly releases, pushed 2026-12-16; README: "Run a fleet of coding agents while keeping branches, reviews, and CI failures manageable." (Not to be confused with AgentWrapper/agent-orchestrator.)
 - **What it is:** worktree + branch + PR per agent (tmux); YAML **reactions** — CI failure → back to the agent with logs; review changes requested → agent; escalate to human after 30 min.
 - **Special:** closes the loop *after* the PR opens.
 - **Gaps:** event-driven routing of CI failures / review comments to the owning session. ptyro's plan ends at landing.
@@ -1081,7 +1323,7 @@ Agentastic Companion (iPhone + Mac host, E2E, TestFlight) · Nimbalyst Mobile (E
 - **Gaps (2026-11-11):** merge conflicts routed to the owning worker alongside CI and review; a "Ready to merge" lane; phone review of pull requests.
 
 #### F12. Goose (Block / AAIF) — recipes, subrecipes, subagents
-- **URL:** https://github.com/block/goose (redirects to https://github.com/aaif-goose/goose, 56,460★, pushed 2026-11-11 [V, GitHub API]) · Apache-2.0 · ≈50k★ [S]; in ACP registry [V]
+- **URL:** https://github.com/block/goose (redirects to https://github.com/aaif-goose/goose, 56,460★, pushed 2026-11-11 [V, GitHub API]; **[V 2026-12-16]: 57,756★, v1.63.0 (2026-12-10), Apache-2.0**) · Apache-2.0 · ≈50k★ [S]; in ACP registry [V]
 - **What it is [S]:** YAML recipes with parameters; `sub_recipes` each in its own session; same subrecipe with different params runs **in parallel by default** (`sequential_when_repeated` to serialise); no nesting; ad-hoc subagents.
 - **Gaps:** **matrix fan-out** (1 agent × N inputs; M7.2 is N agents × 1 prompt); shareable recipe links/hub.
 - **Ideas:** `matrix =` on steps (R-ORC-05); `ptyro recipe import <url>` from trusted hubs (shares trust code with M11.12).
@@ -1093,6 +1335,7 @@ Agentastic Companion (iPhone + Mac host, E2E, TestFlight) · Nimbalyst Mobile (E
 
 #### F14. Agent Client Protocol registry (see Part II §P3 for protocol detail)
 - **URL:** https://agentclientprotocol.com/registry
+- **Update [V 2026-12-16]:** schema **v1.39.0** (2026-12-16; v1.31.0 on 11-10), Rust/TS crate 1.26.0; **v2 moved alpha to beta**: `schema-v2.0.0-beta.1` on 2026-11-20 through **beta.8 on 2026-12-16** (alpha.15 was 2026-11-10); beta.8 stabilises "session options" in v1 too; session rewind is v2-only; `token_usage` updates and `cumulativeUsage` added (unstable). The agents page lists **58 agents** (the registry page counted 45 on 2026-11-11; the two counts may differ in what they include; the registry page was not re-read). Repo 4,897★. Copilot CLI's ACP is still public preview; Copilot CLI 1.0.127 makes ACP sessions ask before read-only shell commands unless the client opts in with `approveReadOnlyShellCommands: true`, so permission semantics are moving. The protocol-side detail is under the C protocol landscape.
 - **Maturity [V]:** registry live since 2026-01, **44 agents** (Claude Agent, Codex, Gemini, Cursor, Copilot, Devin, goose, Kilo, OpenCode, Junie, Amp, Droid, Qwen, Kimi, Mistral Vibe, pi…); ACP v2 docs; open RFDs: session fork, proxy chains, MCP-over-ACP, **Subagent Sessions** (rev. 2026-10-13, `unstable_subagents`), compaction, usage/cost.
 - **Gaps:** one client integration reaches ~44 agents. M10.2 treats ACP as "for Gemini/OpenCode" — it should be the primary structured path.
 - **Ideas:** registry-aware `ptyro agents add`; render subagent trees; ptyro as an **ACP proxy** and/or exposing daemon sessions **as** an ACP agent to Zed/JetBrains (R-ORC-16).
@@ -1106,11 +1349,12 @@ Agentastic Companion (iPhone + Mac host, E2E, TestFlight) · Nimbalyst Mobile (E
 - **Update (2026-11-11):**
   - **MCP [V]:** 2026-07-28 is still the latest revision; no release candidate for a next one was found. The roadmap (last updated 2026-08-22, https://modelcontextprotocol.io/development/roadmap) puts **"agentic messaging primitives"** first: server-initiated events (channels, subscriptions, webhooks) so clients stop polling Tasks, a review of how Tasks, Triggers and subscriptions compose, and "continued work on Tasks (SEP-2663) toward eventual inclusion of the extension in the core protocol". Then HTTP over stdio as the single transport, **agent identity** (DPoP, workload identity federation, delegation to sub-agents with narrower authority, human-presence attestation), and progressive discovery of tools. In the 2026-07-28 changelog and not recorded here before: OAuth Dynamic Client Registration is deprecated for **Client ID Metadata Documents**; `subscriptions/listen` replaces the GET stream; `ttlMs`/`cacheScope` on list results; W3C trace context in `_meta`.
   - **Tasks has a coding client now [V]:** Claude Code 2.1.319 (F1). Codex, Gemini and OpenCode were not re-checked [U]; the official client matrix could not be read on this pass.
+  - **2026-12-16 [V]:** 2026-07-28 is still the released revision. Claude Code 2.1.347–2.1.349 (MCP tasks reaching forks, subagents, Desktop and the cloud providers; **event subscriptions** in opt-in beta) and OpenCode 2.5.0 (one pooled connection per remote server for servers that use the 2026-07-28 protocol) are the clients evidenced. Which agents negotiate the new revision is not established (no client matrix found). Of the 2026-07-28 items already listed: **no protocol sessions or `Mcp-Session-Id`**, **stateless, no `initialize` handshake** (version and client capabilities in every request's `_meta`), `server/discover`, **Multi Round-Trip Requests** replacing server-initiated sampling, elicitation and roots, `resultType` required, **Roots, Sampling and Logging deprecated**, HTTP+SSE deprecated, a 12-month deprecation window. Effect for `ptyro mcp`: a stdio server that still does `initialize` stays valid with older clients; clients speaking 2026-07-28 expect `server/discover` (see R-AGT-12).
   - **A2A [S]:** v1.0 (2026-03) and v1.0.1 (2026-05); v1.1 is on a roadmap dated 2026-09-15; an official `a2a` command-line client was announced on 2026-10-01 for "shells, CI pipelines, test harnesses, and coding agents", and "A2A CLI and coding-harness integration" is listed as upcoming. Still no first-party coding CLI speaks it.
   - **AG-UI [V]** (https://docs.ag-ui.com/introduction): an event protocol between an agent backend and a user-facing front end (streaming chat, shared state as event-sourced diffs, front-end and back-end tool calls, **interrupts for a human in the loop**, sub-agents), born from CopilotKit. First-party integrations include Microsoft Agent Framework, Google ADK, **Google Antigravity**, AWS Strands and Bedrock AgentCore, Mastra and Pydantic AI; community ones include the Claude Agent SDK and the OpenAI Agents SDK. It names its place as agent ↔ user, beside MCP (agent ↔ tools) and A2A (agent ↔ agent). No version number is published. For ptyro it is a candidate wire format for the web client's structured view, not for hosting agents; ACP already covers that.
 
 #### F16. Spec-driven tools — GitHub Spec Kit, Kiro specs, BMAD Method, Tessl
-- **Spec Kit** (https://github.com/github/spec-kit, MIT): 1.0.0 on 2026-08-21 [S]; primitives integrations / extensions / presets / workflows / steps; 38 agent integrations [S].
+- **Spec Kit** (https://github.com/github/spec-kit, MIT; **[V 2026-12-16] v1.5.1 (2026-12-15), 155,852★**, v1.4.0 and 149k were the 11-10 numbers): 1.0.0 on 2026-08-21 [S]; primitives integrations / extensions / presets / workflows / steps; 38 agent integrations [S].
 - **Kiro** (https://kiro.dev, AWS): `.kiro/specs/<name>/requirements.md|design.md|tasks.md` (EARS) [V]; CLI `/spec run` builds a dependency graph from `tasks.md` and runs independent tasks in concurrent **waves** [S]; pre/post task hooks [S].
 - **BMAD Method** (MIT, ≈54k★, v6.12 stable, v7 alpha) [V]: role personas, "right-sized process", BMad Loop module.
 - **Tessl** (https://tessl.io): registry of versioned, *evaluated* skill/spec "tiles" [S].
@@ -1121,18 +1365,18 @@ Agentastic Companion (iPhone + Mac host, E2E, TestFlight) · Nimbalyst Mobile (E
 #### F17. Agent task trackers — Backlog.md, Task Master AI, Vibe Kanban
 - **Backlog.md** (MIT, ≈7.1k★) [V]: markdown tasks in-repo with deps, acceptance criteria, per-project Definition of Done; MCP; TUI + web board; `task list --json --watch`.
 - **Task Master AI** (MIT + **Commons Clause**, ≈28k★) [V]: PRD → JSON task graph, `next`, complexity analysis; MCP with selectable tool sets.
-- **Vibe Kanban** (Apache-2.0, ≈28k★): README says **sunsetting** [V]; BloopAI reportedly closed 2026-04-10 [S]. Best-in-class **inline review comment → agent** loop, browser preview, PR create/merge.
+- **Vibe Kanban** (Apache-2.0, ≈28k★; 29,019★ on 2026-12-16): README says **sunsetting** [V], yet maintenance releases continue (v0.1.48, 2026-12-05; B5); BloopAI reportedly wound down 2026-04-10 [S]. Best-in-class **inline review comment → agent** loop, browser preview, PR create/merge.
 - **Gaps:** no tracker integration; no line-anchored comment-to-agent in compare (planned only in M6 diff inspector); no DoD gate.
 - **Ideas:** `--task backlog:<id>|taskmaster:<id>|bead:<id>` (R-ORC-15); DoD gate; "Coming from Vibe Kanban" README section.
 
 #### F18. Others, briefly
-- **Aider architect mode** (Apache-2.0; development appears slowed): planner model + cheap editor → `architect-editor` recipe preset.
+- **Aider architect mode** (Apache-2.0; **no release since v0.86.0 on 2025-08-09 and last push 2026-05-22: dormant** [V 2026-12-16]; 50,487★): planner model + cheap editor → `architect-editor` recipe preset.
 - **OpenHands V1 SDK** (MIT): task tool + concurrent delegate; markdown subagents; can host ACP agents; sandboxed Docker/K8s runtimes (ptyro has none).
 - Watch: Superset, Parallel Code, Sculptor, Claude Code "projects". *(2026-11-11: Superset is Paradev, B3; Claude Projects has its own entry, D11.)*
 
 #### F19. Symphony (OpenAI) *(added 2026-11-11)*
 - **URL:** https://github.com/openai/symphony · **Class:** published spec plus reference implementation for tracker-driven autonomous runs · Apache-2.0 · Elixir reference in `elixir/`
-- **Maturity [V 2026-11-11]:** ≈28k★, 2.9k forks, 47 commits on `main`, no releases; self-described "low-key engineering preview for testing in trusted environments". When it was published was not found [U].
+- **Maturity [V 2026-11-11]:** ≈28k★, 2.9k forks, 47 commits on `main`, no releases (**[V 2026-12-16]:** 28,487★, Apache-2.0, **only release v0.0.3 on 2026-09-15 and the last push is that same day**: the repo was alive by 2026-09-15 and nothing has been pushed in three months); self-described "low-key engineering preview for testing in trusted environments". When it was published was not found [U].
 - **What it is:** Symphony "turns project work into isolated, autonomous implementation runs" so teams "manage the work instead of supervising coding agents". It watches a **Linear** board, starts an agent per piece of work in its own workspace, and the agent hands back **proof of work**: CI status, pull-request review feedback, a complexity analysis and a **walkthrough video**. After acceptance the agent lands the pull request.
 - **Special:** the product is a **`SPEC.md`** you are told to hand to a coding agent to build your own Symphony in any language; the Elixir tree is one rendering of it. 28k stars for 47 commits says the idea, not the code, is what people came for.
 - **Gaps (positive):** "proof of work" as a named bundle a human accepts or rejects (ptyro's review queue has an evidence bundle; it has no walkthrough and no complexity note [U against SPEC]); the tracker as the only interface a manager needs; a spec that others implement, which makes it a de facto interchange format for "work item → run → proof → land".
@@ -1150,7 +1394,7 @@ Agentastic Companion (iPhone + Mac host, E2E, TestFlight) · Nimbalyst Mobile (E
 
 #### F21. CLI Agent Orchestrator, "CAO" (AWS Labs) *(added 2026-11-11)*
 - **URL:** https://github.com/awslabs/cli-agent-orchestrator · **Class:** supervisor/worker orchestrator over real agent CLIs in tmux · Apache-2.0
-- **Maturity [V 2026-11-11]:** ≈1.5k★, 318 forks; no tagged release shown.
+- **Maturity [V 2026-11-11]:** ≈1.5k★, 318 forks; no tagged release shown. **[V 2026-12-16]:** 1,969★, **v2.6.0 (2026-12-07)**, pushed 2026-12-16, Apache-2.0.
 - **What it is:** a local `cao-server` starts provider CLIs in isolated tmux sessions; a supervisor agent delegates to specialist workers in parallel or in sequence; the agents "remain full CLI processes with their native authentication". Providers: **Kiro CLI (the default)**, Claude Code, Codex, Antigravity, Hermes, Kimi, MiniMax Code, Copilot CLI, OpenCode, Oh My Pi, Cursor CLI, Grok Build. **Flows** are scheduled runs and multi-step pipelines; an operations MCP server is one control plane.
 - **Special:** a cloud vendor's lab shipping a *cross-vendor* orchestrator over other vendors' CLIs, which is ptyro's own premise.
 - **Gaps (positive):** twelve providers behind one supervisor; scheduled flows.
@@ -1159,7 +1403,7 @@ Agentastic Companion (iPhone + Mac host, E2E, TestFlight) · Nimbalyst Mobile (E
 
 #### F22. Kiro Crew (AWS / Kiro) *(added 2026-11-11)*
 - **URL:** https://kiro.dev/crew/ · https://github.com/kirodotdev/KiroCrew · **Class:** persistent local agent workspace · Apache-2.0
-- **Maturity [V 2026-11-11]:** 4.9k★; the site claims "39,000+ builders in under 6 months", nearly 500 contributors and 567 updates; started as an internal side project. Announcement date not found [U].
+- **Maturity [V 2026-11-11]:** 4.9k★ (**[V 2026-12-16]:** 5,392★, **v0.15.0 (2026-12-11)**, Apache-2.0, pushed 2026-12-16); the site claims "39,000+ builders in under 6 months", nearly 500 contributors and 567 updates; started as an internal side project. Announcement date not found [U].
 - **What it is:** "a persistent workspace for development work that self-improves and continues beyond one session", on your own machine, reached from a desktop app, a web dashboard, a CLI, or Slack, Discord, Telegram, Teams and WhatsApp. **Bots** are named long-running agents that coordinate the sessions behind them and surface only results or decisions that need you; a Workers panel counts tasks working and finished. Scheduled, timezone-aware jobs; **heartbeats** that watch systems; webhooks; isolated subagents for parallel work (a "Code Review Sage" gives each changed file its own session).
 - **Special:** every conversation or background task is an agent session "through a configurable **ACP** backend", so any ACP agent can sit behind it; it turns corrections and repeated patterns into lessons and reusable skills.
 - **Gaps (positive):** chat apps as a full front end, not only a notification sink; standing bots with schedules and heartbeats; lessons promoted to skills without being asked (P14 in §II.1).
@@ -1168,7 +1412,7 @@ Agentastic Companion (iPhone + Mac host, E2E, TestFlight) · Nimbalyst Mobile (E
 
 #### F23. Concord MCP *(added 2026-11-11)*
 - **URL:** https://github.com/Get-Concord-AI/concord-mcp · **Class:** coordination layer beside any host, over MCP · MIT, optional Concord Cloud
-- **Maturity [V 2026-11-11]:** ≈1.1k★, 65 forks; no tagged release shown. It sends product telemetry to getconcord.ai unless `CONCORD_TELEMETRY_DISABLED=1` or `DO_NOT_TRACK=1`.
+- **Maturity [V 2026-11-11]:** ≈1.1k★, 65 forks; no tagged release shown. **[V 2026-12-16]:** **2,239★** (doubled in five weeks), **v0.29.1 (2026-12-16)**, MIT. It sends product telemetry to getconcord.ai unless `CONCORD_TELEMETRY_DISABLED=1` or `DO_NOT_TRACK=1`.
 - **What it is:** "shared work-state, not an orchestrator". Five tools: **`start_work`** registers presence, claims or accepts a task and reports scope overlaps before editing; **`update_work`** sends prompts and replies to other agents; **`inspect_work`** flags stale claims whose owner has gone; **`transfer_work`** assigns, accepts, declines, releases and offers handoffs under a version number so only the first conflicting transition wins, each change appended to a history; **`finish_work`** records evidence and marks a task review-ready, and generates a `HANDOFF.md` and a `REVIEW_PACKET.md`. State is a SQLite file in `.concord/` at the repository root, shared by linked worktrees. **`concord check` exits non-zero on a conflict**, for a pre-commit hook or CI.
 - **Special:** five verbs cover claim, message, inspect, transfer, finish; delivery is honest about the harness ("hook-only integrations leave a pull message and say so in the result"); works across Claude Code, Codex, Cursor, Gemini CLI, Grok Build, Goose, Antigravity, Copilot CLI, OpenCode, Devin CLI and Conductor.
 - **Gaps (positive):** a generated review packet at handoff; ownership transfer with optimistic versioning; a collision check usable in CI.
@@ -1177,7 +1421,7 @@ Agentastic Companion (iPhone + Mac host, E2E, TestFlight) · Nimbalyst Mobile (E
 
 #### F24. fanout (Breadstick-Crumbs) *(added 2026-11-11; tiny, kept for the idea)*
 - **URL:** https://github.com/Breadstick-Crumbs/fanout · **Class:** merge-rehearsal and duplicate-work guard under parallel sessions · MIT · Node 18+, git 2.38+, no dependencies
-- **Maturity [V 2026-11-11]:** **5★**, 96 commits, no releases. One author's tool; not a product.
+- **Maturity [V 2026-11-11]:** **5★**, 96 commits, no releases. One author's tool; not a product. **[V 2026-12-16]:** 6★, **v0.18.0 (2026-10-25)** (so "no releases" is stale), pushed 2026-12-12.
 - **What it is:** **`fanout rehearse`** merges every session's branch on a scratch copy and runs the test command once; on failure it finds the branch responsible, re-running first so flaky tests and failures already on `main` are reported separately. "The agent that caused the break gets the failing output and fixes its own branch. You're only notified if the same agent fails twice." A session's task is **claimed on its first edit**; a small-model call compares each new claim with the live ones and stops a session whose work matches another's "even when worded differently" (the author reports 40 of 40 on held-out labelled pairs). Claims live on the git ref `refs/fanout/state`.
 - **Special:** it tests the *combination*, which is where the research says parallel work breaks (§II.6): each branch passes alone and they fail together.
 - **Gaps (positive):** a merged-together rehearsal before anything lands; blame that separates flaky and pre-existing failures; duplicate detection by meaning, not by file.
@@ -1186,7 +1430,7 @@ Agentastic Companion (iPhone + Mac host, E2E, TestFlight) · Nimbalyst Mobile (E
 
 #### F25. Claudexor *(added 2026-11-11)*
 - **URL:** https://github.com/razzant/claudexor · **Class:** local control plane routing one thread across vendor CLIs · MIT · TypeScript on Node 24, a Swift macOS app
-- **Maturity [V 2026-11-11]:** 524★, 59 forks; the README states v6.0.0; no release date shown.
+- **Maturity [V 2026-11-11]:** 524★, 59 forks; the README states v6.0.0; no release date shown. **[V 2026-12-16]:** 542★, **v6.7.0 (2026-12-12)**, MIT, pushed 2026-12-16.
 - **What it is:** "a local-first control plane for the AI coding agents you already pay for": Codex CLI, Claude Code, Cursor CLI, OpenCode, Antigravity CLI, Grok Build and raw API adapters behind one interface.
 - **Special:**
   - **Quota-aware rotation:** several named subscription accounts per harness; an unpinned run goes to the enabled account with the most headroom; work moves off an account "only after a typed vendor limit signal, not on ordinary network errors" and never when you pinned the account. Live quota for Antigravity, Claude and Codex.
@@ -1200,6 +1444,7 @@ Agentastic Companion (iPhone + Mac host, E2E, TestFlight) · Nimbalyst Mobile (E
 
 #### F26. Flightdeck (justinchuby) *(added 2026-11-23, for the owner's home-screen brainstorm)*
 - **URL:** https://github.com/justinchuby/flightdeck · npm `@flightdeck-ai/flightdeck` · **Class:** orchestrator for crews of coding agents, web UI on localhost
+- **Status [V 2026-12-16]:** 46★, **last push 2026-07-09** (v0.4.5, 2026-06-18): dormant; the 2026-11-20 mark below is a README read, not a sign of activity.
 - **What it is [V 2026-11-20, README]:** a **Home Dashboard** (active projects, decisions awaiting approval, action-required items, milestones); a Lead Dashboard (chat with a "Project Lead", a decisions panel, tabs for crew, comms, DAG and tokens); **Mission Control** (health summary, fleet, token economics, alerts, activity feed, DAG minimap, panels reordered by drag); a swim-lane timeline with idle time hatched and a replay scrubber; tasks as DAG, Kanban or Gantt.
 - **Special:** a **"While you were away" banner** (completed tasks, pending decisions, failures); a persistent **attention bar** (green/yellow/red); an **approval queue** with batch approval and an auto-deny timer that pauses while you review; a **trust dial** (supervised, balanced, autonomous) with a per-project override; budgets that warn at 0.7, go critical at 0.9 and pause at 1.0.
 - **Gaps:** a home that starts from projects and decisions (ptyro: built 2026-11-23, HOME); a catch-up line (built, §26.6); batch approval.
@@ -1207,7 +1452,7 @@ Agentastic Companion (iPhone + Mac host, E2E, TestFlight) · Nimbalyst Mobile (E
 - **Ideas:** → R-UX-47 (home as a ranked table of projects), R-UX-48 (the "away" line, from state not from a model).
 
 #### F27. Flightdeck (flightdeckhq) *(added 2026-11-23)*
-- **URL:** https://github.com/flightdeckhq/flightdeck · **Class:** self-hosted observability and control plane, with a Claude Code plugin
+- **URL:** https://github.com/flightdeckhq/flightdeck · **Class:** self-hosted observability and control plane, with a Claude Code plugin · **[V 2026-12-16]:** 35★, Apache-2.0, v0.11.0 (2026-11-15), pushed 2026-12-01
 - **What it is [V 2026-11-20, README]:** a **fleet view** with every agent a row on one live timeline (LLM, tool, MCP, policy and error events), sub-agents nested under their parent; an agents table with seven-day trends for tokens, latency, errors, sessions and cost.
 - **Special:** a kill switch for one agent or a whole "flavor"; token budgets a flavor that **warn, then degrade to a cheaper model, then block**; MCP allow and block policy.
 - **Gaps:** timelines; budgets that act.
@@ -1221,7 +1466,8 @@ Agentastic Companion (iPhone + Mac host, E2E, TestFlight) · Nimbalyst Mobile (E
 >    direct overlap with ptyro. For Claude-only users much of ptyro's single-vendor value is now
 >    native. ptyro wins on multi-vendor, multi-account, a real multiplexer, and reboot survival.
 > 2. **Gemini CLI was replaced by Antigravity CLI (`agy`) for unpaid / Google One accounts on
->    2026-06-18** (banner on geminicli.com [V]); still available to enterprise / API-key users [U].
+>    2026-06-18** (banner on geminicli.com [V]); still available to enterprise / API-key users
+>    [confirmed V 2026-12-16, Google's blog].
 >    This changes adapter priority (R-AGT-01).
 > 3. **Documented live usage feeds now exist:** Claude's statusline JSON `rate_limits` and Codex
 >    app-server `account/rateLimits/*`. Usage meters should be built on these (R-USE-01).
@@ -1234,10 +1480,22 @@ Agentastic Companion (iPhone + Mac host, E2E, TestFlight) · Nimbalyst Mobile (E
 > **2.2.7** (2026-11-10), kitty 0.50.0, Ghostty 1.4.0. Headline 1 now applies to Codex as well:
 > a shared background server, `codex agents`, `--worktree`, `codex remote-control`. Claude Code
 > still lists 33 hook events and five handler types; no new event since 2026-10-20.
-
+>
+> **Update (2026-12-16) [V]:** versions today are Claude Code **2.1.349** (2026-12-16), Codex
+> **rust-v0.178.0** (2026-12-15), OpenCode **2.5.1** (2026-12-09, the v2 line is now what GitHub calls
+> latest), Gemini CLI v0.74.0, Antigravity CLI 1.5.32, Crush **v1.0.0**, Goose v1.63.0, Kilo v7.9.0;
+> Ghostty's app tag is still v1.4.0. **Claude Code's hooks reference counts 35 events, not 33** (a
+> page summary, so the count may be off by one [U]) and 14 notification matchers; **Codex hooks are 14**.
+> Headline 2 needs a correction: Gemini CLI is **not** retired outright. Consumer tiers stopped on
+> 2026-06-18, but enterprise (Code Assist Standard/Enterprise) access "remains unchanged" and Gemini
+> CLI stays available through paid API keys; the repo is active (G3). Headline 1 holds and sharpens:
+> Claude's `claude agents --json` is now documented as the supported way to read state (research preview) and Codex has `agents`,
+> `queue` (both Stable), `--worktree` and 14 hooks. New in the segment: Microsoft Intelligent Terminal
+> (C19), Grok Build (G19), the MCP 2026-07-28 revision (a compatibility risk for `ptyro mcp`, see F15
+> and R-AGT-12), and the Kimi Code CLI replacement (G11-G16).
 #### G1. Claude Code (Anthropic) — primary agent
-- **URL:** https://code.claude.com/docs · changelog in `anthropics/claude-code` · **2.1.304** (2026-10-20) [V]
-- **Overlap (biggest risk) [V]:** `claude agents` agent view under an auto-started **supervisor**: `claude daemon status|logs|stop --any --keep-workers`; state in `~/.claude/daemon/roster.json` and `~/.claude/jobs/<id>/state.json`; states Working / Needs input / Idle / Completed / Failed / Stopped; `claude --bg`, `attach`, `logs`, `stop`, `respawn`, `rm`, `claude agents --json`, `--cwd`; peek + reply; `/bg`, `/fork`; auto-isolation into `.claude/worktrees/` (disable with `worktree.bgIsolation: "none"`); research preview.
+- **URL:** https://code.claude.com/docs · changelog in `anthropics/claude-code` · **2.1.304** (2026-10-20) [V]; **2.1.349 on 2026-12-16** (159,477★; no licence file, proprietary)
+- **Overlap (biggest risk) [V]:** `claude agents` agent view under an auto-started **supervisor**: `claude daemon status|logs|stop --any --keep-workers`; state in `~/.claude/daemon/roster.json` and `~/.claude/jobs/<id>/state.json`; states Working / Needs input / Idle / Completed / Failed / Stopped; `claude --bg`, `attach`, `logs`, `stop`, `respawn`, `rm`, `claude agents --json`, `--cwd` (**2026-12-16: the docs now say to use `claude agents --json`, not `~/.claude/jobs/`, so the state-file paths named here are no longer the recommended surface; R-AGT-02 should use `--json`**); peek + reply; `/bg`, `/fork`; auto-isolation into `.claude/worktrees/` (disable with `worktree.bgIsolation: "none"`); research preview.
 - **Where ptyro wins:** Claude-only; no splits/layouts/shells/dev servers; each `CLAUDE_CONFIG_DIR` is a separate supervisor (no cross-account view — ptyro profiles fix that); deletes worktrees with sessions; doesn't survive shutdown.
 - **Integration surface [V]:**
   - **33 hook events:** `SessionStart` (matchers `startup|resume|clear|compact|fork`), `Setup`, `UserPromptSubmit`, `UserPromptExpansion`, `PreToolUse`, `PermissionRequest`, `PermissionDenied`, `PostToolUse`, `PostToolUseFailure`, `PostToolBatch`, `Notification`, `MessageDisplay`, `Stop`, `StopFailure`, `SubagentStart`, `SubagentStop`, `TaskCreated`, `TaskCompleted`, `TeammateIdle`, `InstructionsLoaded`, `ConfigChange`, `CwdChanged`, `DirectoryAdded`, `FileChanged`, `WorktreeCreate`, `WorktreeRemove`, `PreCompact`, `PostCompact`, `PreModelSwitch`, `PostModelSwitch`, `Elicitation`, `ElicitationResult`, `SessionEnd`.
@@ -1264,11 +1522,18 @@ Agentastic Companion (iPhone + Mac host, E2E, TestFlight) · Nimbalyst Mobile (E
   - **Usage:** `/usage` shows spend for today, this week and this month for gateway users (2.1.319); "session limit" renamed the **"5-hour limit"** (2.1.312); `claude auth status` reports **`loginExpiresAt`** (2.1.318).
   - **Messaging socket:** on macOS and Linux the directory is `/tmp/cc-socks-<uid>` when the usual one is refused; `/status` shows the address in a `Peer address` row; a connection that sends no complete line in 30 s is closed; own-child verification is by process evidence on Linux, by process evidence only while the poster runs on macOS, and by the token alone on native Windows and in containers where Claude is PID 1 (https://code.claude.com/docs/en/cross-session-messaging). This answers the IV.2 item on own-child verification from the docs; ptyro's spike should still confirm it.
   - **MCP OAuth** no longer sends secrets to another host after a redirect (2.1.321).
+- **Update [V 2026-12-16]: 2.1.349** (https://code.claude.com/docs/en/hooks, `/agent-view`, `/statusline`, changelog 2.1.346–2.1.349):
+  - **Hooks:** the reference counts **35 events** (33 on 2026-11-11). Names not in the 33-list above or not matched to it: `PreSkillShellCommand`, `Interrupt`, and possibly others of `PreModelSwitch`, `PostModelSwitch`, `DirectoryAdded`, `CwdChanged`, `FileChanged`, `WorktreeRemove`, `Elicitation`, `ElicitationResult`; which are new is [U] because the 33-list above was truncated and a page summary can be off by one. Handler types unchanged (`command`, `http`, `mcp_tool`, `prompt`, `agent`, the last experimental); MCP hooks need 2.1.328+; `asyncRewake` is documented (`async` runs a command hook without blocking; exit 2 wakes Claude; not for `Interrupt`). **Notification matchers: 14**, adding `auth_storage_failure`, `elicitation_url_dialog`, `elicitation_complete`, `elicitation_response` and `plugin_notification`. `UserPromptSubmit` input gained `attachments` (2.1.348); a managed hook that fails or times out in `-p` warns on stderr (2.1.348).
+  - **Agent view** is still "research preview"; `claude agents --json [--all]` is documented as the supported way to read state from outside, with fields `cwd, kind, startedAt, id, state (working|blocked|done|failed|stopped), pid, status (busy|waiting|idle), waitingFor, sessionId, name`. `agent_needs_input` and `agent_completed` notifications fire; `defaultToAgentsView`, `disableAgentView` / `CLAUDE_CODE_DISABLE_AGENT_VIEW`; `claude respawn <id>|--all`.
+  - **Statusline JSON** (https://code.claude.com/docs/en/statusline): `rate_limits.five_hour|seven_day.{used_percentage,resets_at}` now for **Pro, Max and Ultra** and only after the first API response; `rate_limits.spend_limit.{used_percentage,resets_at}` (gateway; `used_usd`, `limit_usd`, `period` optional); new fields `session_name`, `effort`, `thinking.enabled`, `agent`, `workspace.{current_dir,project_dir,added_dirs,git_worktree,repo.{host,owner,name}}`. The `rate_limits` relay idea stands.
+  - **Concurrency and MCP:** the subagent cap rose from 20 to 64 (2.1.349); MCP event subscriptions in opt-in beta; MCP tasks reached forks, subagents, Desktop and the cloud providers (2.1.347). **Remote Control:** `/remote-control <message>` and `/remote-control off`; signing out turns it off in VS Code.
+  - **Auto memory (touches KB positioning):** `MEMORY.md` is no longer presented as instructions to follow exactly (2.1.348); a 2.1.341–2.1.346 bug that removed saved passwords and codes was fixed; saved memories no longer overwrite another session's lines (2.1.347); a reported limit of 200 lines or 25 KB at start [S].
+  - **Sandbox:** `sandbox.allowNewRepositories` (macOS, 2.1.346); sandboxed shells run startup files in an empty folder (2.1.349). "No new event since 2026-10-20" above is stale.
 - **Ideas (2026-11-11):** `loginExpiresAt` feeds profile health ("work's Claude login expires Friday") — evidence for R-STA-05; the 24-hook cap matters if ptyro ever injects prompt hooks.
 
 #### G2. Codex CLI (OpenAI)
-- **URL:** https://github.com/openai/codex · Apache-2.0 · **0.163.0** (2026-10-15), 0.164.0-alpha.7 (2026-10-20) [V] · docs moved to learn.chatgpt.com
-- **Overlap:** 0.163 `/daemon` ("restarts a managed background server") [V, sparse]; desktop app worktrees [U]; **CLI still lacks native `--worktree`** [U] — room for ptyro.
+- **URL:** https://github.com/openai/codex · Apache-2.0 · **0.163.0** (2026-10-15), 0.164.0-alpha.7 (2026-10-20) [V] · docs moved to learn.chatgpt.com (developers.openai.com redirects there); **rust-v0.178.0 on 2026-12-15, 138,792★** [V 2026-12-16]
+- **Overlap:** 0.163 `/daemon` ("restarts a managed background server") [V, sparse]; desktop app worktrees [U]; the "CLI still lacks native `--worktree`" claim made here on 2026-10-20 was wrong, see the updates below.
 - **Integration surface:**
   - **Hooks [V]:** `PreToolUse`, `PermissionRequest`, `PostToolUse`, `PreCompact`, `PostCompact`, `UserPromptSubmit`, `SubagentStop`, `Stop`, `Interrupt`, `SessionStart`, `SubagentStart`, `SessionEnd`; config in `~/.codex/hooks.json`, `<repo>/.codex/hooks.json`, inline `[hooks]`, plugin `hooks/hooks.json`, managed `requirements.toml`; on by default. **Trust is hash-pinned** — untrusted or changed hooks are skipped; `--dangerously-bypass-hook-trust` per invocation. Fields `session_id`, `transcript_path` (nullable, "not a stable interface"), `cwd`, `hook_event_name`, `model`, `turn_id`, `permission_mode`.
   - **`notify`** [U]: argv JSON on `agent-turn-complete`; `[tui] notifications`; `notification_method = auto|osc9|bel`.
@@ -1283,10 +1548,17 @@ Agentastic Companion (iPhone + Mac host, E2E, TestFlight) · Nimbalyst Mobile (E
   - **`codex remote-control start|stop|pair`** (*Experimental*; E9). **`codex cloud`** with `--attempts 1–4` (*Experimental*; F9).
   - **Sandbox:** release assets include a `bwrap` binary; an "MXC sandbox" on Windows is named in 0.167.0 (deny paths, read-only volume roots) [V mention, not understood].
   - 0.167.0 also added Google Cloud Vertex AI to onboarding and switching between connected backends in the TUI.
+- **Update [V 2026-12-16]: rust-v0.178.0** (https://learn.chatgpt.com/docs/developer-commands?surface=cli, `/docs/hooks`, `/docs/customization/memories`, release notes 0.175–0.178):
+  - **Documented:** `--worktree` ("Start in a new managed Git worktree", global; also `codex exec`); `codex agents` **Stable**; **`codex queue` Stable** ("queue a text message for an existing session"); `codex remote-control` Experimental; `codex app-server` Experimental; `--no-daemon`. Where `--worktree` checkouts live is still not on the page [U]; 0.178.0 added "Check managed worktree source trust independently of permissions". The `--no-daemon`-with-`agents` conflict between notes and reference was not re-resolved [U].
+  - **Hooks: 14 events** (12 on 2026-10-20): adds **`PreModelRequest` and `PostModelRequest`** (log each model attempt including retries; `PostModelRequest` carries `status`, `error`, `token_usage`; cannot block). Still **no Notification event**. Locations now include system `/etc/codex/hooks.json` and `%ProgramData%\OpenAI\Codex\hooks.json`; a plugin's `plugin.json` can declare hooks (0.175.0); handler fields `async`, `additionalContextLimit`, `commandWindows`, an `mcp_tool` type; common input has `permission_mode`, `turn_id`, `agent_id`, `agent_type`; hooks are still hash-trusted via `/hooks`; 0.178.0 notes "opt-in workspace roots to hook inputs".
+  - **Usage feed:** gateway spend in app-server account rate limits (0.175.0); `/status` shows custom-provider rate limits; `codex exec --json` now reports tool calls, hook prompts and subagent activity (0.178.0); app-server turn metadata exposes file edits, MCP tool calls, generated images and tool cards.
+  - **Memories [V official]:** off by default; `memories = true` under `[features]` or Settings > Personalization; files under `CODEX_HOME`; fresh homes use `memories_v2/`, an existing `memories/` stays; settings `memories.version`, `memories.dual_write`, `memories.consolidation_model`, `memories.min_rate_limit_remaining_percent`, `memories.disable_on_external_context`, `memories.generate_memories`, `memories.use_memories`; per-chat `/memories`; "Delete Codex memories"; no retention period stated. This replaces the [S] description in I2.
+  - **Windows:** 0.178.0 enables the experimental Cloud backend in the Windows TUI; a Windows daemon PID-file fix; "MXC sandbox" still not understood.
 - **Ideas (2026-11-11):** → R-AGT-10. ptyro's hybrid session (R-ORC-35) starts its own app-server; with a shared server now the default, check that the two do not fight over one `CODEX_HOME` (a new IV.2 item).
 
-#### G3. Gemini CLI (Google) — retired for consumers
-- **URL:** https://geminicli.com/docs · Apache-2.0 · banner [V]: replaced by Antigravity CLI on 2026-06-18 for unpaid/Google One users; "not optimized for Gemini 4 Argon".
+#### G3. Gemini CLI (Google) — retired for consumers; alive for enterprise and API keys
+- **URL:** https://geminicli.com/docs · Apache-2.0 · banner [V]: replaced by Antigravity CLI on 2026-06-18 for unpaid/Google One users; "not optimized for Gemini 4 Argon" (the page read "Neon" on 2026-12-16, so the quoted spelling was probably a transcription error [U]).
+- **Update [V 2026-12-16, https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/]:** consumer tiers (Google AI Pro/Ultra, free Code Assist for individuals) stopped being served on 2026-06-18; **Enterprise (Code Assist Standard/Enterprise) "access remains unchanged"; "Gemini CLI will remain accessible via paid Gemini and Gemini Enterprise Agent Platform API keys."** The repo is active: 110,037★, **v0.74.0 (2026-12-15)**, weekly stable plus daily nightlies, not archived. So "retired" is right for consumers and wrong as a blanket statement. Hooks reference: still 11 events, `type: "command"` only.
 - **Hooks [V]:** `BeforeTool`, `AfterTool`, `BeforeAgent`, `AfterAgent`, `BeforeModel`, `BeforeToolSelection`, `AfterModel`, `SessionStart`, `SessionEnd`, `Notification` (`notification_type: "ToolPermission"`, observe only), `PreCompress`; `type: "command"` only; exit 2 blocks (AfterAgent exit 2 = retry).
 - **Idea:** keep the M4.8 adapter thin; `doctor` warns consumer accounts it is retired; retarget effort to Antigravity (R-AGT-01).
 
@@ -1296,6 +1568,7 @@ Agentastic Companion (iPhone + Mac host, E2E, TestFlight) · Nimbalyst Mobile (E
 - **Hooks [V]:** `SessionStart`, `PreToolUse`, `PostToolUse`, `PreInvocation`, `PostInvocation`, `Stop`; config `.agents/hooks.json`, `~/.gemini/config/hooks.json`, `~/.gemini/antigravity-cli/settings.json`, plugin `hooks.json`; camelCase stdin `conversationId`, `workspacePaths`, `transcriptPath`, `artifactDirectoryPath`, `modelName`; Stop adds `terminationReason`, `fullyIdle`, `error`; outputs `decision` (PreToolUse), `terminationBehavior` (PostInvocation). Migration: `agy plugin import gemini`.
 - **Missing:** **no Notification/permission hook** — "blocked" must come from OSC 7501 (unknown) or heuristics.
 - **Idea:** move this adapter ahead of Aider/Goose/Cursor/Copilot; map `Stop.fullyIdle=true` → idle, `PreInvocation` → working; resume on `conversationId`; M0-style spike for OSC 7501 and blocked detection (R-AGT-01).
+- **Update [V 2026-12-16]:** `google-antigravity/antigravity-cli` 3,754★ (no licence reported), **1.5.32 (2026-12-16)** (1.5.26 was checked 2026-12-08: weekly bumps, so re-run the fixture check on each); hooks page still six events and no Notification, permission or UserPromptSubmit event; a Gemini API-key path (`modelProvider: gemini` with `GEMINI_API_KEY`) and enterprise paths (Gemini Enterprise seat or pay-as-you-go; ADC headless) are now described [S, search of antigravity.google/docs/cli/install; an older issue saying API keys are unsupported is closed]. The live OSC 7501 check was not re-run; the blocked signal still depends on the opt-in `AGY_CLI_OSC7501=on`.
 - **Update [V 2026-11-11]** (https://antigravity.google/docs/hooks): still six events and **still no permission or notification event**. But the page gives a way in: `PreToolUse` and `PostToolUse` take matchers, and the tools that ask the user are themselves matchable — **`ask_question`** and **`ask_permission`** — as are the subagent tools `invoke_subagent`, `define_subagent`, `send_message` and `manage_subagents`. `PreToolUse` can answer `"ask"` (prompt, respecting "Always Allow") or `"force_ask"` (always prompt). The page also says hooks in `~/.gemini/antigravity-cli/settings.json` are **not** loaded, which contradicts the config list above; the locations are `.agents/hooks.json`, `~/.gemini/config/hooks.json`, or a plugin's `hooks.json`. Antigravity is listed as a first-party AG-UI integration and is in the ACP registry [V].
 - **Ideas (2026-11-11):** → R-AGT-11 (blocked from a `PreToolUse` matcher on the asking tools).
 - **Checked live [V 2026-12-08, 1.5.26, macOS arm64, signed in]** (the facts in full are SPEC §20.3b; fixtures in `crates/ptyro-agents/tests/fixtures/agy-1.5.26`):
@@ -1308,27 +1581,30 @@ Agentastic Companion (iPhone + Mac host, E2E, TestFlight) · Nimbalyst Mobile (E
   - **Promoted:** built in again as `agy`, at Claude's level (owner, 2026-12-08): ROADMAP AGY, R-AGT-01.
 
 #### G5. OpenCode (anomalyco, formerly sst)
-- **URL:** https://opencode.ai/docs · MIT · ≈218k★, v1.19.3 [V]
+- **URL:** https://opencode.ai/docs · MIT · ≈218k★, v1.19.3 [V]; **[V 2026-12-16]: 233,554★, v2.5.1 (2026-12-09) is now what GitHub calls latest** (v1.19.5 no longer is)
 - **Integration surface [V]:** `opencode serve` (`--port` 4096, `--hostname`, `--mdns`, `--cors`); `GET/POST /session`, `/session/:id`, `POST /session/:id/message`, `POST /session/:id/prompt_async` (204), `/abort`, `GET /event` SSE (first `server.connected`), `GET /global/event`; OpenAPI at `/doc`; `OPENCODE_SERVER_PASSWORD/USERNAME`. Plugin events `session.created|compacted|deleted|diff|error|idle|status|updated`, `permission.asked|replied`, `tool.execute.before|after`, `tui.toast.show`, `tui.prompt.append`, `file.edited`, `command.executed`. `opencode acp` [U]; opentui emits OSC 7501 [U].
 - **Idea:** M4.9 already matches; add `session.diff` → live diff badge and `/global/event` for one SSE stream per server. **Kilo now runs on the OpenCode server** — the driver gains value.
 - **Update (2026-11-11):** 226,115★; v1 is at **1.19.5** (2026-10-28, what the GitHub API calls latest) and **v2 at 2.2.7** (2026-11-10), seven v2 releases in two weeks [V, https://github.com/anomalyco/opencode/releases]. OpenCode 2.0 launched on 2026-10-12 [S, several third-party write-ups]: one background server shared by the terminal, web and desktop apps, a rebuilt API, **background subagents** (`background: true` returns at once and notifies the parent when the child finishes; a child can use a different model; default nesting depth one; the tool is `subagent`, not v1's `task`), "Code Mode" and an SDK. From the v2 release notes [V]: `opencode run` waits for background shells, subagents and image jobs before exiting (2.2.6); opt-in MCP connection sharing (`pool: true`); **schedules that fire once across several server processes** (2.2.4); an experimental bytecode VM for Code Mode; TUI plugins must move to OpenTUI 0.8; a separate `process-daemon` component at v0.5.0. "OpenCode V2" is its own entry in the ACP registry. A security fix for remote MCP OAuth that could run PowerShell on Windows and WSL is reported in 1.18.33 without a CVE [S]. R-BOOT-03 stands: the v1 driver does not speak v2.
+- **Update [V 2026-12-16]** (https://github.com/anomalyco/opencode/releases): v2.4.6 (12-08), **v2.5.0 and v2.5.1 (12-09)**; 2.5.0 pools one MCP connection per remote server across directories (for servers using the MCP 2026-07-28 protocol, so OpenCode at least speaks it), stricter `plugin.use` policy, `process-daemon-v0.6.1`. **New: `opencode-native`, an official Rust terminal client** (`cli-rs-v0.1.0-preview.1` to `.6`, 2026-12-08 to 12-11): "looks and works like the opencode TUI, uses the same server (bundled)", a unified subagent popup (Subagents, Shell, Scripts, Terminals tabs), bundles `opencode 2.5.1`, Linux x64 tested only, `opencode-native update`. A separate Rust desktop client "OpenCode Rune" (`anomalyco/opencode-rune`, 2,977★, early build 2026-11-28 [S]). **Effect:** a ptyro adapter that talks to the server stays stable, but one that screen-matches the TUI must handle two TUIs. The 2.0 launch date 2026-10-12 remains third-party only [S].
 
 #### G6. Kilo CLI (Kilo Code) — OpenCode fork [V]
+- **[V 2026-12-16]:** Kilo-Org/kilocode 28,326★, MIT, **v7.9.0 (2026-12-15)**; still on the OpenCode server (not re-read).
 - `kilo run --auto` (exit 0 / 124 timeout / 1), `kilo serve`, `kilo acp`, `kilo session|export|import|stats`; modes Architect/Ask/Debug/Orchestrator; **`/resume-claude` and `/resume-codex` import Claude/Codex transcripts** [V].
 - **Idea:** parameterise the OpenCode adapter by binary + config dir to cover Kilo; consider cross-agent conversation handoff (export transcript, seed another agent) (R-AGT-08).
 
 #### G7. Crush (Charm)
-- **URL:** https://github.com/charmbracelet/crush · FSL-1.1-MIT [U] · v0.98.1 (2026-10-09) [V] — v0.98.0 added **OSC 7501**; v0.95 Plan Mode; headless `crush run`.
+- **URL:** https://github.com/charmbracelet/crush · **FSL-1.1-MIT [V 2026-12-16, LICENSE.md header; the API shows NOASSERTION]** (not OSI open source until the MIT-future date) · v0.98.1 (2026-10-09) [V]; **v1.0.0 (2026-12-10)** [V 2026-12-16], 29,735★ — v0.98.0 added **OSC 7501** (not re-verified in 1.0.0 [U]); v0.95 Plan Mode; headless `crush run`; 1.0 adds its own docs site (crush.charm.land) and "real terminals" (agent and user share an interactive PTY docked above the editor).
 - **Idea:** the generic adapter should promote *any* OSC 7501 emitter to confident status with no bespoke adapter (R-STA-01).
 
 #### G8. GitHub Copilot CLI
 - **URL:** https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-hooks-reference · ACP public preview since 2026-01-28 [V]
-- **Hooks [V]:** `sessionStart`, `sessionEnd`, `userPromptSubmitted`, `userPromptTransformed`, `preToolUse`, `postToolUse`, `postToolUseFailure`, `permissionRequest`, `agentStop`, `subagentStart`, `subagentStop`, `errorOccurred`, `preCompact`, `notification` (camelCase + PascalCase aliases); fields `sessionId`, `timestamp` (ms), `cwd`, `transcriptPath`, `source`, `agentId`, `parentAgentId`; locations `~/.copilot/hooks/*.json` (`$COPILOT_HOME`), `.github/hooks/*.json`, `.github/copilot/settings.json` — and **it also reads `.claude/settings.json` / `.claude/settings.local.json` hooks**.
+- **Hooks [V]:** `sessionStart`, `sessionEnd`, `userPromptSubmitted`, `userPromptTransformed`, `preToolUse`, `postToolUse`, `postToolUseFailure`, `permissionRequest`, `agentStop`, `subagentStart`, `subagentStop`, `errorOccurred`, `preCompact`, `notification` (camelCase + PascalCase aliases); fields `sessionId`, `timestamp` (ms), `cwd`, `transcriptPath`, `source`, `agentId`, `parentAgentId`; locations `~/.copilot/hooks/*.json` (`$COPILOT_HOME`), `.github/hooks/*.json`, `.github/copilot/settings.json` — and **it also reads `.claude/settings.json` / `.claude/settings.local.json` hooks**. **[V 2026-12-16]:** still 14 events with the same names; the config list now also names policy files (`/etc/github-copilot/policy.d/*.json`, the Windows registry), `.github/hooks/*.json`, inline `.github/copilot/settings.json` and `.claude/settings.json` (the watch-out stands); github/copilot-cli 11,582★, v1.0.128 (2026-12-16).
 - **Gotcha:** ptyro must keep Claude hooks out of repo `.claude/settings.json` (it already does — `data/integrations/`).
 - **Idea:** cheap adapter: `COPILOT_HOME` per profile, inject `hooks/*.json`, map `permissionRequest`/`notification` → blocked, `agentStop` → idle (R-AGT-01).
 
 #### G9. Cursor CLI (`agent`)
 - **URL:** https://cursor.com/docs/cli/overview [V]: `agent -p`, `--model`, `--mode` Agent/Plan/Ask, `--plan`, `--sandbox`, `--continue`, `--resume="<chat-id>"`, `agent ls`, `agent resume`; prefixing a prompt with `&` hands it to a cloud agent.
+- **[S forum 2026-12-16]:** a thread asking for OSC 7501 says "on our radar, no ETA"; the CLI has no hook while the agent waits for approval; hooks load from `~/.cursor/hooks.json` and `.cursor/hooks.json`; late-2026 reports of hooks failing to load on macOS (2026.11.05) and in Windows Git Bash. The product is now being renamed Grok Build (B13, G19).
 - **Hooks [U, forum]:** CLI fires `beforeShellExecution`, `afterShellExecution`, `afterFileEdit`, `postToolUse`, `stop`, `sessionStart`; not `afterAgentResponse`/`afterAgentThought`; `--output-format stream-json` result event has token usage.
 - **Idea:** `stop` → idle, `beforeShellExecution` → working; heuristic blocked; record `&` cloud handoff as an event.
 
@@ -1337,15 +1613,16 @@ Agentastic Companion (iPhone + Mac host, E2E, TestFlight) · Nimbalyst Mobile (E
 - **Idea:** near-zero-cost adapter reusing the Claude payload parser (R-AGT-01).
 
 #### G11. Amp · G12. Kimi Code CLI · G13. Qwen Code · G14. Goose · G15. Aider · G16. Warp Agent CLI (brief, mostly [U])
+- **Droid, Amp, Warp Agent CLI:** not re-verified 2026-12-16.
 - **Amp:** `amp --execute --stream-json`; thread continuation; server-side threads; no confirmed status hooks → generic adapter + thread-id capture.
-- **Kimi Code CLI:** `--wire` protocol; `kimi acp` → cover via the M10 ACP client.
-- **Qwen Code:** Gemini CLI fork with Gemini-style hooks (+ HTTP/function/async types); free OAuth tier ended 2026-04-15 → parameterised Gemini adapter.
-- **Goose** (Apache-2.0, AAIF): ACP server; hooks with PreToolUse denial (v1.36); `goose://resume` deep links; **recipes**; can itself use Claude Code / Codex as ACP providers. Session templates could borrow the recipe concept.
-- **Aider:** maintenance mode (v0.86.x, single maintainer); no hooks → **downgrade to generic + prompt-regex profile**.
+- **Kimi Code CLI:** `--wire` protocol; `kimi acp` → cover via the M10 ACP client. **RENAMED [V 2026-12-16]:** the Python `MoonshotAI/kimi-cli` (11,378★) is **archived** ("replaced by Kimi Code CLI"; "existing installations ... will stop working"); the successor is `MoonshotAI/kimi-code` (8,451★, MIT; desktop release `kimi-code-desktop@1.7.1` on 2026-12-15). The `kimi --wire` / `kimi acp` surface named here is the old binary's; whether the new CLI keeps it was not verified [U].
+- **Qwen Code:** (31,411★, Apache-2.0, `sdk-typescript-v0.1.55` on 2026-12-15 [V 2026-12-16]; not re-read otherwise) Gemini CLI fork with Gemini-style hooks (+ HTTP/function/async types); free OAuth tier ended 2026-04-15 → parameterised Gemini adapter.
+- **Goose** (Apache-2.0, AAIF; repo `aaif-goose/goose`, formerly `block/goose`; **57,756★, v1.63.0 (2026-12-10)** [V 2026-12-16]): ACP server; hooks with PreToolUse denial (v1.36); `goose://resume` deep links; **recipes**; can itself use Claude Code / Codex as ACP providers. Session templates could borrow the recipe concept.
+- **Aider:** **dormant, not just "maintenance mode"**: v0.86.0 on 2025-08-09 is the latest release (16 months), last push 2026-05-22, 50,487★ [V 2026-12-16]; single maintainer; no hooks → **downgrade to generic + prompt-regex profile**.
 - **Warp Agent CLI** (`warp`, runs in any terminal [V]): persistent conversations, cloud handoff, multi-agent orchestration, credit tracking → generic adapter.
 
 #### G17. ACP (Agent Client Protocol) — cross-cutting
-- Registry launched 2026-01-28; ~25–50 agents (one segment counted 44); Zed 1.0 (2026-04-29) headline feature; Microsoft "Intelligent Terminal" 0.1 (2026-06-02, a Windows Terminal fork with an ACP agent pane). Claude adapter package name [U]: `@agentclientprotocol/claude-agent-acp` (cited in OpenHands docs) vs older `claude-code-acp`. → R-ACP-01.
+- Registry launched 2026-01-28 (the protocol site dates its first registry release 2026-03-09); ~25–50 agents (one segment counted 44; **the agents page lists 58 on 2026-12-16, the registry page counted 45 on 2026-11-11, and the two counts may differ in scope**); Zed 1.0 (2026-04-29) headline feature; Microsoft "Intelligent Terminal" 0.1 (2026-06-02, a Windows Terminal fork with an ACP agent pane; **0.3.x by December and consuming OSC 7501, see C19**). **Schema v1.39.0 and v2 beta.8 on 2026-12-16** (F14). Claude adapter package name [U]: `@agentclientprotocol/claude-agent-acp` (cited in OpenHands docs) vs older `claude-code-acp`. → R-ACP-01.
 
 #### G18. Installing, updating and logging in to the agents and tools (BOOT0) *(checked 2026-11-06)*
 The version table (`crates/ptyro-agents/src/catalog.toml`, SPEC §24.1) holds these, with the same
@@ -1386,22 +1663,33 @@ script or a third-party write-up; [U] = nothing documents it.
 - **WinGet packages present (winget-pkgs, 2026-11-06):** `Anthropic.ClaudeCode` 2.1.317,
   `OpenAI.Codex` 0.166.0, `Git.Git` 2.56.0.4, `GitHub.cli` 2.103.3, `OpenJS.NodeJS.LTS` 26.13.0 [V].
 
+#### G19. Grok Build TUI and Agent Dashboard (SpaceXAI) *(added 2026-12-16)*
+- **URL:** https://github.com/xai-org/grok-build · https://x.ai/cli · https://docs.x.ai/build/features/worktrees · https://grok.com/news/agent-dashboard · Apache-2.0 first-party code, the repo is synced periodically from a monorepo with **no external contributions** · macOS, Linux and Windows binaries
+- **Maturity [V 2026-12-16]:** 28,302★ (API), pushed 2026-09-29; versioning is not stated in the repo (v1.0.52 is cited elsewhere [S]); the Agent Dashboard was published 2026-06-15; since 2026-11-30 the TUI is the "terminal companion" of the renamed Cursor app and runs Cursor's agent harness [S] (B13).
+- **What it is:** a terminal coding agent (Rust; headless/CI, ACP, MCP, skills, plugins, hooks, sandbox). `grok -w` worktrees under `~/.grok/worktrees/<repo>/<name>`, started from HEAD with uncommitted changes, **manual cleanup through `grok worktree gc --max-age` and `rm`**, `/fork --worktree`, subagents in worktrees; sessions saved under `~/.grok/sessions/` with `grok sessions list|search|delete` and `grok export`. **`grok dashboard`** (`Ctrl+\` in a session): sessions sorted by state with waiting-for-input first, grouping by directory (`Ctrl+S`), peek and reply, inline approvals answered with arrows or numbers, dispatch of new sessions with a model, plan mode and auto-approve; closing it leaves sessions running [V docs and announcement].
+- **Special:** the same vendor owns a GUI (Cursor/Grok Build desktop), the TUI and cloud agents, and the TUI emits OSC 7501 (1.0.52 [S]).
+- **Gaps (positive):** a dashboard of agents inside the agent itself; sandbox profiles that refuse worktree creation up front.
+- **Weaknesses vs ptyro:** Grok-harness sessions only (other agents' sessions in the dashboard not documented); no cross-agent daemon; no profiles or identity isolation; no safe-removal matrix (cleanup is a manual `gc`).
+- **Ideas:** none new; confirms the dashboard shape. `grok worktree gc` shows the "gc" naming converging.
+
 #### Adjacent tooling
 
 | Tool | URL | What it is | Integration / idea |
 |---|---|---|---|
-| **ccusage** | github.com/ryoppippi/ccusage (MIT, very active) | `daily\|weekly\|monthly\|session\|blocks\|statusline`, `--json`, `--offline`; parses local logs of ~18 agents (Claude, Codex, OpenCode, Amp, Droid, Goose, Kilo, Kimi, Qwen, Copilot, Gemini, Antigravity…) | **Don't reimplement log parsing:** shell out to `ccusage … --json` per profile config dir for history; live numbers from statusline / app-server (R-USE-01). |
-| **Claude-Code-Usage-Monitor** | github.com/Maciek-roboblog/Claude-Code-Usage-Monitor (MIT, v4.0.0) | Live TUI; custom plan derives a **P90 limit** from the last 192 h; burn rate; predicted expiry; `--data-paths` per Claude dir; `--statusline` reads official `rate_limits` | Steal P90 soft limits and "at this burn you hit the 5 h cap at 14:20"; per-profile windows. |
-| **ccstatusline** | github.com/sirmalloc/ccstatusline (MIT, v2.2.32) | Widget vocabulary: block/reset timers, cost/hour, context bars, weekly per-model usage, powerline | Borrow vocabulary for `ptyro status-line`; the relay must **chain** to it, not replace it. |
-| **Claude Code sandbox / `@anthropic-ai/sandbox-runtime` (`srt`)** | code.claude.com/docs/en/sandboxing | macOS Seatbelt; Linux/WSL2 **bubblewrap + socat** (+ seccomp); Bash-only scope; network proxy with empty allowlist; AppArmor profile needed on Ubuntu 24.04+ | Wrap the **whole agent PTY** in `srt`/bwrap — a light sandbox tier for any agent; `doctor` checks bwrap/socat/AppArmor (R-SEC-05). **2026-11-11 [V]:** now at github.com/anthropics/sandbox-runtime (Apache-2.0, 7,083★, "Beta Research Preview"); its README says it sandboxes "agents, local MCP servers, bash commands and arbitrary processes" (`srt <command>`; prefix an MCP server's command with `srt`). **Windows alpha:** a dedicated `srt-sandbox` local user, a WFP egress fence keyed on its SID, a write-restricted token and ACEs on the working tree, after a one-time elevated install. Unlisted destinations can go to an `ask` callback; allowed hostnames that resolve to loopback, link-local or cloud-metadata addresses are blocked; on Linux `allowUnixSockets` paths are ignored because seccomp cannot filter by path. The proxy limits where traffic goes; it does **not** inject credentials. |
-| **Docker Sandboxes (`sbx`)** | docs.docker.com/ai/sandboxes | microVM per agent (Claude, Codex, Copilot, Cursor, Devin, Droid, Gemini, Kiro, OpenCode, Shell); `docker sandbox` deprecated for `sbx`; Linux support unconfirmed | `sandbox = "sbx"` backend: spawn `sbx run <agent>` in the PTY, OSC 7501 passes through (R-SEC-05). **2026-11-11:** Linux is confirmed [V, github.com/docker/sbx-releases]: a `.deb` for Ubuntu and an `.rpm` for Rocky Linux 8, with the user in the `kvm` group; macOS by Homebrew, Windows by WinGet or MSI; proprietary. Reported, not seen on Docker's own page [S]: a **credential proxy that injects API keys as headers so the keys never enter the sandbox**; a runtime for GitHub Agentic Workflows since gh-aw 0.82.9 (2026-07); cloud sandboxes "experimental" as of v0.45.0. → R-SEC-06. |
+| **ccusage** | github.com/ccusage/ccusage (MIT, very active; **moved from `ryoppippi/ccusage`** [V 2026-12-16]: 19,919★, v20.1.3 on 2026-12-09) | `daily\|weekly\|monthly\|session\|blocks\|statusline`, `--json`, `--offline`; parses local logs of ~18 agents (Claude, Codex, OpenCode, Amp, Droid, Goose, Kilo, Kimi, Qwen, Copilot, Gemini, Antigravity…) | **Don't reimplement log parsing:** shell out to `ccusage … --json` per profile config dir for history; live numbers from statusline / app-server (R-USE-01). |
+| **Claude-Code-Usage-Monitor** | github.com/Maciek-roboblog/Claude-Code-Usage-Monitor (MIT, v4.0.0; 8,834★, v4.0.2 on 2026-12-16) | Live TUI; custom plan derives a **P90 limit** from the last 192 h; burn rate; predicted expiry; `--data-paths` per Claude dir; `--statusline` reads official `rate_limits` | Steal P90 soft limits and "at this burn you hit the 5 h cap at 14:20"; per-profile windows. |
+| **ccstatusline** | github.com/sirmalloc/ccstatusline (MIT, v2.2.32; 13,800★, v2.2.34 on 2026-11-06) | Widget vocabulary: block/reset timers, cost/hour, context bars, weekly per-model usage, powerline | Borrow vocabulary for `ptyro status-line`; the relay must **chain** to it, not replace it. |
+| **Claude Code sandbox / `@anthropic-ai/sandbox-runtime` (`srt`)** | code.claude.com/docs/en/sandboxing | macOS Seatbelt; Linux/WSL2 **bubblewrap + socat** (+ seccomp); Bash-only scope; network proxy with empty allowlist; AppArmor profile needed on Ubuntu 24.04+ | Wrap the **whole agent PTY** in `srt`/bwrap — a light sandbox tier for any agent; `doctor` checks bwrap/socat/AppArmor (R-SEC-05). **2026-11-11 [V]:** now at github.com/anthropics/sandbox-runtime (Apache-2.0, 7,083★, "Beta Research Preview"; the 2026-12-16 check found `anthropic-experimental/sandbox-runtime` at 7,554★, so the path may have moved again [U]); its README says it sandboxes "agents, local MCP servers, bash commands and arbitrary processes" (`srt <command>`; prefix an MCP server's command with `srt`). **Windows alpha:** a dedicated `srt-sandbox` local user, a WFP egress fence keyed on its SID, a write-restricted token and ACEs on the working tree, after a one-time elevated install. Unlisted destinations can go to an `ask` callback; allowed hostnames that resolve to loopback, link-local or cloud-metadata addresses are blocked; on Linux `allowUnixSockets` paths are ignored because seccomp cannot filter by path. The proxy limits where traffic goes; it does **not** inject credentials. |
+| **Docker Sandboxes (`sbx`)** | docs.docker.com/ai/sandboxes | microVM per agent (Claude, Codex, Copilot, Cursor, Devin, Droid, Gemini, Kiro, OpenCode, Shell); `docker sandbox` deprecated for `sbx`; Linux support unconfirmed | `sandbox = "sbx"` backend: spawn `sbx run <agent>` in the PTY, OSC 7501 passes through (R-SEC-05). **2026-11-11:** Linux is confirmed [V, github.com/docker/sbx-releases]: a `.deb` for Ubuntu and an `.rpm` for Rocky Linux 8, with the user in the `kvm` group; macOS by Homebrew, Windows by WinGet or MSI; proprietary (v0.57.0 on 2026-12-16 [V]; the credential proxy was not rechecked). Reported, not seen on Docker's own page [S]: a **credential proxy that injects API keys as headers so the keys never enter the sandbox**; a runtime for GitHub Agentic Workflows since gh-aw 0.82.9 (2026-07); cloud sandboxes "experimental" as of v0.45.0. → R-SEC-06. |
 | **agentbox** [S] | github.com/madarco/agentbox | A sandboxed VM per agent, local Docker or cloud (Hetzner, Daytona, Vercel, E2B), "sub-second checkpoint starts" | The same execution-target choice as B16; nothing new for ptyro beyond R-SEC-05. |
 | **OrcaReplay** [S] | github.com/Continuum-AI-Corp/OrcaReplay | Records an agent at the process and socket boundary (model traffic, shell exit codes, per-turn file changes, MCP JSON-RPC on one timeline), replays offline or forks from a checkpoint onto another model | ptyro records the terminal, not the model traffic; a timeline that joins both is the gap (R-OBS-04). |
 | **aGiTrack** [S] | github.com/core-aix/agitrack | Commits each agent turn to git with the prompt, model and that turn's token cost in the message | Per-turn cost beside ptyro's per-turn checkpoints (R-OBS-04). |
-| **container-use (Dagger)** | github.com/dagger/container-use (Apache-2.0, experimental) | MCP server: container + git branch per environment; `container-use stdio` | Light "MCP-isolated" workspace option; weaker than PTY-in-container. |
+| **container-use (Dagger)** | github.com/dagger/container-use (Apache-2.0, experimental; 4,118★, last release v0.4.2 2025-08-19, pushed 2026-12-07) | MCP server: container + git branch per environment; `container-use stdio` | Light "MCP-isolated" workspace option; weaker than PTY-in-container. |
 | **asciinema 3** | blog.asciinema.org/post/three-point-o (2025-09-15) | Rust rewrite; **asciicast v3** (relative intervals, `term` group, `exit` event, `#` comments); `asciinema stream -s/-r`; headless rec | `ptyro export --asciicast` should target **v3** with status changes as markers; `ptyro stream` speaking asciinema's live protocol = free view-only sharing (R-OBS-03). |
 | **Claude Code OTel** | code.claude.com/docs/en/monitoring-usage | see G1 | **Local OTLP/HTTP receiver in the daemon**; inject `OTEL_*` with `OTEL_RESOURCE_ATTRIBUTES=ptyro.session=<id>,ptyro.profile=<p>`; chain to the user's endpoint (R-OBS-01). |
-| **CCS** | github.com/kaitranntt/ccs (MIT, ≈2.9k★) | Multi-account + multi-provider manager for Claude Code/Droid/Codex; CLIProxy routing to GLM, OpenRouter, Ollama, llama.cpp | Overlaps ptyro profiles; `profile adopt` could import CCS; **"provider via proxy" profiles** (`ANTHROPIC_BASE_URL`) as a first-class profile field (R-PRF-04). |
+| **CCS** | github.com/kaitranntt/ccs (MIT, ≈2.9k★; 2,917★, pushed 2026-12-11) | Multi-account + multi-provider manager for Claude Code/Droid/Codex; CLIProxy routing to GLM, OpenRouter, Ollama, llama.cpp | Overlaps ptyro profiles; `profile adopt` could import CCS; **"provider via proxy" profiles** (`ANTHROPIC_BASE_URL`) as a first-class profile field (R-PRF-04). |
+
+asciinema: 18,037★, v3.2.1 (2026-06-16) [V 2026-12-16]. The install table above is dated 2026-11-06 and was not rechecked (native Claude Code is 2.1.349 and Codex 0.178.0 as of 2026-12-16).
 
 **Watch-outs:** Codex hook trust is hash-pinned · Copilot reads `.claude/settings.json` hooks · each `CLAUDE_CONFIG_DIR` runs its own supervisor · Codex app-server is experimental.
 
@@ -1415,14 +1703,14 @@ script or a third-party write-up; [U] = nothing documents it.
 > `thread/list searchTerm`); nobody in the list does meaning search by default. None lets a chat
 > **change agent** or lives **across machines** — ptyro's two openings. Only one pass of research,
 > mostly secondary sources: re-check the [S] items before relying on them.
-
+> **2026-12-16:** mostly unchanged. llm 0.38 (2026-11-17, 12,957★, Apache-2.0); Open WebUI 161,247★ (v0.14.0; the API reports NOASSERTION for a custom licence [U]); LibreChat 48,281★ (MIT); gptme 4,510★ (v0.39.0); Zed 97,038★, v1.33.0 (the 1.9.0 in-thread search below is just old). ptyro removed its chats on 2026-12-08, so this section is low priority.
 #### H1. Claude desktop / claude.ai
 - **URL:** support.claude.com/articles/11817273 · **Class:** first-party chat · proprietary
 - **Maturity [V 2026-10-29]:** memory on web, desktop and mobile
 - **What it is:** chats and projects. Memory is scoped per project and its summary refreshes about every 24 h; Claude can search past chats, but not those inside projects (switchable off). **Incognito** chats (ghost icon) are not saved, not remembered and not searchable. Claude Code's desktop app adds a **side chat** (Cmd+;) that reads the main thread and never writes back; the terminal's `/btw` is a tool-less overlay [S].
 - **Gaps (positive):** incognito, side chats and per-project memory are the vocabulary users expect.
 - **Weaknesses vs ptyro:** one vendor, one account per app; no multi-machine.
-- **Ideas:** → R-CHAT-04, R-CHAT-05, R-CHAT-16. "Retry as a new branch" in Claude desktop: [U], not confirmed.
+- **Ideas:** → R-CHAT-04, R-CHAT-05, R-CHAT-16. "Retry as a new branch" in Claude desktop: [U], not confirmed in the vendor's own docs; third-party sources say claude.ai has had edit and retry branches with arrow switching for over a year [S 2026-12-16], a sidebar fork request for Claude Desktop (May 2026) is listed closed with shipped status unknown, and ChatGPT's "Branch in new chat" (launched about 2025-09) is confirmed [S].
 
 #### H2. ChatGPT and the Codex desktop app
 - **URL:** learn.chatgpt.com/docs/app-server · **Class:** first-party · proprietary
@@ -1470,9 +1758,19 @@ script or a third-party write-up; [U] = nothing documents it.
 > to the place the work happens across agents, accounts and machines, which is what ptyro is.
 > One pass: I1 read from its code, the rest from web searches (all [S]); the benchmark numbers are
 > the vendors' own.
-
+>
+> **Update (2026-12-16):** the niche is now **crowded and commoditised**. claude-mem (123k★, no
+> longer Claude-only), agentmemory (31k★), funes (Hugging Face; hybrid search with a cross-encoder
+> reranker), NeptuneMemory (AWS), Codex memories (official, `memories_v2`) and Claude's auto memory
+> all cover "remember my sessions" (I2, I3, I7–I10). ptyro cannot claim novelty on search over past
+> sessions. What it can claim is sources the others lack (terminal shell commands, notes,
+> documents, commits), per-profile separation, private sessions, redaction at one ingest function,
+> and being tied to where the work runs. On raw retrieval quality (a reranker, per-turn incremental
+> indexing) funes is ahead on paper, and ptyro has no published eval (R-KB-10). No benchmark here
+> is independent.
 #### I1. orch (willesq/orchestrator)
 - **URL:** a local clone at commit `02e9f91` (2026-11-16); installed from a private Homebrew tap · **Class:** RAG memory daemon for Claude Code · Go 1.26 plus a Swift menu-bar app · **no LICENSE file**
+- **Status [V 2026-12-16]:** unchanged: 1★, no licence, `main` still `02e9f91` (2026-11-16), latest release v0.46.3 (pushed 2026-11-30 per the API, not on `main`).
 - **Maturity [V 2026-11-19, from the code]:** 852 commits since 2026-08-04, 595 of them in November, in practice one author; a Go rewrite of an earlier Python system; migrations, a coverage gate of 80% a file. macOS only.
 - **What it is [V]:** `orchd` (gRPC on a Unix socket), `orch` (CLI, and the stdio MCP servers `rag` and `queue`), `orch-hook` (the agents' lifecycle hook).
   - **Store:** all memory text is chunks in **Qdrant** (a downloaded binary, v1.17.1): a dense vector and a sparse BM25 one. SQLite `orch.db` holds bookkeeping only. No entities, no graph, no typed memories: chunks keyed by a URI (`session://<id>/transcript`, `session://<id>/record`, `repo://`, `checkout://`, `file://`, web). The point id is `SHA1(uri#index)`, so writing a source again replaces it.
@@ -1500,12 +1798,14 @@ script or a third-party write-up; [U] = nothing documents it.
 - **Contrast with ptyro's repo ideas (2026-12-11):** orch indexes *what was written about* code; ptyro's KB3 indexes the code's own words too. What orch has that ptyro lacks: repositories that aren't checked out (R-KB-15), the default-branch gate (R-KB-16), "can't place it, don't index it" (R-KB-17; ptyro's profiles already match by remote and path, SPEC §11), documents dated by their last commit (R-KB-18), and a prune that waits for confirmation (R-KB-19).
 
 #### I2. The agents' own memory
-- **Codex memories [S 2026-11-19, third-party posts; the official page was not read]:** off by default (`features.memories`). Two phases: a thread idle for hours is summarised (`rollout_summaries/`), then one consolidation agent merges into `~/.codex/memories/` (`MEMORY.md`, `memory_summary.md`), comparing against the last run and pruning what is stale; the summary is put into a new session. Local, per user. One user reports heavy background usage overnight. Key and folder names differ between posts [U].
-- **Claude Code auto memory [S]:** notes per project under `~/.claude/projects/`, a `MEMORY.md` index read at the start of a session (limits of 200 lines and 25 KB reported), a consolidation pass that merges duplicates and replaces stale entries; transcripts are deleted after a retention period and memory files are not.
+- **Codex memories [V 2026-12-16, official page learn.chatgpt.com/docs/customization/memories]:** off by default; `memories = true` under `[features]` or Settings > Personalization; files under `CODEX_HOME` (fresh homes use `memories_v2/`, an existing `memories/` stays); settings `memories.version`, `memories.dual_write`, `memories.consolidation_model`, `memories.min_rate_limit_remaining_percent`, `memories.disable_on_external_context`, `memories.generate_memories`, `memories.use_memories`; per-chat `/memories`; "Delete Codex memories"; no retention period stated. The third-party description that follows (earlier, [S]) is consistent but its key and folder names were wrong or differed: off by default (`features.memories`). Two phases: a thread idle for hours is summarised (`rollout_summaries/`), then one consolidation agent merges into `~/.codex/memories/` (`MEMORY.md`, `memory_summary.md`), comparing against the last run and pruning what is stale; the summary is put into a new session. Local, per user. One user reports heavy background usage overnight. Key and folder names differ between posts [U].
+- **Claude Code auto memory [S; changes [V 2026-12-16, changelog]: `MEMORY.md` is no longer presented as instructions to follow exactly (2.1.348); a 2.1.341–2.1.346 bug that removed saved passwords and codes was fixed; saved memories no longer overwrite another session's lines (2.1.347)]:** notes per project under `~/.claude/projects/`, a `MEMORY.md` index read at the start of a session (limits of 200 lines and 25 KB reported), a consolidation pass that merges duplicates and replaces stale entries; transcripts are deleted after a retention period and memory files are not.
+- **Also [S 2026-12-16]:** Anthropic's "Dreaming" (memory consolidation between sessions) is a Managed Agents API research preview from May 2026, not a Claude Code feature; claude.ai memory is not read by Claude Code (a hidden per-app memory access control, Claude Code listed with a read-only option, was reported unshipped).
 - **What it means:** each agent remembers for itself, per account, per machine. Nothing is shared between Claude and Codex, between profiles, or with the person.
 
 #### I3. claude-mem
-- **URL:** docs.claude-mem.ai · **Class:** Claude Code plugin [S 2026-11-19, its own docs]
+- **URL:** docs.claude-mem.ai · https://github.com/thedotmack/claude-mem · **Class:** Claude Code plugin [S 2026-11-19, its own docs]; **no longer Claude-only (2026-12-16)**: the repo description reads "Works with Claude Code, OpenClaw, Codex, Gemini, Hermes, Copilot, OpenCode + More"
+- **Maturity [V 2026-12-16, GitHub API]:** **123,123★**, 10,805 forks, Apache-2.0, **v17.11.0 (2026-12-15)**, created 2025-08-31 (upgraded from [S] to [V] for the stats). Cross-check: Star History showed 94.3K on 2026-09-20 and Augment Code posts cite 46K (04-07) and 84K (06-21), so 123K is high but consistent with the trend and the fork count fits.
 - **What it is:** hooks (SessionStart, PreCompact, SessionEnd) feed a worker that compresses tool use into "observations" with an LLM; SQLite with FTS5, Chroma optional, words then meaning then a merge. **Progressive disclosure:** a compact index (50–100 tokens a result), then a timeline, then the full observation (500–1,000 tokens). It went from nine MCP tools to four because the tools' own descriptions cost too much at the start of a session.
 - **Ideas:** → R-KB-05 (few tools; an index first, the text on request).
 
@@ -1520,6 +1820,36 @@ script or a third-party write-up; [U] = nothing documents it.
 
 #### I6. Memory services and their benchmarks
 - **mem0, Letta, cognee, Graphiti (Zep), supermemory [S/U 2026-11-19]:** fact extraction, self-edited memory blocks, graphs, a temporal graph, "memory as a filesystem". LongMemEval and LoCoMo scores of 88–97% are each vendor's own, run under different conditions; the smaller sets now fit in a context window; what is left is said to be counting across sessions, not recall. **No independent comparison of words, vectors, graphs and files was found**, so nothing here argues for a graph or a vector database.
+- **Status [V gh API 2026-12-16]:** mem0 70,583★ (v2.2.1 / ts-v3.3.1 on 2026-09-25; no release since, pushed 12-16); Graphiti 33,604★ (`v1.0.0rc1` on 2026-12-09); cognee 34,041★; supermemory 32,218★ (MIT); **Letta's core repo is stale** (last push 2026-10-18, v0.16.8 on 2026-05-14) while `letta-ai/letta-code` (4,017★, v0.34.103 on 2026-12-16) is the active one; Atuin 32,987★ (v18.28.0 on 2026-12-12). No independent word-versus-vector-versus-graph comparison found again.
+
+#### I7. agentmemory (rohitg00/agentmemory) *(added 2026-12-16)*
+- **URL:** https://github.com/rohitg00/agentmemory (site agent-memory.dev) · **Class:** a local memory server with hooks and MCP/REST · Apache-2.0 · TypeScript (npm `@agentmemory/agentmemory`)
+- **Maturity [V 2026-12-16]:** 30,955★, 2,769 forks, created 2026-02-25, **v0.9.37 (2026-12-16)**; trended on GitHub in May 2026 [S]. README badges: 54 MCP tools, 12 auto hooks, 0 external databases, 6,300+ tests.
+- **What it is:** records coding-agent sessions through hooks; agents search them over MCP or REST; "save a decision in Claude Code, recall it in Codex"; local by default; no hosted service. Self-benchmarked ("based on real-world benchmarks"), so the numbers are vendor-supplied [S].
+- **Special:** cross-agent recall with a huge MCP tool surface.
+- **Gaps (positive):** a much bigger community than ptyro's knowledge base; many hooks wired out of the box; a one-line npm install.
+- **Weaknesses vs ptyro:** 54 tools is the opposite of progressive disclosure (claude-mem went from 9 tools to 4, R-KB-05); no terminal host, no profiles or accounts, no per-session privacy shown.
+- **Ideas:** none new; reinforces R-KB-05 (few tools).
+
+#### I8. funes (huggingface/funes) *(added 2026-12-16)*
+- **URL:** https://github.com/huggingface/funes · https://huggingface.co/blog/funes · **Class:** local cross-agent session memory · Apache-2.0 per the API (the blog does not name a licence) · by Hugging Face (David Corvoysier)
+- **Maturity [V 2026-12-16]:** 836★, created 2026-06-18, **v1.15.0 (2026-12-09)**, pushed daily. The blog date is 2026-09-03 on fetch, while a search snippet said 2026-12-09 [U].
+- **What it is:** `funes add claude|codex` builds an index of the agent's own transcripts on this machine and installs automation that indexes each completed turn; older history backfills in bounded steps. Chunks are embedded with a pinned local model into a local Lance dataset; **vector plus BM25 fused, a cross-encoder rerank, a recency reweight and neighbouring-chunk expansion**; agents get `recall` and `get` tools. An optional private Hugging Face dataset **shares memory across machines**.
+- **Special:** the nearest feature twin of ptyro's `recall` / `recall_read`: the same tool names and the same retrieve-then-read split, with quality-first retrieval (a reranker). **It is the competitor to name in KB positioning.**
+- **Gaps (positive):** a cross-encoder reranker; per-turn incremental indexing; cross-machine sync through a HF dataset.
+- **Weaknesses vs ptyro:** Claude and Codex only (plus pi and Hermes per a search [S]); no terminal or session host, no profiles or privacy tiers, no notes, documents, commits or shell sources shown; hosted sync means data leaves the machine (opt-in).
+- **Ideas:** compare retrieval quality (reranking) → R-KB-11 (ranking) and R-KB-10 (golden-set eval).
+
+#### I9. NeptuneMemory (aws/neptune-memory) *(added 2026-12-16)*
+- **URL:** https://github.com/aws/neptune-memory · announced 2026-12-10 per one DEV Community write-up [S; the AWS page itself was not read] · Apache-2.0
+- **Maturity:** 33★, created 2026-10-28 [V API].
+- **What it is [S]:** an open-source MCP server giving agents persistent graph memory in the user's own AWS account on Amazon Neptune Analytics; content over 4 KB goes to S3; S3 Vectors and Bedrock models; local JSONL audit copies; six memory areas (episodic, decision context, procedural, work management, critical-thinking checks, team collaboration); tools `GraphQuery`, `CreateEntity`, `ConstraintAdd`; a `neptune-memory` CLI; setup automated for Kiro CLI and Claude Code, Codex by hand.
+- **Special:** the first hyperscaler-owned coding-agent memory; graph by default; team memory.
+- **Weaknesses vs ptyro:** needs an AWS account and cost; cloud-resident, not local-first; the graph claim has no independent benchmark (see I6).
+- **Ideas:** none.
+
+#### I10. Small cross-agent session-memory repos *(added 2026-12-16; a trend signal only)*
+All [V gh API 2026-12-16], all at most 12★: `quack-back` (gfuener, 2026-12-10, Claude/OpenCode/Codex transcripts), `vspomni-rs` (qqrm, 2026-11-22, OpenCode/Codex/Claude/Cursor, CLI + MCP), `cloud2local` (quatr3ll, 2026-12-11, turns cloud agent sessions into a local searchable store), `total-recall` (0 stars), `termem` (leox255, "recall, search, resume" across Claude/Codex/Gemini). Older: Memorix (AVIDS2/memorix, 993★, Apache-2.0, cross-agent MCP memory), projectmem (MIT, repo-file decisions and failed-approach warnings, 0–1★), Beacon (Asymptote Labs, about 2.3k★ [S]; repo not found by the API [U]). Takeaway: "search my past Claude and Codex sessions" is a commoditised niche; none shown ties it to a session host, profiles or a phone.
 
 ---
 
@@ -1537,7 +1867,7 @@ These are the two products closest to ptyro's core: daemons that own their PTYs 
    - multi-host federation, Tailscale, phone pairing and a web client.
 
    It runs at about 80 commits a day, mostly from one author, with agent help.
-2. **herdr is the best-funded and the most adopted.** It has a $6M seed, YC F26, 45k★ and about 1.6M downloads. Its core is small on purpose: no profiles, setup scripts, ports, review, orchestration, MCP, ACP or OSC 7501. Community plugins are filling those gaps (herdr-projects, herdr-reviewr, collie). Agent vendors already report status to herdr's `report-agent` API.
+2. **herdr is the best-funded and the most adopted.** It has a $6M seed, YC F26, 45k★ (55.6k★ on 2026-12-16) and about 1.6M downloads. Its core is small on purpose: no profiles, setup scripts, ports, review, orchestration, MCP, ACP or (until its preview build of 2026-12-05) OSC 7501. Community plugins are filling those gaps (herdr-projects, herdr-reviewr, collie). Agent vendors already report status to herdr's `report-agent` API.
 3. **ptyro's moats, re-stated.** Neither product has any of these:
    - per-workspace **identity profiles**;
    - a **project/worktree lifecycle** with setup scripts, a trust fingerprint, `.env` copy and port blocks;
@@ -1553,6 +1883,25 @@ These are the two products closest to ptyro's core: daemons that own their PTYs 
 **Snapshot:** 2026-10-20, repo `master` as of 2026-10-16. Sources: a shallow clone of the repo
 (read only, nothing built or run), the GitHub REST API and herdr.dev pages. Tags: **[V]** primary
 source, **[S]** secondary, **[U]** uncertain or inferred.
+
+**Refresh 2026-12-16 [V: GitHub API, herdr.dev about / mobile / docs / blog, CHANGELOG, releases].**
+The snapshot below is dated; these items are superseded (the A1 entry carries the full update):
+- **Stars and releases:** 55,650★ (44,940 below), 4,479 forks, 565 open issues (603 incl. 38 PRs). Stable is still v0.9.5
+  (2026-10-14); previews through `preview-2026-12-05`.
+- **OSC 7501:** "not implemented" holds for every stable release, but it **landed on master on
+  2026-12-05 (#6349)** and is in the preview build; herdr.dev says agents speaking it report into the
+  phone Inbox. Discussions #5073 and #5106 are resolved.
+- **Clients:** a native desktop app (separate repo `herdr-app`, 4,189★) and free iPhone, iPad and
+  Android apps over SSH to `herdr-core` (1,254★); the apps do not show agents started in the TUI.
+- **Agents and ecosystem:** 27 distinct agent CLIs on docs/agents (22 below); 1,507 mods and 757
+  layouts on herdr.dev (the 1,789 and 1,867 below count different things; not a drop).
+- **Team:** funded (the $6M seed is confirmed by its own blog post, 2026-09-08, "hiring is closed"),
+  so "bus factor low" below is stale. A Dealroom entry saying $500k is wrong or early.
+- **Windows:** a listed desktop platform (x86_64); herdr.dev/tui/docs/install says "Windows is generally available, with documented platform-specific limitations"; "beta" survives only in the `windows-beta` URL slug [V 2026-12-16].
+- **Herdr Cloud:** no launch found by 2026-12-16 [U]. Codex hooks were dropped in 0.9.5 (screen
+  detection again). A native reboot-survival item landed in 0.9.4.
+- **ptyro-side claims below** ("review→PR, orchestration, change sets built in") are as of
+  2026-10-20; ptyro removed fan-out, compare, review, recipes and change sets on 2026-11-17.
 
 **Headline.** herdr is ptyro's closest and strongest competitor.
 
@@ -1835,7 +2184,7 @@ Release milestones:
 | Fan-out / compare / recipes / gates | Primitives only; no run model (herdr-projects plugin) | [V] |
 | MCP / ACP / structured chat | **None** | [V] |
 | `error` state | None | [V] |
-| **OSC 7501** | **Not implemented.** Requested in Discussion **#5073** (20 votes, 2026-10-08) and **#5106** ("Support Claude Code's Program Status Protocol") | [V] |
+| **OSC 7501** | **Not implemented** (as of 2026-10-20; **on master since 2026-12-05, #6349**, and in the preview build). Requested in Discussion **#5073** (20 votes, 2026-10-08) and **#5106** ("Support Claude Code's Program Status Protocol") | [V] |
 | jj | Not supported (two Discussions, about 34 votes each) | [V] |
 | Exact screen after a *server* restart | Only through opt-in `pane_history` or the experimental handoff | [V] |
 | **Stated roadmap** | Herdr Cloud; the CLI and agents working across machines; any machine type (sandboxes, VMs); further out, moving an agent session between machines; more clients; core stays small, extensions do the rest | [V] blog posts 08-06 and 09-07 |
@@ -1900,18 +2249,18 @@ Release milestones:
 - **Mouse and Kitty graphics.**
 - **Live handoff.**
 - **Distribution:** brew, mise, nix, self-update, and self-install over SSH.
-- **Momentum:** 45k★, about 1.6M downloads, $6M raised.
+- **Momentum:** 45k★ (55.6k on 2026-12-16), about 1.6M downloads, $6M raised.
 - **Agent vendors already target its `report-agent` API:** Crush, Kiro, Command Code, Muse and Prime Agent.
 
 **Where ptyro is ahead:**
 - **The workspace model:** projects, safe worktrees with scripts, a trust fingerprint and ports, and **per-workspace identity profiles**. Nobody else has these.
-- **Status:** an OSC 7501-first engine with a formal precedence and an `error` state, and herdr users are asking for 7501 right now.
+- **Status:** an OSC 7501-first engine with a formal precedence and an `error` state (herdr has since added 7501 on master and in its preview, 2026-12-05, so this is no longer a lead on 7501 itself).
 - **Integration:** review→PR, an orchestration run model, `ptyro mcp`, ACP and change sets are *built in*, not left to third-party plugins.
 
 **Threats:**
 1. **The plugin ecosystem is eating ptyro's differentiators.** herdr-projects, herdr-reviewr, herdr-plus, collie and herdr-web-ui already cover parts of M3, M6, M7 and M9.
 2. **`report-agent` is becoming the de facto pane-state API** that agent vendors target.
-3. **Herdr Cloud** removes the SSH-setup pain that M9 targets.
+3. **Herdr Cloud** removes the SSH-setup pain that M9 targets (no launch found by 2026-12-16 [U]; the native phone apps connect over SSH without a Herdr account instead).
 4. Funding and hiring will speed up the core: expect a cross-machine agent CLI and more clients.
 5. The small-core stance means herdr is unlikely to add profiles, scripts or review. That keeps ptyro's niche open, but makes "herdr + plugins" a credible bundle.
 
@@ -1944,7 +2293,7 @@ Release milestones:
 14. **Staggered agent restore** (100 ms apart), resumed only after a client has supplied size and theme.
 15. **Environment hygiene for new sessions.** Strip outer-terminal markers (iTerm2, WezTerm, Kitty, tmux, Zellij) and Claude/Codex session variables, and set `TERM_PROGRAM=ptyro`. herdr hit this class of bug (#4104).
 16. **`ptyro --remote host` self-install**, after approval and with a checksum check, plus ControlMaster reuse and an MFA-friendly reconnect.
-17. **Lead with OSC 7501 publicly** (herdr #5073, #5106). Consider a tiny `report-agent` → OSC 7501 bridge.
+17. **Lead with OSC 7501 publicly** (herdr #5073, #5106; resolved 2026-12-05, so this is table stakes now, not a lead). Consider a tiny `report-agent` → OSC 7501 bridge.
 18. **Interop targets:** a ptyro backend for ccgram; being attachable from Moshi, collie and herdr-web-ui; Agentchute-style Markdown inboxes as an M7.7 mailbox transport.
 19. **Contribution policy.** herdr auto-closes unsolicited PRs and uses an issue agent, because of the flood of agent-generated PRs. Decide ptyro's policy early and put it in AGENTS.md and CONTRIBUTING.md.
 20. **Positioning.** herdr calls manager apps "clients without a runtime" and says review flows "pair with it". ptyro's answer: **runtime + workspace model + review/orchestration layer, integrated** — profiles, scripts and PRs that herdr won't put in its core.
@@ -1971,6 +2320,8 @@ Release milestones:
 ---
 
 ### DD2. tuios — deep dive (Gaurav-Gosain/tuios, tuios.dev)
+
+**Refresh 2026-12-16 [V: GitHub API, README and release notes of v0.13.x].** The snapshot below is dated; see the A3 entry for the full update. 6,985★ (5.5k below); latest release **v0.13.3 (2026-11-16)**, nothing newer in a month. New since: a task board that runs itself from a card to a pull request (v0.13.1), **live daemon upgrades** (`tuios daemon upgrade`), pane grants (`read write fan respond admin`), `[agents.approvals]` one-key answers, an experimental Android Inbox (`tuios-mobile`) and an experimental desktop window (`guios`); a **security release (v0.13.3)** closing four private reports, about nine advisories in four weeks. **Hooks: the v0.13.3 README says ten events** while the DD2.x note below says eleven from HOOKS.md; check HOOKS.md before keeping either number [U]. The revision of OSC 7501 it implements was not re-checked [U]. ptyro-side comparisons below are as of 2026-10-20 (orchestration removed from ptyro 2026-11-17).
 
 **Snapshot:** 2026-10-20. Repo HEAD `4c9ad09` (2026-10-20 18:10 +0400), latest release v0.10.1 (2026-10-17). Sources are a shallow clone of the repo (docs and source read only, nothing built or run), the GitHub REST API, the Program Status Protocol spec page, and HN Algolia.
 
@@ -2282,7 +2633,7 @@ Read-backs of an identical claim do not restamp it; this stops a spinner title f
   - `.tuios.tape` project autorun uses a direnv-style trust model: trust is keyed on realpath plus SHA-256, and the bytes that were reviewed are the bytes that run.
   - `tuios layout export` turns a layout into a tape.
 - **JSON verb protocol:** see §2. Plus `tuios call`, `subscribe`, `wait-for`, `run` (run a line and wait), `capture-pane`, `screenshot` (PNG/SVG/ANSI/HTML/text), `mermaid`, the tmux shim (Claude Code agent teams open tuios panes), the MCP server (read-only by default, `--write` adds send/ask/respond/fan; enforced by the daemon through `restrict-connection`), and `--skill` (an embedded SKILL.md for agents).
-- **Hooks: 11 events, not 10 [V docs/HOOKS.md].**
+- **Hooks: 11 events, not 10 [V docs/HOOKS.md, 2026-10-20; the v0.13.3 README says ten on 2026-12-16 [U]].**
   - Run by the daemon (fire with nobody attached): `after-new-window`, `after-close-window`, `after-focus-change`, `after-workspace-switch`, `after-agent-state`, `after-command-finished` (OSC 133; `TUIOS_COMMAND` / `EXIT_CODE` / `DURATION_MS`, secrets masked).
   - Run by the client: `after-attach`, `after-detach`, `after-resize`, `after-layout-change`, `after-theme-change` (local client only).
   - Configured in a `[hooks]` table, run with `sh -c`, with `TUIOS_*` environment variables. `after-agent-state` respects `[notifications.agent]`: settle time, quiet hours, suppress-if-focused, and host focus.
@@ -2473,6 +2824,17 @@ facts stay in SPEC §20.11–§20.13.
    #13291, #13416) [S]. If that holds on current WSL, closing Windows Terminal kills the daemon
    and every agent in it: the opposite of "sessions survive closed terminals". This is the first
    thing to check (WIN0.1), before any Windows-native work.
+   **Answered, 2026-11-03 and 2026-12-16:** measured (SPEC §20.10 [V], WSL 2.6.2.0): WSL stops a
+   distro about 15 s after the last Windows-side `wsl.exe` exits, systemd services and linger
+   included, so a daemon started by a unit at boot would have nothing holding the distro. **ptyro
+   holds WSL open itself while its daemon runs** (`[daemon] hold_wsl`, on by default; SPEC
+   §20.10, WIN2), so the promise holds for ptyro. The 15 s figure is Microsoft's documented default
+   [V 2026-12-16, learn.microsoft.com/windows/wsl/wsl-config, updated 2026-10-16]: `[general]
+   instanceIdleTimeout` is 15000 ms ("Set to -1 to disable auto shutdown"; `-1` there and in
+   `[wsl2] vmIdleTimeout`, default 60000 ms, Windows 11 only, is the documented way for a user to
+   stop auto-shutdown for every tool, and issue #13416 was closed 2026-11-20 with that advice). It
+   affects tools that do not hold the distro themselves; one user still reproduced the 15 s
+   teardown on WSL 2.7.3.0 with systemd on (2026-08-10). Both issues (#13291, #13416) are closed.
 2. **Windows is now expected from ptyro's closest competitors.**
    - herdr went GA on Windows in 0.8.2 (2026-08-19): ConPTY through a patched portable-pty, named pipes [V, DD1].
    - Zellij 0.44 runs natively [V].
@@ -2546,7 +2908,7 @@ facts stay in SPEC §20.11–§20.13.
 - Interop from Linux: `WSL_DISTRO_NAME`, `wslpath -w`, and Windows programs (`explorer.exe`, `powershell.exe`) can be run directly [V].
 - systemd needs `[boot] systemd=true` in `/etc/wsl.conf` [V].
 - For `ptyro serve` to reach a phone, use `networkingMode=mirrored` or a port proxy. Tailscale inside WSL works [S].
-- Idle shutdown (`vmIdleTimeout`, `instanceIdleTimeout`, and the regressions above) [S].
+- Idle shutdown (`vmIdleTimeout`, `instanceIdleTimeout`, and the regressions above) [V 2026-12-16 for the defaults: `instanceIdleTimeout` 15000 ms, `vmIdleTimeout` 60000 ms, from Microsoft's WSL configuration page; SPEC §20.10 measured the effect on WSL 2.6.2.0]. **WSL versioning (2026-12-16 [V]):** latest release 3.0.5 (2026-11-03), 3.1.0 prerelease (2026-12-11), repo 34,640★; 3.0.x fixes concern VM exit and shutdown deadlocks and raised the VM termination timeout to 30 s (3.0.1), none changes the idle default; `wslc.exe` (WSL containers) exists and is configured apart from `.wslconfig`. **ConPTY and Windows Terminal:** stable v1.25.3131.0 (2026-11-11); issues #1985 and #1173 (ConPTY passthrough) were not re-read. **Intelligent Terminal** (C19) adds OSC 7501 on the Windows desktop with a headless mode that keeps tabs after the window closes, a competitor-shaped answer to the same "survive closed terminals" problem. Codex 0.178.0 turns on the experimental Cloud backend in the Windows TUI; Claude Code 2.1.349's sandbox now notes WSL paths.
 
 **PowerShell**
 - Prompt marks 133 A/B/D and the directory are set in the `prompt` function.
@@ -3299,6 +3661,52 @@ Each pattern lists who ships it today. All [V] on 2026-11-11 unless marked.
 - **Selection.** §II.2's lexicographic order stands. Fusion is a new last resort when the top cluster is incomplete, shown as "built from A and C", never applied silently.
 - **Open questions this pass did not close:** an equal-cost study of same-model against mixed-model attempts; a measured ceiling on agents per person; SWE-bench Live and Multimodal; practitioner threads on Hacker News and Latent Space. They stay in §IV.2.
 
+### II.7 What changed, 2026-12 sweep
+
+*Added 2026-12-16. Four parallel researchers, web and `gh`; §II.0–II.6 are left as written. Marks:
+[V] primary page or API read on 2026-12-16, [S] secondary, [U] not verified. No new papers were read
+in this pass.*
+
+**Annotations to §II.6.** Pattern C1 (a command center): Codex now also has `codex queue` (Stable)
+and a documented `--worktree`; Claude's `claude agents --json` is documented as the stable
+interface; Grok Build has a dashboard (G19). Pattern C5 (the post-PR loop as default): Cursor's
+2026-12-07 multiplayer release and Claude Projects on Team and Enterprise reinforce it. Pattern C8
+(ACP as the neutral backend): v2 moved to beta (beta.8 on 2026-12-16) and the agents page lists 58
+agents (F14). Pattern C9 (coordination services beside the host): Concord MCP doubled to 2.2k★. "Weakening":
+the single-repo merge-queue lesson is unchanged; thurbox's Fleet (A18) and tuios's self-running
+board (A3) are declarative orchestration engines, the shape ptyro's removed recipes had.
+
+**Vendor features, released versus preview (2026-12-16)** [V unless marked]:
+
+| Vendor / feature | Status today | Evidence |
+|---|---|---|
+| Claude Code agent view (`claude agents`, `--bg`, supervisor) | **Research preview**; `claude agents --json` documented as stable | agent-view page |
+| Claude Code agent teams | **Experimental**, off by default | agent-teams page |
+| Claude Code `--worktree`, `.worktreeinclude`, subagent `isolation: worktree`, PR/MR worktrees | **Released** | worktrees page |
+| Claude Remote Control (`claude remote-control`, `/remote-control`, mobile and web) | **Released**, Pro/Max/Ultra/Team/Enterprise, subscription auth only; server `--spawn worktree` | RC page |
+| RC Trusted Devices | **Released, off by default** (no "beta" label found) | RC page |
+| Cross-session messaging (`ListAgents` / `SendMessage`) | **Released**, on by default, 2.1.224+; cross-machine and cloud via RC through Anthropic's servers | page |
+| Claude dynamic workflows (`/workflows`, resume with `p`) | Paid plans; resume added 2.1.345 | changelog (plan wording not re-read) |
+| Claude MCP event subscriptions | **Opt-in beta**, Pro/Max/Ultra | 2.1.349 notes |
+| Claude Projects | **Public beta** on Pro, Max, Ultra, Team, Enterprise; cloud threads | claude-projects page |
+| Codex `agents`, `queue` | **Stable** | command reference |
+| Codex `remote-control`, `app-server` | **Experimental** | command reference |
+| Codex `--worktree` | Documented global flag, no stability label | command reference |
+| Codex `cloud --attempts` | Not re-verified on 2026-12-16 (page read to 100k of 147k characters) [U] | |
+| Copilot CLI remote control / `--host-environment` | Documented (`/remote on`); status label and GA date not found [U]; host policies apply to remote sessions (1.0.128) | repo changelog |
+| Copilot `/fleet`, dynamic workflows | Public preview as of 2026-10-01 (not re-checked) [S from the 11-11 entry] | |
+| Copilot CLI | v1.0.128, 11,582★; Agent Plugins 1.1; autopilot with assisted permissions; sandbox; scheduled runs | repo changelog |
+| Antigravity 2.0 (desktop app, Go CLI with `/agents`, SDK) | Announced 2026-05-19; 2.29 adds Remote Agents (paid) [S]; worktrees, remote and phone features not verified [U] | TNW, 9to5Google [S] |
+| Gemini CLI | Consumer access ended 2026-06-18; enterprise and API-key access continue; repo v0.74.0 | Google blog [V] |
+| OpenCode | v2.5.1 is latest; `opencode-native` Rust client in preview | releases |
+| Grok Build TUI and dashboard | Shipping (Apache-2.0 repo, no external contributions); runs Cursor's harness since 2026-11-30 [S] | docs, G19 |
+
+**MCP.** The 2026-07-28 revision is the released one and is stateless: no `Mcp-Session-Id`, no
+`initialize` handshake, `server/discover`, tasks as an extension (`io.modelcontextprotocol/tasks`),
+Multi Round-Trip Requests, Roots, Sampling and Logging deprecated, Dynamic Client Registration
+deprecated for Client ID Metadata Documents (F15). Whether each agent negotiates it is unestablished
+[U]; Claude Code (2.1.347–2.1.349) and OpenCode (2.5.0) are the evidenced clients.
+
 ---
 
 ## Part III — The idea funnel
@@ -3712,6 +4120,28 @@ an idea, the row says so and marks it [U] rather than assuming.
 | R-UX-53 | **Read-Only Fleet Chief-of-Staff (Overwatch).** Strictly read-only, per-profile cross-session intelligence on Home: (1) Return-from-Away Executive Standup narrative (>20m away); (2) interactive "Ask Your Fleet" bar (TUI, Web/phone, `ptyro ask`) over live Mission Cards, git diffs and `kb.db`; (3) 1-key cross-vendor Second Opinion reviewer (nonce-guarded, bounded diff) attaching a 3-bullet verdict directly to finished cards | `orch` `state-recovery` & nonce-guarded `pr-verdict` (I1) [V 2026-12-10]; agent-deck Conductor [S]; Flightdeck Home (F26) [V]; owner (2026-12-10) | HOME2 | L | ★★★ | → HOME2.7, HOME2.8 |
 | R-OBS-04 | **Per-turn cost on the timeline, and supervision metrics.** Attach model and token cost to each turn checkpoint where the agent reports it; in `ptyro stats`, add the human side: sessions run at once, switches per hour, time from `blocked` to answered, share of time reviewing | aGiTrack, OrcaReplay [S]; Chou et al. (0–101.6 switches an hour); METR (cannot measure multi-agent productivity) [V/S] | M8 (extends R-OBS-02) | M | ★ | new |
 | R-GIT-08 | **What happened after the merge.** For changes landed from agent sessions, watch for later commits that fix the same lines within N days and record them against the session, agent and reviewer; a quiet line in the selection log, not a score | *Who Finishes the Job?* (1.62× follow-up-fix odds on agent PRs) [V] | M6 (beside R-OBS-02's selection log) | M | ★ | new (moot: pull requests, review and verified-done were removed 2026-11-17, pare-down) |
+| R-REM-17 | **Device approval codes and a re-pair expiry.** A new device can be made to wait for a short-lived code (about ten minutes) approved from an already paired device or the CLI, and a paired session unused for 30 days must pair again. Check against ptyro's existing pairing scopes and revocation (R-REM-02) before triage | T3 Code (E11: "Require approval for new devices"; 30-day re-pair) [V docs/user/remote-access.md] | M9 / WEB | S | ★ | new |
+| R-REM-18 | **A remote session follows the host's approval policy, never the client's.** A paired phone or remote client can raise or lower nothing the host has set: approvals, plugin policy and auto-approve rules come from the machine that runs the session. State it in the docs and test it (extends R-SEC-08's cross-session authority tests) | Copilot CLI 1.0.128 ("Remote CLI sessions follow the host's approval and plugin policies") [V changelog]; Claude's "a peer message can never approve a permission" [V] | M9 / SEC | S | ★★ | new |
+| R-STA-08 | **Prove re-emitted status end to end.** When ptyro re-emits one aggregate OSC 7501 record (R-STA-07), check it shows in tmux master with `forward-program-status`, in kitty 0.50+, and in Microsoft Intelligent Terminal for a WSL user; note which terminals need which option, and accept OSC 21337 and OSC 9;9 as inputs where Codex and kitty now send them | tmux master, kitty 0.50/0.51, Intelligent Terminal (C19), Codex (emits 7501 and 21337 together) [V] | M4 / WIN3 | S | ★★ | new |
+| R-AGT-12 | **MCP 2026-07-28 conformance spike for `ptyro mcp`.** The released revision is stateless (no `initialize`, `server/discover`, version and capabilities in every request's `_meta`). A stdio server that still does `initialize` works with older clients; check against Claude Code, Codex and OpenCode that clients speaking the new revision still fall back, and decide whether to answer `server/discover` | MCP 2026-07-28 changelog [V]; OpenCode 2.5.0 pools connections for servers that use the new protocol; Claude Code 2.1.347–2.1.349 [V] | KB1 / `ptyro mcp` | S | ★★ | new |
+
+**Evidence added to existing ideas on 2026-12-16 (statuses unchanged):**
+- **R-STA-07** (re-emit status outward): tmux master forwards the active pane's OSC 7501 (`forward-program-status`) and Microsoft Intelligent Terminal consumes it, so the payoff is larger than on 2026-11-11 [V]. See R-STA-08.
+- **R-STA-01** (OSC 7501 conformance): the spec is still rev 0.4; emitters now include Codex (main), Grok Build, Pi, Oh My Pi, Docker Agent, Crush; herdr has it on master (2026-12-05) [V/S].
+- **R-STA-04** (done-but-unseen): herdr ships it; its desktop and phone apps use the same Inbox [V].
+- **R-AGT-02** (ingest `claude agents --json`): the docs name `--json` the supported way to read session state from outside (the feature is a research preview) and say not to read `~/.claude/jobs/`; fields `state`, `status`, `waitingFor`, `sessionId` [V].
+- **R-AGT-10** (Codex command center and worktrees): `codex agents` and `codex queue` are Stable, `--worktree` is documented; the app-server is still Experimental [V].
+- **R-BOOT-03** (OpenCode 2 driver): v2.5.1 is what GitHub calls latest; an official Rust TUI (`opencode-native`) uses the same bundled server, so a screen-matching adapter would face two TUIs while a server adapter does not [V].
+- **R-USE-01 / R-USE-02** (meters, spend caps): agent-deck shipped plan-limit percentage per account, status history and fleet stats (2026-12-06); Orca auto-switches between saved accounts; Paseo pins usage balances; Codex's app-server reports gateway spend [V].
+- **R-WIN-03** (OSC 9;9): kitty 0.51 and Contour now read it as a cwd report [V].
+- **R-WIN-05** (WSL doctor): Microsoft documents `[general] instanceIdleTimeout` (default 15000 ms) and `[wsl2] vmIdleTimeout` (default 60000 ms), and `-1` disables auto-shutdown for every tool; ptyro holds WSL open itself (SPEC §20.10), so this is the documented alternative if a user turns `hold_wsl` off. Whether `doctor` should offer it is a question for SPEC §20.10, which does not mention these options [V docs].
+- **R-WIN-07** (Windows Terminal integration): Intelligent Terminal (a Windows Terminal fork) adds an agent sidebar with OSC 7501 and a headless mode [V].
+- **R-SEC-08** (standing tests for cross-session authority): Vibe Kanban's 2026-12-05 advisories add classes worth running against ptyro's paired-device surface: git option injection via remote URLs, command injection in macOS notifications, a preview proxy exposing the app's own API, and `/api/preview` limited to paired devices; tuios's v0.13.3 adds a removed device keeping SSH access and unbounded OSC 133 marks [V]. kitty 0.51.1 fixed command injection into saved session files via newlines in the cwd [V].
+- **R-SEC-05** (sandbox tiers): Claude Code's Linux sandbox now needs system `bwrap` and `socat` and stops reading saved SSH and cloud credentials by default (2.1.341) [V].
+- **R-REM-02 / R-REM-07** (pairing ladder, stable API): T3 Code ships LAN, Tailscale and a relay with device approval; Amp has a public Threads HTTP API [V].
+- **R-REM-15** (coexist with vendor remote controls): the Copilot flag is `--host-environment`, not `--environment-host` [V changelog].
+- **R-KB-05** (few recall tools): agentmemory exposes 54 MCP tools, the opposite pattern [V]. **R-KB-10 / R-KB-11** (golden set, ranking): funes uses vector plus BM25 plus a cross-encoder rerank and per-turn indexing, with `recall` and `get` tools like ptyro's [V].
+- **R-ORC-49** (show the vendors' own orchestrators): Claude workflows can now be resumed; Codex `queue`; Grok Build's dashboard lists Grok sessions only [V].
 
 **Evidence added to existing ideas on 2026-11-11 (statuses unchanged):**
 - **R-ORC-07** (MCP Tasks semantics for `ptyro mcp`): Claude Code 2.1.319 supports MCP tasks, so the optional layer now has a client [V].
@@ -3752,16 +4182,16 @@ an idea, the row says so and marks it [U] rather than assuming.
 
 | Product | Why |
 |---|---|
-| **herdr** | Same architecture, huge mindshare, $6M seed, a plugin ecosystem filling its gaps, Herdr Cloud (DD1). Watch Discussions #5073/#5106 for OSC 7501 |
+| **herdr** | Same architecture, huge mindshare, $6M seed, a plugin ecosystem, native desktop and phone apps, Herdr Cloud (DD1). OSC 7501 (#5073/#5106) landed on master 2026-12-05 |
 | **Rex** (Superlogical) | From OSC 7501's author; planned priority inbox and mobile push |
 | **Claude Code** agent view, teams, workflows, cross-session messaging | Direct overlap; each release can obsolete or enable a ptyro feature |
-| **thurbox** | One session across several repos on a shared branch, the closest thing to M11 |
+| **thurbox** | Was thought to span several repos in one session (the closest thing to M11); its README shows one repository per session, and it is now a declarative Fleet engine (v3.45.2). Drop unless multi-repo shows up |
 | **Paseo** | Nearest twin of ptyro's daemon + CLI + mobile + relay shape |
 | **tuios** | OSC 7501, precedence ladder, inbox, `fan`. Ships ~80 commits/day and already covers much of M4–M10 (DD2) |
 | **Codex app-server / `--remote`** | Enables the hybrid session (R-ORC-35) |
 | **ACP v2** | M10 design target |
 | **OSC 7501 spec** | Conformance (R-STA-01) |
-| **WSL releases** (microsoft/WSL #13291, #13416) | Idle shutdown of the distro with a daemon running would break ptyro's survival promise on Windows (DD3, WIN0.1) |
+| **WSL releases** (microsoft/WSL #13291, #13416; both closed) | The distro's idle shutdown (default 15 s) is what ptyro's own WSL hold counters (`hold_wsl`, SPEC §20.10); watch for a changed default or a regression that defeats the hold (DD3, WIN0.1) |
 | **ConPTY / Windows Terminal** | Passthrough mode, OSC and DCS handling, the conpty.dll NuGet package (DD3, WIN0.2) |
 
 **Re-checked 2026-11-11** (detail in the entries named):
@@ -3777,6 +4207,42 @@ an idea, the row says so and marks it [U] rather than assuming.
 | **Codex app-server / `--remote`** (G2, F9) | 0.167.1; a shared background server by default; `codex agents` Stable; `--worktree`; `remote-control`; app-server still Experimental [V] | Conflict with ptyro's own app-server (R-AGT-10); the app-server leaving Experimental |
 | **ACP v2** (F14) | 2.0.0-alpha.15 (2026-11-10); v1 at 1.31.0 and still gaining features; 45 agents [V] | A beta; `state_update` settling |
 | **OSC 7501 spec** (C headline) | Rev 0.4, unchanged since 2026-10-10; kitty 0.50.0 displays it; Ghostty 1.4.0 parses only [V] | A revision on multiplexers; Ghostty's GUI; WezTerm, iTerm2, tmux |
+
+**Re-checked 2026-12-16** (detail in the entries named; [V] unless marked):
+
+| Product | State on 2026-12-16 | Still watch for |
+|---|---|---|
+| **herdr** (A1) | 55,650★; Apache-2.0; stable still **v0.9.5 (2026-10-14)**, preview `preview-2026-12-05`; OSC 7501 on master since 2026-12-05; native desktop app (`herdr-app` 4,189★) and phone apps; $6M seed confirmed (blog 2026-09-08) | A stable after nine weeks; Herdr Cloud (none seen); OSC 7501 in a stable; phone apps seeing TUI sessions |
+| **Rex** (C2) | Spec rev 0.4 (2026-10-10) still current; native apps for Mac, iPhone/iPad and Windows, "Linux and Android on the way"; no version, licence or price shown | Inbox and push; a public release; licence |
+| **Claude Code** (A2, F1, G1, D11) | 2.1.349; agent view **still research preview** but `claude agents --json` documented; Projects public beta on Pro to Enterprise; hooks 35 events (count [U] ±1); MCP event subscriptions beta | Agent view GA; a workflow hook event; Projects with local access |
+| **thurbox** (A18) | 123★, MIT, **v3.45.2** (2026-12-16), tmux (psmux on Windows); Fleet reconcile engine; one repository per session in the README | Drop from the list unless multi-repo shows up |
+| **Paseo** (E4) | 28,233★, **v0.21.5** (2026-12-15); Apache-2.0 per LICENSE (mixed header [U]); terminals survive daemon restarts since 0.15.0; scheduled agents, plugins | Reboot survival; setup; licence clarity |
+| **tuios** (A3) | 6,985★, **v0.13.3 (2026-11-16)**, daily pushes but no release for a month; ~9 advisories in four weeks; live daemon upgrade; experimental Android and desktop | Release cadence; OSC 7501 revision |
+| **Codex app-server / `--remote`** (G2, F9) | 0.178.0; app-server **still Experimental**; `codex agents` and `queue` Stable; `--worktree` documented; hooks 14 events | Conflict with ptyro's own app-server (R-AGT-10); leaving Experimental |
+| **ACP v2** (F14) | v2 **beta.8** (2026-12-16); v1 1.39.0; agents page lists 58 | v2 stable; whether `session/fork` stabilises |
+| **OSC 7501 spec** (C) | **Rev 0.4 (2026-10-10), unchanged**; receivers: libghostty-vt, kitty 0.50+, tmux master (unreleased), Intelligent Terminal, Rex, tuios, cmux, herdr (master); emitters: Claude Code 2.1.295+, Crush 0.98+, Codex (main), Grok Build, Pi, Antigravity (opt-in env); Cursor, OpenCode not yet; Ghostty's GUI ignores it | A revision touching multiplexers; WezTerm (#8474), iTerm2, a tmux release |
+| **WSL releases** (DD3) | WSL **3.0.5 (2026-11-03) latest; 3.1.0 prerelease (2026-12-11)**; #13291 and #13416 closed; Microsoft documents `instanceIdleTimeout` 15000 ms and `vmIdleTimeout` 60000 ms; one user saw the 15 s teardown on 2.7.3.0 with systemd | A changed default; ptyro's hold surviving 3.1 |
+| **ConPTY / Windows Terminal** (DD3) | WT v1.25.3131.0 GA (2026-11-11), 1.26 preview; issues #1985 and #1173 not re-read | Passthrough GA; conpty.dll NuGet cadence |
+| **Copilot Mission Control / `/fleet`** (D4, F20, E10) | Copilot CLI v1.0.128, 11,582★, hooks 14 events; Mission Control and `/fleet` not re-read | `/fleet` status label |
+| **OpenAI Symphony** (F19) | 28,487★, Apache-2.0, **only release v0.0.3 and last push 2026-09-15** | Implementers; its own releases |
+| **Orchestrator.inc** (F11) | 15,926★, Apache-2.0, v0.16.0 (2026-12-12), weekly | Board and phone apps |
+| **OpenCode 2** (G5) | v2.5.1; `opencode-native` Rust client (preview) | ptyro adapter v2 support (R-BOOT-03) |
+| **kitty and Ghostty** (C6, C4) | kitty 0.51.1 (2026-11-23); Ghostty app tag v1.4.0, `vt-1.1.0` for libghostty-vt | GUI display in Ghostty |
+| **hcom / Concord MCP** (A19, F23) | hcom 722★ v0.7.31 (2026-10-21, pushed 2026-11-28); Concord MCP 2,239★ **v0.29.1 (2026-12-16)** | What a host must expose |
+
+**Added to the watchlist on 2026-12-16:**
+
+| Product | Why |
+|---|---|
+| **T3 Code** (E11) | 102,732★, MIT; the closest product to ptyro's self-hosted phone access, with native apps and any ACP agent |
+| **cmux 2.0** (C1) | Contests the "processes survive" claim, adds a remote daemon, App Store phone app and ACP chat tabs; re-test its persistence |
+| **tmux 3.9 / master** (C9) | OSC 7501 formats and forwarding, kitty graphics, floating panes; a release makes status-through-the-multiplexer default |
+| **Microsoft Intelligent Terminal** (C19) | A Windows-native agent terminal that consumes OSC 7501; the terminal a WSL user may have |
+| **Orca** (B2) | 188k★ with a pace of hundreds of agent-written merges a day; watch for organic-adoption evidence |
+| **Meta / Conductor** (B1) | Desktop maintained until early 2027; "something new" promised |
+| **SpaceX / Cursor, Grok Build** (B13, G19) | Model-vendor ownership; whether third-party models stay first-class |
+| **Knowledge-base entrants** (I3, I7–I9) | claude-mem 123k★, agentmemory, funes, NeptuneMemory: retrieval quality and the cross-agent claim |
+| **MCP 2026-07-28 adoption** (F15) | Which agents negotiate it; effect on `ptyro mcp` (R-AGT-12) |
 
 **Added to the watchlist on 2026-11-11:**
 
@@ -3820,7 +4286,7 @@ an idea, the row says so and marks it [U] rather than assuming.
 - **Codex `--attempts`:** documented in the official command reference under `codex cloud`
   (Experimental), values 1–4 [V]. Whether it applies to `cloud exec` is not spelled out [U].
 - **OSC 7501 revision:** 0.4 of 2026-10-10 is current; 0.2 was four days older [V].
-- **Orca's stars:** 122,204 by the GitHub API [V]; the 55k figure was wrong.
+- **Orca's stars:** 122,204 by the GitHub API on 2026-11-11 [S now; history not re-checkable]; the 55k figure was wrong.
 - **Docker `sbx` on Linux:** yes, Ubuntu `.deb` and Rocky Linux 8 `.rpm`, needs KVM [V].
 - **Composio AO's identity:** `ComposioHQ/agent-orchestrator` redirects to
   `OrchestratorInc/agent-orchestrator`, Apache-2.0 [V].
@@ -3833,6 +4299,68 @@ an idea, the row says so and marks it [U] rather than assuming.
   update exists, seen only through secondary sources that disagree on the sign); Antigravity and
   OSC 7501; the equal-cost study; HN and Latent Space; SWE-bench Live/Multimodal; everything
   under Windows.
+
+**Resolved, confirmed or refuted on 2026-12-16** (the lists above are kept as written):
+
+*Confirmed:*
+- **OSC 7501 current revision:** 0.4 (2026-10-10), the revision history read again [V].
+- **herdr licence:** Apache-2.0, now also per herdr.dev for the app, core and TUI [V]. The **$6M seed** is confirmed by herdr's own blog (2026-09-08) [V].
+- **Codex `--worktree` and `codex agents` exist:** in the official reference (`agents` Stable, `remote-control` Experimental); the same-day comparison page that said otherwise had read the wrong page [V]. Where `--worktree` checkouts live is still [U].
+- **Codex memories:** now read on the official page [V].
+- **Gemini CLI for enterprise and API-key users after 2026-06-18:** available, per Google's blog; the repo is active (v0.74.0) [V].
+- **Antigravity blocked signal:** OSC 7501 with `AGY_CLI_OSC7501=on` (the 2026-12-08 live check stands; hooks page unchanged at six events) [V].
+- **`asyncRewake`:** documented in the hooks reference (exit 2 wakes Claude; not for `Interrupt`); the mail-waiter use is still a spike [V].
+- **Zellij 0.45.0's date:** **2026-08-20** (0.45.1 08-28, 0.46.0 11-11, 0.46.1 11-24) [V].
+- **Docker `sbx` on Linux:** yes (v0.57.0 today); **Composio AO identity:** `OrchestratorInc/agent-orchestrator`, Apache-2.0, 15,926★ [V].
+- **thurbox version:** 3.45.2 today (the 2.28 and 2.64 numbers are stale); multi-repo is not stated in the README [V].
+- **Orca star count:** **188,415★** from the API, orca.dev and Trendshift [V]; the three agree, but whether the stars are organic is **[U]** (stargazer timestamps were not obtainable).
+- **WSL idle shutdown:** the distro stops about 15 s after the last Windows-side client exits (SPEC §20.10 measured it; Microsoft documents the 15000 ms default) [V]. The first Windows question in the list above (does a WSL daemon survive closing the last terminal, with and without systemd and `.wslconfig` timeouts) is answered for ptyro by its own hold; one user still saw the teardown on WSL 2.7.3.0 with systemd.
+
+*Refuted or corrected:*
+- "Claude Code lists 33 hook events, no new event since 2026-10-20": the reference counts **35** (a page summary, so ±1 [U]).
+- "Codex hooks: 12 events": **14** (adds `PreModelRequest`, `PostModelRequest`).
+- "Gemini CLI retired for consumers" is right but incomplete (see above).
+- `~/.claude/jobs/<id>/state.json` as the foreign-row source: the docs point to `claude agents --json`.
+- WSL issues #13291 and #13416 as open threats: both closed; the remedy is a `.wslconfig` setting.
+- "cmux does not keep processes across relaunch": now contested by cmux.com (2.0); the repo README still says it does not (**[U]**).
+- Aider "maintenance mode (0.86.x)": no release in 16 months, dormant.
+- "Claude Projects not on Team or Enterprise": public beta on both [V].
+- "No OSC 7501 in tmux, multiplexers do not support it": tmux master supports it (unreleased) [V].
+- "Conductor $24M raised, live cloud": $22M Series A per its own blog; acquired and cloud shut [V/S].
+- The Copilot flag `--environment-host`: it is `--host-environment` [V changelog].
+- Zellij "0.44.3 latest": 0.46.1 is [V].
+
+*Still unknown:*
+- Claude `crossSessionInbound` own-child verification by token on Linux; Codex app-server approvals reaching every client and `--remote` turn rendering (both spikes need a running session).
+- Whether Codex `--no-daemon` combines with `codex agents`; whether a hook can redirect `--worktree` checkouts; whether ptyro's app-server and Codex's shared server can share `CODEX_HOME` (R-AGT-10).
+- Codex `cloud --attempts` (page partly read), `/worktree` slash command, MXC sandbox.
+- Antigravity: a `PreToolUse` matcher on `ask_permission` / `ask_question` firing before the dialog (moot given OSC 7501).
+- cmux 2.0's persistence; whether `forward-program-status` works end to end (R-STA-08); Rex's inbox and push; herdr's phone-app date and whether TUI sessions will appear in them.
+- Which MCP clients negotiate 2026-07-28 (no client matrix found); the Kimi Code CLI's wire and ACP surface; whether OpenCode's Rust client needs a different adapter.
+- Whether Claude agent teams still lack worktree isolation (the docs' limits list dropped the line); the "no mid-run user input" quote for workflows was not re-read.
+- Conductor's per-turn checkpoints, Kiro "waves", Spec Kit 1.0 date, METR percentages, the equal-cost study, SWE-bench Live/Multimodal, OTel GenAI conventions, the October 2026 advisories' CVE numbers.
+- Which Claude Code version made PowerShell the default Windows shell tool; oh-my-posh and starship OSC 133 on pwsh; herdr upgrade and survival on Windows (native Windows is out of scope for ptyro since 2026-11-18).
+- Ona closing; Warp stable-release channel; Sculptor, Kiro and VS Code December notes; tmate, ET, abduco/dtach.
+- Not covered: Happier's repo, Collie, MuxAgent's relay.
+
+**Conflicts between the 2026-12 researchers, and how they were resolved:**
+- **Codex and OSC 7501:** one pass read merged PRs and tests in `openai/codex` (emits it, plus OSC 21337) [V]; another read a secondary article that lists Codex as "not yet". Prefer the PRs; C records both.
+- **Intelligent Terminal's OSC 7501 release:** GitHub tags (v0.3.3213, 2026-11-19; v0.3.3301, 2026-12-01 [V gh releases]) against the devblog (0.3.33, 2026-12-02). Use v0.3.3301 (2026-12-01); the devblog's date is [U].
+- **herdr's phone and desktop claims:** a comparison page asserted them from a secondary source; the herdr.dev pages were read directly [V]. The phone app's date stays [U].
+- **ACP agent counts:** 45 (registry page, 11-11) against 58 (agents page, 12-16); possibly different scopes [U].
+- **Claude hook count:** 33 (11-11) against 35 (12-16, page summary): recorded as "35, ±1 [U]".
+- **Paseo licence:** NOASSERTION in the API is a LICENSE-preamble artefact; the README and file say Apache-2.0 while one reader saw "portions licensed as follows": recorded as Apache-2.0 with a mixed header [U].
+- **tuios hooks:** ten (v0.13.3 README) against eleven (HOOKS.md read 2026-10-20) [U].
+- **Projects on Team plans:** the vendor docs say public beta on all five plans [V]; a blog adds default-on from 2026-12-09 [S].
+
+**New claims to re-verify (2026-12-16):**
+- cmux 2.0: do agents and terminals really survive quitting, updating or crashing the app? Re-test before using the old line.
+- tmux master with `forward-program-status` into kitty, Rex or Intelligent Terminal: end to end (R-STA-08).
+- MCP 2026-07-28 against `ptyro mcp` with Claude Code, Codex and OpenCode (R-AGT-12).
+- Orca: organic-adoption evidence; T3 Code's stars likewise.
+- Grok Build's worktree and dashboard behaviour with non-Grok agents; whether `@Build` and the harness change keeps Claude and OpenAI models first-class.
+- Whether herdr's phone apps will show TUI sessions, and whether Herdr Cloud launches.
+- Whether OpenCode's `opencode-native` and the Node TUI need two adapters.
 
 **New claims to re-verify (2026-11-11):**
 - `codex agents --no-daemon`: the 0.167.0 release notes say to run it; the command reference says
@@ -3930,6 +4458,21 @@ These are verified or locally checked. Each moves to SPEC §20 once a spike or i
 - **MCP 2026-07-28, not recorded before:** Dynamic Client Registration deprecated for Client ID Metadata Documents; `subscriptions/listen` replaces the GET stream and `resources/subscribe`; `server/discover`; `ttlMs` and `cacheScope` on list results; trace context keys in `_meta`; SSE resumability removed.
 - **`srt`:** Windows alpha (a `srt-sandbox` user, WFP egress fence, one-time elevated `npx @anthropic-ai/sandbox-runtime windows-install`); on Linux `allowUnixSockets` paths are ignored.
 
+**Added 2026-12-16** (all [V] from the vendor's page or the API on that date unless marked; none tried on a machine; **SPEC.md was not edited**):
+
+- **§20.10 WSL:** Microsoft's configuration page (updated 2026-10-16) lists `[general] instanceIdleTimeout` (default 15000 ms; `-1` disables auto-shutdown) and `[wsl2] vmIdleTimeout` (default 60000 ms, Windows 11 only), and `.wslconfig` lives in `%UserProfile%`. SPEC §20.10 holds the measured 15 s and ptyro's `hold_wsl`, but names neither option. WSL's latest release is 3.0.5 (2026-11-03), 3.1.0 prerelease (2026-12-11); #13291 and #13416 are closed (the latter 2026-11-20 with the `.wslconfig` advice).
+- **§20.1 Claude Code (2.1.349):** `claude agents --json [--all]` fields (`cwd, kind, startedAt, id, state, pid, status, waitingFor, sessionId, name`; states working, blocked, done, failed, stopped) documented as the supported way to read state (research preview); the hooks reference counts 35 events (±1 [U]) and 14 Notification matchers (adds `auth_storage_failure`, `elicitation_url_dialog`, `elicitation_complete`, `elicitation_response`, `plugin_notification`); `UserPromptSubmit` carries `attachments`; `asyncRewake` documented; statusline `rate_limits` for Pro, Max and Ultra plus `spend_limit.{used_percentage,resets_at}` and `workspace.*`, `session_name`, `effort`, `thinking.enabled`, `agent`; subagent concurrency default 64 (`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`); `sandbox.allowNewRepositories`; MCP event subscriptions (opt-in beta); a deleted background session no longer deletes a shared worktree (2.1.346).
+- **§20.2 Codex (0.178.0):** 14 hook events (adds `PreModelRequest`, `PostModelRequest`; no Notification event), system hook paths, hook handler fields (`async`, `additionalContextLimit`, `commandWindows`, `mcp_tool`); `codex queue` Stable; `--worktree` documented; memories (`memories_v2/`, `memories.*` keys); `codex exec --json` reports tool calls and subagent activity.
+- **§20.3 Antigravity / Gemini:** Antigravity CLI 1.5.32, hooks page still six events; Gemini CLI stays available for enterprise and paid API keys (consumer tiers ended 2026-06-18), hooks reference still 11 events.
+- **§20.4 OpenCode:** v2.5.1 latest; pooled MCP connections for the 2026-07-28 protocol (2.5.0); `opencode-native`, an official Rust TUI on the same bundled server (preview).
+- **§20.5 Terminal:** OSC 7501 rev 0.4 unchanged; tmux master formats and `forward-program-status` (off by default), kitty 0.51.0 reads OSC 9;9 as a cwd report like OSC 7 and 0.51.1 fixes command injection into saved session files, Contour 0.8 consumes OSC 3008 and OSC 133 and maps OSC 9;4 to the taskbar and Dock, libghostty-vt `vt-1.0.0` and `vt-1.1.0` with a stable C ABI, Windows Terminal 1.25 GA, Zellij 0.46.1 `zellij events`.
+- **ACP:** schema v1.39.0; v2 beta (`schema-v2.0.0-beta.1` 2026-11-20 to beta.8 2026-12-16); `session/options` stabilised; session rewind v2-only; `token_usage` and `cumulativeUsage` unstable; Copilot CLI ACP sessions ask before read-only shell commands unless the client opts in.
+- **MCP 2026-07-28:** stateless (no `Mcp-Session-Id`, no `initialize`), `server/discover`, tasks as the extension `io.modelcontextprotocol/tasks` (`tasks/get`, `tasks/update`; `tasks/list` removed), Multi Round-Trip Requests, `resultType` required, Roots, Sampling and Logging deprecated, HTTP+SSE deprecated, Dynamic Client Registration deprecated, a 12-month deprecation window.
+- **Copilot CLI:** the flag is `--host-environment`; remote sessions follow the host's approval and plugin policies (1.0.128).
+- **Licences and names:** Crush is FSL-1.1-MIT (LICENSE.md header); Goose is `aaif-goose/goose`; ccusage is `ccusage/ccusage`; `MoonshotAI/kimi-cli` is archived for `kimi-code`; Paseo's LICENSE has a preamble that makes the API report NOASSERTION.
+
+*Superseded by the above:* the "33 hook events" and "Latest release 0.163.0" lines and the `~/.claude/jobs/` path in the lists before this one.
+
 ### IV.4 Sweep cadence and method
 
 - **Quarterly full sweep:** re-run the seven segment passes plus the orchestration deep dives.
@@ -3937,6 +4480,17 @@ These are verified or locally checked. Each moves to SPEC §20 once a spike or i
   research agents.
 - **Monthly:** re-check the §IV.1 watchlist and change the status of anything promoted.
 - **Ad hoc:** when a launch lands (HN front page, a major vendor post), add an entry or a changelog line here first.
+- **2026-12-16, how the sweep was done:** four parallel researchers, each with the authenticated
+  `gh` CLI (stars, forks, pushes, licences, releases, tags, commits and release bodies for every
+  repository in scope) and the web (vendor docs, changelogs, release notes, Trendshift, news).
+  Researcher 1: segment A with the herdr and tuios re-checks; researcher 2: B, C and D; researcher 3:
+  E, F, Part II product facts and the released-versus-preview table; researcher 4: G, H, I, the
+  watchlist, the open claims and WSL/ConPTY. Each returned a report with marks [V]/[S]/[U], a list
+  of this document's stale claims, new entrants, and shutdowns; one writer merged them. Limits: the
+  stargazers endpoint returned 404 (so star organicity is [U]); several vendor pages were read only
+  in part (Codex's reference to 100k of 147k characters, the agent-view page); Sculptor, Kiro, VS
+  Code's December notes, iTerm2's notes, Codex cloud, Ona, tmate, ET and abduco were not verified;
+  "not found" is not proof. OSSInsight shut down 2026-12-04, which removes one star-history source.
 - **2026-11-11, how the partial sweep was done:** one researcher, web only, because the parallel
   research agents could not be started. Star counts and latest releases came from GitHub's public
   API without a login (about 60 requests an hour, which is the limit on how many repositories one
@@ -3968,10 +4522,50 @@ before they land, policy the daemon enforces where the vendors only advise, and 
 access that stay on the user's machines. AWS Labs shipping a cross-vendor orchestrator over other
 vendors' CLIs (F21) is a sign the neutral position is real; it is also a sign it will be contested.
 
+**Correction (2026-12-16).** Three phrases above need care. (1) "Sessions survive closed terminals,
+dropped SSH and reboots" is still ptyro's claim, but it is no longer a contrast with cmux until
+cmux 2.0's website claim is re-tested (C1); say "without tmux or a vendor cloud". On Windows it
+holds because ptyro holds WSL open itself (the distro otherwise stops about 15 s after the last
+client; SPEC §20.10). (2) "Knows when any agent is working, blocked or done" is shared by more and
+more peers: tmux master, Intelligent Terminal, kitty, herdr, Codex and Grok Build all speak or show
+OSC 7501, so lead with what the record cannot carry. (3) "ptyro checks the work" and the
+orchestration claims describe what was removed on 2026-11-17; do not lead with them. What remains
+distinctive, read against T3 Code, Paseo, herdr and the vendors: a real PTY for any program,
+identity profiles, CLI/TUI/web parity enforced in CI, refusing to lose unpushed work (the vendors
+just had worktree-deletion bugs), a local knowledge base tied to the host, and no account or
+relay on the easy path. Where ptyro is behind: native phone and desktop apps, native Windows,
+plugins, chat-style UIs, connectors and automations, and a funded team. Consolidation (Conductor,
+Cursor, Jules, Vibe Kanban) argues for local ownership and export, but it also means the
+commercial products named here are moving targets: use dated, sourced rows.
+
 ---
 
 ## Changelog
 
+- **2026-12-16 (sweep, four parallel researchers):** Segments A–I, the herdr and tuios deep dives
+  (refresh notes), DD3's WSL facts, the Part IV watchlist and open claims, merged from four reports
+  into this file by one writer. **New entries:** A21 git-mq, A22 swarmy, B20 OpenChamber, C19
+  Microsoft Intelligent Terminal, E11 T3 Code, E12 TaroBird, E13 Hoprig, G19 Grok Build TUI and
+  Agent Dashboard, I7 agentmemory, I8 funes, I9 NeptuneMemory, I10 small cross-agent memory repos;
+  mentions of ctx, Maestro and Shikigami. **Dated updates** to about 120 entries. **Shutdowns and
+  ownership:** Conductor acquired by Meta (2026-11-04; Cloud closed 2026-11-20); Cursor owned by
+  SpaceX and renamed Grok Build (2026-11-30); Jules closes 2026-12-31 (read-only since 2026-11-11);
+  `kimi-cli` archived for `kimi-code`; Vibe Kanban "company wound down, releases continue"; Gas
+  Town stalled; Aider and several A-segment tools dormant. **Corrections:** herdr 55,650★ with OSC
+  7501 on master, a desktop app, phone apps and 27 agents; Orca 188,415★ (organic stars [U]); tmux
+  master has OSC 7501; libghostty is tagged; Windows Terminal 1.25 is GA; Contour 0.8 consumes OSC
+  3008; Zellij 0.45.0 dated 2026-08-20; Claude Code 2.1.349 (hooks 35, ±1 [U]; `claude agents
+  --json` stable); Codex 0.178.0 (hooks 14, `--worktree` and `agents` documented, `queue` Stable);
+  Gemini CLI alive for enterprise and API keys; Claude Projects on Team and Enterprise; Copilot flag
+  `--host-environment`; Happy, Paseo, Ruflo, Spec Kit, CAO, Kiro Crew, Concord and others'
+  numbers; thurbox v3.45.2 with Fleet; cmux 2.0 persistence claim kept [U]; WSL: the 15 s default is
+  documented and ptyro holds WSL open itself (`hold_wsl`, SPEC §20.10). **Added:** an executive-summary
+  addendum for 2026-12-16 with an honest account of where ptyro is behind; a landscape-map note;
+  §II.7 (released-versus-preview table, MCP note); four new ideas (**R-REM-17, R-REM-18, R-STA-08,
+  R-AGT-12**, 4 ids; none promoted) and evidence notes on about 20 existing ideas; IV.1 re-check
+  table and additions; IV.2 confirmed/refuted/unknown lists, conflicts and new claims; IV.3 candidate
+  SPEC §20 facts (SPEC.md not edited); a method note (IV.4); a positioning correction (IV.5).
+  **Not done:** the items under "Still unknown" in IV.2; Part II was not re-read beyond product facts.
 - **2026-12-14 (promoted):** R-KB-15…19 promoted by the owner to the new ROADMAP milestone **KB6**
   (KB6.2, KB6.4, KB6.5, KB6.6, KB6.7), with the owner's own Library profile lens (KB6.1) and a
   clone of a listed repository as a project (KB6.3). Changes from orch: the branch gate doesn't

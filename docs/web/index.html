@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<!-- CONCEPT 4, "The Constellation / Under the hood": a hub-and-spoke canvas hero and a scroll-driven architecture tour for the skeptic who asks how it works and why to trust it. -->
+<html lang="en" class="nojs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ptyro: a daemon that holds your agents, a console that holds you</title>
+<meta name="description" content="How ptyro works, stage by stage: a daemon that owns every PTY and its own terminal emulator, hook-driven agent status, git worktrees, SQLite metadata apart from a local knowledge base, and scoped remote access. Rust, MIT.">
+<meta name="theme-color" content="#06080f">
+<meta property="og:title" content="ptyro: under the hood">
+<meta property="og:description" content="A daemon that holds your agents. A console that holds you. The architecture, the failure modes and the trust model, laid out.">
+<meta property="og:type" content="website">
+<link rel="canonical" href="https://nealhardesty.github.io/ptyro/web/">
+<meta property="og:url" content="https://nealhardesty.github.io/ptyro/web/">
+<meta property="og:image" content="https://nealhardesty.github.io/ptyro/web/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="ptyro: a daemon that holds your agents, a console that holds you">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="ptyro: under the hood">
+<meta name="twitter:description" content="A daemon that holds your agents. A console that holds you. The architecture, the failure modes and the trust model, laid out.">
+<meta name="twitter:image" content="https://nealhardesty.github.io/ptyro/web/assets/og.png">
+<link rel="icon" href="assets/ptyro-icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script>document.documentElement.className='js'</script>
+</head>
+<body>
+<div class="stars" aria-hidden="true"></div>
+<div class="aurora" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+<div class="progress" id="prog" aria-hidden="true"></div>
+
+<header class="top">
+  <a class="brand" href="#top"><img src="assets/ptyro-icon.svg" alt="" width="30" height="30">ptyro</a>
+  <nav aria-label="Sections">
+    <a href="#tour">architecture</a><a href="#survive">survives</a><a href="#how">signals</a><a href="#screens">screens</a><a href="#trust">trust</a><a href="#compare">compare</a><a class="keep" href="#install">install</a><a class="keep" href="https://github.com/nealhardesty/ptyro">source</a>
+  </nav>
+  <details class="menu" id="menu"><summary>menu</summary><div><a href="#tour">architecture</a><a href="#survive">survives</a><a href="#how">signals</a><a href="#screens">screens</a><a href="#trust">trust</a><a href="#compare">compare</a><a href="#install">install</a></div></details>
+</header>
+
+<main id="top">
+<section class="hero" aria-labelledby="h1">
+  <canvas id="hub" aria-label="Animated diagram: the ptyro daemon in the centre with agent sessions orbiting it. Packets of terminal bytes, status events and hook callbacks flow along the spokes. Drag a node, or hover it for what it is." role="img"></canvas>
+  <div class="copy">
+    <div class="eyebrow">ptyro &middot; pronounced TIE-roh</div>
+    <h1 id="h1"><em>The daemon</em> holds your agents.<span class="b">The console holds you.</span></h1>
+    <p class="lede">Claude Code, Codex, Antigravity and OpenCode each run in a PTY owned by one background process, in their own git worktree. Close the terminal, lose the SSH link, reboot: the work stays addressable, and resumable conversations come back. Here is exactly how, and why you can check it.</p>
+    <div class="cta"><a class="btn pri" href="#tour">Take the architecture tour</a><a class="btn" href="#install">Install</a><a class="btn" href="https://github.com/nealhardesty/ptyro">Read the source</a></div>
+  </div>
+  <div class="nodelist" id="nodelist" aria-label="Nodes in the diagram"></div>
+  <div class="legend" aria-hidden="false">
+    <span><b style="background:#4da3ff"></b>PTY bytes</span>
+    <span><b style="background:#3ddc84"></b>status events</span>
+    <span><b style="background:#ff7a45"></b>hook callbacks</span>
+    <span class="hint">Hover a node. Drag one; it settles back.</span>
+  </div>
+  <div class="tip" id="tip" role="status"></div>
+</section>
+
+<!-- ============ TOUR ============ -->
+<section class="tour" id="tour" aria-label="Architecture tour">
+  <div class="stick">
+    <div class="steps" id="steps">
+      <div class="stepnav" id="stepnav" role="group" aria-label="Tour stage"></div>
+
+      <article class="step" data-i="1">
+        <h3><small>STAGE 1 OF 7 &middot; CLIENTS</small>Everything you touch is a client.</h3>
+        <p>The TUI, every CLI command, the web app and your phone are thin views. None of them owns a process or a byte of agent state, so any of them can vanish without costing you a session.</p>
+        <div class="mdia" aria-hidden="true"><div class="row"><span class="chip c-b">TUI<small>ptyro</small></span><span class="chip c-b">CLI<small>ptyro &lt;cmd&gt; --json</small></span><span class="chip c-b">Web app<small>PWA</small></span><span class="chip c-b">Phone<small>push, approve</small></span></div></div>
+        <p class="ref">SPEC &sect;3.1</p><button type="button" class="thumb" data-lb="assets/shots/tui-home.webp" data-cap="The TUI Home screen"><img src="assets/shots/tui-home-720.webp" alt="ptyro Home screen: needs-you, left-hanging and working agents" loading="lazy" width="720" height="443"><span>Real screenshot. Click to enlarge.</span></button>
+      </article>
+      <article class="step" data-i="2">
+        <h3><small>STAGE 2 OF 7 &middot; THE WIRE</small>A Unix socket, speaking state.</h3>
+        <p>Local clients talk to the daemon over a Unix socket (directory <code>0700</code>, socket <code>0600</code>, the peer's uid checked on accept) using length-delimited MessagePack.</p>
+        <p>The protocol ships screen state (rows of styled runs), not raw bytes. A new client gets a keyframe at once; a slow one skips frames instead of buffering forever; a phone doesn't need a VT emulator.</p>
+        <div class="mdia" aria-hidden="true"><div class="row"><span class="chip c-b">TUI</span><span class="chip c-b">CLI</span></div><div class="arr">&darr; unix socket &middot; MessagePack</div><div class="row"><span class="chip c-o">daemon<small>screen state, not raw bytes</small></span></div></div>
+        <p class="ref">SPEC &sect;3.2, &sect;17</p>
+      </article>
+      <article class="step" data-i="3">
+        <h3><small>STAGE 3 OF 7 &middot; THE DAEMON</small>One process owns every PTY.</h3>
+        <p>Each session is an actor: PTY, then ptyro's own terminal emulator, then a row-versioned screen that clients subscribe to, then an optional recorder. Agents are direct children of the daemon, each in its own process group. No tmux underneath.</p>
+        <p>One binary holds the CLI, TUI, daemon and hook relay, so client and daemon never disagree about versions.</p>
+        <div class="mdia" aria-hidden="true"><div class="box"><div class="lab">ptyro daemon: one process, one binary</div><div class="row"><span class="chip ">supervisor</span><span class="chip ">status engine</span><span class="chip ">client hub</span></div><div class="lab">session actor, one per session</div><div class="row"><span class="chip c-b">PTY</span><span class="chip c-b">emulator</span><span class="chip c-b">screen</span><span class="chip c-b">recorder</span></div></div></div>
+        <p class="ref">SPEC &sect;3.1, &sect;3.2, &sect;4</p>
+      </article>
+      <article class="step" data-i="4">
+        <h3><small>STAGE 4 OF 7 &middot; ADAPTERS AND HOOKS</small>Status comes from the agent, not the pixels.</h3>
+        <p>An adapter per agent. Claude, Codex and Antigravity report through their own hooks, relayed by <code>ptyro hook</code>, and OpenCode through its event stream; high-confidence signals (process events, hooks, OSC 7501) are peers and the most recent wins.</p>
+        <p>Screen heuristics are the fallback only, shown with a visible low-confidence marker, never as certainty. <code>ptyro status --explain</code> lists the last signals and which one won.</p>
+        <div class="mdia" aria-hidden="true"><div class="row"><span class="chip c-g">claude</span><span class="chip c-g">codex</span><span class="chip c-g">agy</span><span class="chip c-g">opencode</span><span class="chip c-g">shell</span></div><div class="arr">&darr; ptyro hook (relay)</div><div class="row"><span class="chip c-o">permission</span><span class="chip c-o">stop</span><span class="chip c-o">error</span><span class="chip c-y">&rarr; status</span></div></div>
+        <p class="ref">SPEC &sect;9.2</p>
+      </article>
+      <article class="step" data-i="5">
+        <h3><small>STAGE 5 OF 7 &middot; DISK</small>One git worktree per task.</h3>
+        <p>A new task is a fresh branch and checkout named after it, <code>.env</code> files copied by <code>.worktreeinclude</code>, a trusted setup script run, then the agent started inside it. Agents cannot trample each other's files.</p>
+        <p>Removing a worktree refuses to lose unpushed work by default; <code>--force</code> asks twice. Setup scripts run only after you trust their fingerprint.</p>
+        <div class="mdia" aria-hidden="true"><div class="row"><span class="chip c-p">claude</span><span class="chip c-p">codex</span><span class="chip c-p">agy</span><span class="chip c-p">opencode</span></div><div class="arr">&darr; each in its own</div><div class="row"><span class="chip c-p">worktree<small>fix-login</small></span><span class="chip c-p">worktree<small>retry-upload</small></span><span class="chip c-p">worktree<small>add-docs</small></span></div></div>
+        <p class="ref">SPEC &sect;10, &sect;17</p>
+      </article>
+      <article class="step" data-i="6">
+        <h3><small>STAGE 6 OF 7 &middot; STORAGE</small>Metadata in one file. Contents, if any, in another.</h3>
+        <p><code>ptyro.db</code> (SQLite) holds metadata: sessions, status transitions, projects, devices. Terminal contents never go in it.</p>
+        <p>The knowledge base is a separate <code>kb.db</code>, <code>0600</code>, with its own writer thread so ingest never delays a status write. Everything enters through one function that redacts and stamps where it came from. Local to the machine, with no cloud service. Agents of the same profile can search it through the <code>recall</code> tool, and meaning search (off by default) downloads a small model once.</p>
+        <div class="mdia" aria-hidden="true"><div class="row"><span class="chip c-b">ptyro.db<small>SQLite, metadata only</small></span><span class="chip c-p">kb.db<small>separate file, 0600, local</small></span></div><div class="lab">two files, on purpose</div></div>
+        <p class="ref">SPEC &sect;14, &sect;25.4, &sect;25.5</p>
+      </article>
+      <article class="step" data-i="7">
+        <h3><small>STAGE 7 OF 7 &middot; REMOTE</small>Off until you turn it on.</h3>
+        <p><code>ptyro web on</code> starts an HTTPS server on this computer, or also your Tailscale network, or, if you choose, every interface (<code>remote.access</code>). <code>ptyro pair</code> prints a one-time QR (single use, ten minutes). Each device gets a scope: <code>read</code>, <code>approve</code>, <code>control</code> or <code>full</code>, enforced per request and per keystroke, revocable.</p>
+        <div class="mdia" aria-hidden="true"><div class="row"><span class="chip c-b">Phone<small>paired device</small></span></div><div class="arr">&darr; HTTPS, scope checked per request</div><div class="row"><span class="chip c-b">ptyro web on<small>off by default</small></span><span class="chip c-o">daemon</span></div><div class="row" style="margin-top:6px"><span class="chip c-g">read</span><span class="chip c-g">approve</span><span class="chip c-g">control</span><span class="chip c-g">full</span></div></div>
+        <p class="ref">SPEC &sect;16, &sect;17</p><button type="button" class="thumb" data-lb="assets/shots/web-sessions.webp" data-cap="The web app on a phone viewport"><img src="assets/shots/web-sessions-480.webp" alt="ptyro web app Sessions tab on a phone viewport with Allow and Deny buttons" loading="lazy" width="480" height="1039"><span>Real screenshot. Click to enlarge.</span></button>
+      </article>
+    </div>
+
+    <svg class="diagram" id="dia" viewBox="0 0 1000 640" role="img" aria-labelledby="diaT diaD" preserveAspectRatio="xMidYMid meet">
+      <title id="diaT">ptyro architecture</title>
+      <desc id="diaD">Clients connect over a Unix socket to the daemon, which owns PTYs and a terminal emulator, runs agent adapters with hook callbacks, starts agents in git worktrees, stores metadata in ptyro.db and knowledge in a separate kb.db, and optionally serves a web app to paired phones.</desc>
+      <defs><marker id="ah" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 0L8 4L0 8z" fill="#8e9bb4"/></marker></defs>
+
+      <!-- g1 clients -->
+      <g class="g" data-s="1" style="--glow:#4da3ffaa">
+        <rect class="box" x="30" y="24" width="140" height="54" rx="10" stroke="#4da3ff"/><text class="t-h" x="100" y="48" text-anchor="middle">TUI</text><text class="t-d" x="100" y="66" text-anchor="middle">ptyro</text>
+        <rect class="box" x="185" y="24" width="140" height="54" rx="10" stroke="#4da3ff"/><text class="t-h" x="255" y="48" text-anchor="middle">CLI</text><text class="t-d" x="255" y="66" text-anchor="middle">ptyro &lt;cmd&gt; --json</text>
+        <rect class="box" x="340" y="24" width="120" height="54" rx="10" stroke="#4da3ff"/><text class="t-h" x="400" y="48" text-anchor="middle">Web app</text><text class="t-d" x="400" y="66" text-anchor="middle">PWA</text>
+        <rect class="box" x="475" y="24" width="125" height="54" rx="10" stroke="#4da3ff"/><text class="t-h" x="537" y="48" text-anchor="middle">Phone</text><text class="t-d" x="537" y="66" text-anchor="middle">push, approve</text>
+      </g>
+      <!-- g2 wire -->
+      <g class="g" data-s="2" style="--glow:#ffd23faa">
+        <path class="flow" d="M100 78V170" stroke="#ffd23f" stroke-width="2" fill="none" marker-end="url(#ah)"/>
+        <path class="flow" d="M255 78V170" stroke="#ffd23f" stroke-width="2" fill="none" marker-end="url(#ah)"/>
+        <rect x="270" y="102" width="320" height="42" rx="8" fill="#0a0e17" stroke="#ffd23f"/>
+        <text class="t-h" x="430" y="120" text-anchor="middle" style="font-size:12.5px">unix socket &middot; MessagePack</text>
+        <text class="t-d" x="430" y="136" text-anchor="middle">screen state, not raw bytes</text>
+      </g>
+      <!-- g3 daemon -->
+      <g class="g" data-s="3" style="--glow:#ff7a45aa">
+        <rect x="30" y="170" width="570" height="228" rx="14" fill="#0d1320" stroke="#ff7a45" stroke-width="1.6"/>
+        <text class="t-h" x="48" y="194" fill="#ff7a45" style="fill:#ff9a6e">ptyro daemon</text><text class="t-d" x="150" y="194">one process, one binary</text>
+        <rect class="box" x="46" y="206" width="170" height="30" rx="7"/><text class="t-d" x="131" y="226" text-anchor="middle" style="fill:#dfe6f3">supervisor &middot; registry</text>
+        <rect class="box" x="226" y="206" width="170" height="30" rx="7"/><text class="t-d" x="311" y="226" text-anchor="middle" style="fill:#dfe6f3">status engine</text>
+        <rect class="box" x="406" y="206" width="180" height="30" rx="7"/><text class="t-d" x="496" y="226" text-anchor="middle" style="fill:#dfe6f3">client hub &middot; notifier</text>
+        <text class="t-d" x="48" y="262">session actor, one per session</text>
+        <rect class="box" x="46" y="270" width="84" height="32" rx="7" stroke="#4da3ff"/><text class="t-h" x="88" y="291" text-anchor="middle" style="font-size:13px">PTY</text>
+        <rect class="box" x="156" y="270" width="150" height="32" rx="7" stroke="#4da3ff"/><text class="t-h" x="231" y="291" text-anchor="middle" style="font-size:13px">own emulator</text>
+        <rect class="box" x="332" y="270" width="148" height="32" rx="7" stroke="#4da3ff"/><text class="t-h" x="406" y="291" text-anchor="middle" style="font-size:13px">row-versioned</text>
+        <rect class="box" x="506" y="270" width="80" height="32" rx="7" stroke="#4da3ff"/><text class="t-h" x="546" y="291" text-anchor="middle" style="font-size:13px">recorder</text>
+        <path d="M130 286H156M306 286H332M480 286H506" stroke="#4da3ff" stroke-width="1.6" marker-end="url(#ah)"/>
+      </g>
+      <!-- g4 adapters -->
+      <g class="g" data-s="4" style="--glow:#3ddc84aa">
+        <rect x="46" y="318" width="540" height="64" rx="9" fill="#0f1b17" stroke="#3ddc84"/>
+        <text class="t-h" x="60" y="340" style="fill:#7ff0ad">adapters</text>
+        <text class="t-d" x="130" y="340">claude &middot; codex &middot; antigravity &middot; opencode &middot; shell</text>
+        <rect x="60" y="348" width="170" height="26" rx="6" fill="#0a0e17" stroke="#ff7a45"/><text class="t-d" x="145" y="365" text-anchor="middle" style="fill:#ffb08f">ptyro hook (relay)</text>
+        <path class="flow" d="M230 361H300" stroke="#ff7a45" stroke-width="2" fill="none" marker-end="url(#ah)"/>
+        <text class="t-d" x="312" y="365" style="fill:#c9f5dc">permission, stop, error &rarr; status</text>
+      </g>
+      <!-- g5 agents + worktrees -->
+      <g class="g" data-s="5" style="--glow:#b57bffaa">
+        <path d="M82 398V420M200 398V420M318 398V420M436 398V420M545 398V420" stroke="#8e9bb4" stroke-width="1.5" marker-end="url(#ah)"/>
+        <g class="t-d">
+        <rect class="box" x="30" y="422" width="104" height="38" rx="8" stroke="#b57bff"/><text class="t-h" x="82" y="446" text-anchor="middle" style="font-size:12.5px">claude</text>
+        <rect class="box" x="148" y="422" width="104" height="38" rx="8" stroke="#b57bff"/><text class="t-h" x="200" y="446" text-anchor="middle" style="font-size:12.5px">codex</text>
+        <rect class="box" x="266" y="422" width="104" height="38" rx="8" stroke="#b57bff"/><text class="t-h" x="318" y="446" text-anchor="middle" style="font-size:12.5px">agy</text>
+        <rect class="box" x="384" y="422" width="104" height="38" rx="8" stroke="#b57bff"/><text class="t-h" x="436" y="446" text-anchor="middle" style="font-size:12.5px">opencode</text>
+        <rect class="box" x="502" y="422" width="98" height="38" rx="8" stroke="#b57bff"/><text class="t-h" x="551" y="446" text-anchor="middle" style="font-size:12.5px">shell</text>
+        </g>
+        <path d="M82 460V486M200 460V486M318 460V486M436 460V486" stroke="#8e9bb4" stroke-dasharray="3 4"/>
+        <rect x="30" y="488" width="104" height="52" rx="8" fill="#171227" stroke="#b57bff" stroke-dasharray="4 3"/><text class="t-d" x="82" y="508" text-anchor="middle" style="fill:#dcc6ff">worktree</text><text class="t-d" x="82" y="526" text-anchor="middle">fix-login</text>
+        <rect x="148" y="488" width="104" height="52" rx="8" fill="#171227" stroke="#b57bff" stroke-dasharray="4 3"/><text class="t-d" x="200" y="508" text-anchor="middle" style="fill:#dcc6ff">worktree</text><text class="t-d" x="200" y="526" text-anchor="middle">retry-upload</text>
+        <rect x="266" y="488" width="104" height="52" rx="8" fill="#171227" stroke="#b57bff" stroke-dasharray="4 3"/><text class="t-d" x="318" y="508" text-anchor="middle" style="fill:#dcc6ff">worktree</text><text class="t-d" x="318" y="526" text-anchor="middle">flaky-test</text>
+        <rect x="384" y="488" width="104" height="52" rx="8" fill="#171227" stroke="#b57bff" stroke-dasharray="4 3"/><text class="t-d" x="436" y="508" text-anchor="middle" style="fill:#dcc6ff">worktree</text><text class="t-d" x="436" y="526" text-anchor="middle">add-docs</text>
+        <text class="t-d" x="30" y="572">each: own branch, own checkout, own process group</text>
+        <text class="t-d" x="30" y="592">illustrative names &middot; removal refuses by default; --force asks twice</text>
+      </g>
+      <!-- g6 storage -->
+      <g class="g" data-s="6" style="--glow:#b57bffaa">
+        <path d="M600 300H640" stroke="#4da3ff" stroke-width="1.8" marker-end="url(#ah)"/>
+        <path d="M600 372H620V476H640" stroke="#b57bff" stroke-width="1.8" fill="none" marker-end="url(#ah)"/>
+        <rect x="640" y="240" width="330" height="132" rx="12" fill="#0e1830" stroke="#4da3ff" stroke-width="1.5"/>
+        <text class="t-h" x="658" y="266" style="fill:#8cc3ff">ptyro.db</text><text class="t-d" x="740" y="266">SQLite &middot; metadata</text>
+        <text class="t-d" x="658" y="292">sessions, status transitions,</text><text class="t-d" x="658" y="310">projects, devices (hashed tokens)</text>
+        <text class="t-d" x="658" y="338" style="fill:#ffb08f">never terminal contents</text>
+        <text class="t-d" x="658" y="356" style="fill:#ffb08f">never the knowledge base's text</text>
+        <rect x="640" y="404" width="330" height="150" rx="12" fill="#1a1230" stroke="#b57bff" stroke-width="1.5"/>
+        <text class="t-h" x="658" y="430" style="fill:#d6b7ff">kb.db</text><text class="t-d" x="720" y="430">separate file &middot; 0600 &middot; local</text>
+        <text class="t-d" x="658" y="456">own writer thread; WAL; secure_delete</text>
+        <text class="t-d" x="658" y="474">one ingest function: redact + provenance</text>
+        <text class="t-d" x="658" y="492">turns, one line per tool, cards, notes</text>
+        <text class="t-d" x="658" y="518" style="fill:#ffb08f">never thinking, never tool output</text>
+        <text class="t-d" x="658" y="536">shell output only if kb.shell = "output"</text>
+        <path d="M805 372V404" stroke="#ffd23f" stroke-dasharray="3 3"/><text class="t-d" x="815" y="392" style="fill:#ffd23f">two files, on purpose</text>
+      </g>
+      <!-- g7 remote -->
+      <g class="g" data-s="7" style="--glow:#4da3ffaa">
+        <path class="flow" d="M600 51H640" stroke="#4da3ff" stroke-width="2" fill="none"/>
+        <rect x="640" y="20" width="330" height="164" rx="12" fill="#0e1830" stroke="#4da3ff" stroke-width="1.5"/>
+        <text class="t-h" x="658" y="46" style="fill:#8cc3ff">ptyro web on</text><text class="t-d" x="768" y="46">off by default &middot; HTTPS</text>
+        <rect x="658" y="60" width="62" height="62" rx="6" fill="#e6ebf4"/><g fill="#0a0e17"><rect x="664" y="66" width="18" height="18"/><rect x="696" y="66" width="18" height="18"/><rect x="664" y="98" width="18" height="18"/><rect x="690" y="92" width="8" height="8"/><rect x="702" y="104" width="12" height="12"/></g>
+        <text class="t-d" x="732" y="78">pairing QR</text><text class="t-d" x="732" y="94">single use, 10 min</text><text class="t-d" x="732" y="110">local only</text>
+        <g class="t-d"><rect x="658" y="134" width="54" height="22" rx="11" fill="#0a0e17" stroke="#3ddc84"/><text x="685" y="149" text-anchor="middle">read</text>
+        <rect x="718" y="134" width="70" height="22" rx="11" fill="#0a0e17" stroke="#3ddc84"/><text x="753" y="149" text-anchor="middle">approve</text>
+        <rect x="794" y="134" width="68" height="22" rx="11" fill="#0a0e17" stroke="#3ddc84"/><text x="828" y="149" text-anchor="middle">control</text>
+        <rect x="868" y="134" width="48" height="22" rx="11" fill="#0a0e17" stroke="#3ddc84"/><text x="892" y="149" text-anchor="middle">full</text></g>
+        <text class="t-d" x="658" y="174">device scopes, revocable</text>
+        <path class="flow" d="M700 184V212H600" stroke="#4da3ff" stroke-width="2" fill="none" marker-end="url(#ah)"/>
+      </g>
+    </svg>
+  </div>
+</section>
+
+<!-- ============ SURVIVES ============ -->
+<section class="sec" id="survive" aria-labelledby="sv">
+  <div class="wrap">
+    <div class="kick">Failure modes</div>
+    <h2 id="sv">What survives what.</h2>
+    <p class="sub">The daemon is the point of the design, so most of the interesting events happen to everything except the agents. The last row is the one with a catch, and it is stated plainly.</p>
+    <div class="tablewrap" role="region" aria-label="Survival matrix" tabindex="0">
+    <table>
+      <thead><tr><th scope="col">Event</th><th scope="col">Agents and sessions</th><th scope="col">What you do</th></tr></thead>
+      <tbody>
+        <tr><td>Detach<kbd>Ctrl-Q d</kbd></td><td><span class="ok">&#9679; Keep running.</span> The daemon never noticed you left.</td><td>Reattach. You get a fresh keyframe of the screen, not a replay.</td></tr>
+        <tr><td>Terminal closed</td><td><span class="ok">&#9679; Keep running.</span> The TUI was only a client.</td><td>Open any terminal and run <code>ptyro</code>.</td></tr>
+        <tr><td>SSH drops<kbd>ptyro --remote me@workbox</kbd></td><td><span class="ok">&#9679; Keep running.</span> Only that client died; the daemon is on the other machine.</td><td>Log back in and reattach.</td></tr>
+        <tr><td>Daemon live upgrade<kbd>ptyro daemon upgrade</kbd></td><td><span class="ok">&#9679; Keep running.</span> The daemon <code>execve</code>s the new binary at the same pid, so the agents are still its children. PTY fds, the listening socket and emulator state cross in a versioned handoff image.</td><td>Nothing; clients reconnect with backoff and get keyframes. If the image fails validation, the previous binary (<code>daemon.prev</code>) is re-executed instead.</td></tr>
+        <tr><td>Reboot, or daemon crash</td><td><span class="dm">&#9790; Processes end; resumable conversations don't.</span> Sessions whose adapter can resume and whose conversation id is known come back dormant. The rest are recorded as lost. Worktrees on disk are reconciled, never auto-pruned.</td><td>Press &#9166; on a dormant session to resume the same conversation. <code>restore_on_start = "resume"</code> relaunches them, three at a time.</td></tr>
+      </tbody>
+    </table>
+    </div>
+  </div>
+</section>
+
+<!-- ============ HOW IT KNOWS ============ -->
+<section class="sec" id="how" aria-labelledby="hw">
+  <div class="wrap">
+    <div class="kick">Three more diagrams</div>
+    <h2 id="hw">How it knows, and what it remembers.</h2>
+    <p class="sub">Three flows worth reading in ten seconds each: how status is decided, what the knowledge base keeps, and how a phone reaches a session.</p>
+    <div class="two">
+      <figure>
+        <svg class="mini" viewBox="0 0 500 330" role="img" aria-labelledby="f1t f1d">
+          <title id="f1t">Status signal precedence</title><desc id="f1d">Six signal sources from process events down to the screen activity heuristic, merged into one status and an attention queue.</desc>
+          <defs><marker id="a2" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 0L8 4L0 8z" fill="#8e9bb4"/></marker></defs>
+          <g>
+          <rect class="box" x="14" y="14" width="270" height="34" rx="7" stroke="#3ddc84"/><text x="26" y="35">1  process events (exit, spawn fail)</text>
+          <rect class="box" x="14" y="56" width="270" height="34" rx="7" stroke="#3ddc84"/><text x="26" y="77">2  agent hooks (carry conversation id)</text>
+          <rect class="box" x="14" y="98" width="270" height="34" rx="7" stroke="#3ddc84"/><text x="26" y="119">3  OSC 7501 (state=blocked:kind=permission)</text>
+          <rect class="box" x="14" y="140" width="270" height="34" rx="7" stroke="#ffd23f"/><text x="26" y="161">4  title parsing</text>
+          <rect class="box" x="14" y="182" width="270" height="34" rx="7" stroke="#ffd23f"/><text x="26" y="203">5  OSC 9 / 777 / bell</text>
+          <rect class="box" x="14" y="224" width="270" height="34" rx="7" stroke="#ff7a45" stroke-dasharray="4 3"/><text x="26" y="245">6  output heuristic (marked low)</text>
+          </g>
+          <path d="M290 31H324V160" stroke="#3ddc84" fill="none"/><path d="M290 73H318V160H340" stroke="#3ddc84" fill="none"/><path d="M290 115H312V160H340" stroke="#3ddc84" fill="none" marker-end="url(#a2)"/>
+          <path d="M290 157H340M290 199H316V170H340" stroke="#ffd23f" fill="none" stroke-dasharray="3 3"/><path d="M290 241H306V176H340" stroke="#ff7a45" fill="none" stroke-dasharray="3 3"/>
+          <rect x="342" y="120" width="144" height="86" rx="10" fill="#161d2c" stroke="#ff7a45" stroke-width="1.5"/>
+          <text x="414" y="146" text-anchor="middle" style="font-weight:600">status</text><text class="t-d" x="414" y="164" text-anchor="middle">&#9679; &#9888; &#9675; &#10003; &#10007; &#9790;</text><text class="t-d" x="414" y="182" text-anchor="middle">then &#9873; needs you</text><text class="t-d" x="414" y="198" text-anchor="middle">jump: Ctrl-Q a</text>
+          <text class="t-d" x="14" y="284">1 to 3 are peers: the most recent wins.</text>
+          <text class="t-d" x="14" y="302">4 to 6 only speak after 5 quiet minutes (stale_after).</text>
+          <text class="t-d" x="14" y="320">A missed hook can't freeze a state.</text>
+        </svg>
+        <figcaption>Signal precedence, from SPEC &sect;9.2. Denying a permission fires no hook at all, which is why the peers rule exists.</figcaption>
+      </figure>
+      <figure>
+        <svg class="mini" viewBox="0 0 500 330" role="img" aria-labelledby="f2t f2d">
+          <title id="f2t">Knowledge base flow</title><desc id="f2d">Sources feed one ingest function that redacts and stamps provenance, writing to kb.db on this computer, searched by recall and exposed to agents of the same profile.</desc>
+          <g><rect class="box" x="14" y="16" width="150" height="30" rx="7" stroke="#b57bff"/><text x="26" y="36">agent sessions</text>
+          <rect class="box" x="14" y="56" width="150" height="30" rx="7" stroke="#b57bff"/><text x="26" y="76">notes, remember</text>
+          <rect class="box" x="14" y="96" width="150" height="30" rx="7" stroke="#b57bff"/><text x="26" y="116">files, commits</text>
+          <rect class="box" x="14" y="136" width="150" height="30" rx="7" stroke="#b57bff"/><text x="26" y="156">shell commands</text></g>
+          <path d="M166 31H176V100M166 71H176M166 111H176M166 151H176V120" stroke="#b57bff" fill="none"/>
+          <rect x="178" y="60" width="130" height="80" rx="10" fill="#161d2c" stroke="#ffd23f" stroke-width="1.5"/>
+          <text x="243" y="86" text-anchor="middle" style="font-weight:600">ingest()</text><text class="t-d" x="243" y="106" text-anchor="middle">redact, then store,</text><text class="t-d" x="243" y="122" text-anchor="middle">stamp provenance</text>
+          <path d="M310 100H340" stroke="#ffd23f" stroke-width="1.8" marker-end="url(#a2)"/>
+          <rect x="342" y="60" width="144" height="80" rx="10" fill="#1a1230" stroke="#b57bff" stroke-width="1.5"/>
+          <text x="414" y="86" text-anchor="middle" style="font-weight:600">kb.db</text><text class="t-d" x="414" y="106" text-anchor="middle">this computer only</text><text class="t-d" x="414" y="122" text-anchor="middle">0600, forgettable</text>
+          <path d="M414 142V196" stroke="#4da3ff" stroke-width="1.8" marker-end="url(#a2)"/>
+          <rect x="300" y="198" width="186" height="48" rx="10" class="box" stroke="#4da3ff"/><text x="393" y="220" text-anchor="middle" style="font-weight:600">ptyro recall</text><text class="t-d" x="393" y="236" text-anchor="middle">words, and meaning if on</text>
+          <path d="M298 222H220" stroke="#4da3ff" stroke-width="1.8" marker-end="url(#a2)"/>
+          <rect x="14" y="198" width="204" height="48" rx="10" class="box" stroke="#3ddc84"/><text x="116" y="220" text-anchor="middle" style="font-weight:600">agents: recall, remember</text><text class="t-d" x="116" y="236" text-anchor="middle">same profile only</text>
+          <text class="t-d" x="14" y="284">Not kept: thinking, tool output, private sessions.</text>
+          <text class="t-d" x="14" y="302">No source writes rows of its own; all go through ingest().</text>
+          <text class="t-d" x="14" y="320">kb.db stays here; no cloud.</text>
+        </svg>
+        <figcaption>Knowledge base flow, from SPEC &sect;25. Terminal contents never touch <code>ptyro.db</code>.</figcaption>
+      </figure>
+    </div>
+    <figure style="margin-top:20px">
+      <svg class="mini" viewBox="0 0 1000 250" role="img" aria-labelledby="f3t f3d">
+        <title id="f3t">Phone and remote path</title><desc id="f3d">A phone reaches the ptyro web server over Tailscale or localhost (or every interface, if remote.access is set to open) using a paired device token; scope is checked on every request; the daemon owns the sessions. Push notifications travel the other way, end to end encrypted.</desc>
+        <defs><marker id="a3" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 0L8 4L0 8z" fill="#8e9bb4"/></marker></defs>
+        <rect class="box" x="20" y="60" width="160" height="90" rx="12" stroke="#4da3ff"/><text x="100" y="95" text-anchor="middle" style="font-weight:600;font-size:15px">Phone / browser</text><text class="t-d" x="100" y="116" text-anchor="middle" style="font-size:12px">paired device token</text><text class="t-d" x="100" y="134" text-anchor="middle" style="font-size:12px">scope: read..full</text>
+        <path d="M182 90H262" stroke="#4da3ff" stroke-width="2" marker-end="url(#a3)"/><text class="t-d" x="222" y="80" text-anchor="middle" style="font-size:12px">HTTPS</text>
+        <rect class="box" x="264" y="40" width="170" height="130" rx="12" stroke="#ffd23f"/><text x="349" y="70" text-anchor="middle" style="font-weight:600;font-size:15px">Tailscale</text><text class="t-d" x="349" y="92" text-anchor="middle" style="font-size:12px">or localhost, per</text><text class="t-d" x="349" y="110" text-anchor="middle" style="font-size:12px">remote.access</text><text class="t-d" x="349" y="130" text-anchor="middle" style="font-size:12px">no ptyro relay</text><text class="t-d" x="349" y="148" text-anchor="middle" style="font-size:12px">or account</text>
+        <path d="M436 90H516" stroke="#4da3ff" stroke-width="2" marker-end="url(#a3)"/>
+        <rect class="box" x="518" y="40" width="190" height="130" rx="12" stroke="#4da3ff"/><text x="613" y="70" text-anchor="middle" style="font-weight:600;font-size:15px">ptyro web on</text><text class="t-d" x="613" y="92" text-anchor="middle" style="font-size:12px">off by default</text><text class="t-d" x="613" y="114" text-anchor="middle" style="font-size:12px">token checked, hashed</text><text class="t-d" x="613" y="132" text-anchor="middle" style="font-size:12px">scope per request</text><text class="t-d" x="613" y="150" text-anchor="middle" style="font-size:12px">and per keystroke</text>
+        <path d="M710 90H790" stroke="#4da3ff" stroke-width="2" marker-end="url(#a3)"/>
+        <rect x="792" y="40" width="188" height="130" rx="12" fill="#161d2c" stroke="#ff7a45" stroke-width="1.5"/><text x="886" y="70" text-anchor="middle" style="font-weight:600;font-size:15px">daemon</text><text class="t-d" x="886" y="96" text-anchor="middle" style="font-size:12px">owns the PTYs</text><text class="t-d" x="886" y="114" text-anchor="middle" style="font-size:12px">Allow / Deny names its</text><text class="t-d" x="886" y="132" text-anchor="middle" style="font-size:12px">prompt: stale answers</text><text class="t-d" x="886" y="150" text-anchor="middle" style="font-size:12px">are refused</text>
+        <path d="M886 172V215H100V152" stroke="#3ddc84" stroke-width="1.8" fill="none" stroke-dasharray="5 5" marker-end="url(#a3)"/><text class="t-d" x="500" y="236" text-anchor="middle" style="font-size:12px">Web Push via your browser's push service, end-to-end encrypted: "agent blocked on a permission prompt"</text>
+        <text class="t-d" x="613" y="30" text-anchor="middle" style="font-size:12px">pairing: local only, one-time QR, 10 minutes</text>
+      </svg>
+      <figcaption>The phone path, from SPEC &sect;16 and &sect;17. Remote actions are written to the event log; revoking a device closes its live connections.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="sec" id="screens" aria-labelledby="sc"><div class="wrap">
+  <div class="kick">The clients, for real</div>
+  <h2 id="sc">What the thin clients look like.</h2>
+  <p class="sub">Real ptyro 0.0.109 output; the agents in every shot are scripted fakes (<code>ptyro fake-agent</code>) in an isolated home with demo repositories. Click to enlarge.</p>
+  <div class="gallery"><figure class="shot"><button type="button" data-lb="assets/shots/tui-home.webp" data-cap="Home screen (TUI): Mission Control: what needs you, what is hanging, what is working."><img src="assets/shots/tui-home-720.webp" alt="Real ptyro screenshot: Home screen (TUI)" loading="lazy" width="720" height="443"></button><figcaption><strong>Home screen (TUI).</strong> Mission Control: what needs you, what is hanging, what is working.<span class="rn">real ptyro 0.0.109 output; agents are scripted fakes</span></figcaption></figure><figure class="shot"><button type="button" data-lb="assets/shots/tui-sidebar.webp" data-cap="Sidebar and a blocked prompt (TUI): Worktrees and sessions on the left, an agent waiting on a permission prompt on the right."><img src="assets/shots/tui-sidebar-720.webp" alt="Real ptyro screenshot: Sidebar and a blocked prompt (TUI)" loading="lazy" width="720" height="443"></button><figcaption><strong>Sidebar and a blocked prompt (TUI).</strong> Worktrees and sessions on the left, an agent waiting on a permission prompt on the right.<span class="rn">real ptyro 0.0.109 output; agents are scripted fakes</span></figcaption></figure><figure class="shot tall"><button type="button" data-lb="assets/shots/web-sessions.webp" data-cap="Sessions tab on a phone viewport (web): Allow and Deny from a 390 px wide screen."><img src="assets/shots/web-sessions-480.webp" alt="Real ptyro screenshot: Sessions tab on a phone viewport (web)" loading="lazy" width="480" height="1039"></button><figcaption><strong>Sessions tab on a phone viewport (web).</strong> Allow and Deny from a 390 px wide screen.<span class="rn">real ptyro 0.0.109 output; agents are scripted fakes</span></figcaption></figure><figure class="shot"><button type="button" data-lb="assets/shots/cli-status.webp" data-cap="ptyro status and ptyro home (CLI): The same state from the command line."><img src="assets/shots/cli-status-720.webp" alt="Real ptyro screenshot: ptyro status and ptyro home (CLI)" loading="lazy" width="720" height="593"></button><figcaption><strong>ptyro status and ptyro home (CLI).</strong> The same state from the command line.<span class="rn">real ptyro 0.0.109 output; agents are scripted fakes</span></figcaption></figure><figure class="shot"><button type="button" data-lb="assets/shots/cli-recall.webp" data-cap="ptyro recall (CLI): Searching past sessions and notes."><img src="assets/shots/cli-recall-720.webp" alt="Real ptyro screenshot: ptyro recall (CLI)" loading="lazy" width="720" height="424"></button><figcaption><strong>ptyro recall (CLI).</strong> Searching past sessions and notes.<span class="rn">real ptyro 0.0.109 output; agents are scripted fakes</span></figcaption></figure><figure class="shot"><button type="button" data-lb="assets/shots/web-home.webp" data-cap="Home tab (web): The web app on a desktop."><img src="assets/shots/web-home-720.webp" alt="Real ptyro screenshot: Home tab (web)" loading="lazy" width="720" height="450"></button><figcaption><strong>Home tab (web).</strong> The web app on a desktop.<span class="rn">real ptyro 0.0.109 output; agents are scripted fakes</span></figcaption></figure><figure class="shot"><button type="button" data-lb="assets/shots/web-terminal.webp" data-cap="A session in the browser (web): A real terminal, with the permission banner."><img src="assets/shots/web-terminal-720.webp" alt="Real ptyro screenshot: A session in the browser (web)" loading="lazy" width="720" height="450"></button><figcaption><strong>A session in the browser (web).</strong> A real terminal, with the permission banner.<span class="rn">real ptyro 0.0.109 output; agents are scripted fakes</span></figcaption></figure><figure class="shot"><button type="button" data-lb="assets/shots/web-settings.webp" data-cap="Configuration panel (web): Every option is editable here and in the TUI."><img src="assets/shots/web-settings-720.webp" alt="Real ptyro screenshot: Configuration panel (web)" loading="lazy" width="720" height="450"></button><figcaption><strong>Configuration panel (web).</strong> Every option is editable here and in the TUI.</figcaption></figure></div>
+</div></section>
+
+<!-- ============ TRUST ============ -->
+<section class="sec" id="trust" aria-labelledby="tr">
+  <div class="wrap">
+    <div class="kick">Why trust it</div>
+    <h2 id="tr">Checkable, not asserted.</h2>
+    <p class="sub">ptyro runs next to your code and your credentials, so the honest answer to "why should I trust it?" is a list of things you can verify, and a list of what it does not promise.</p>
+    <div class="grid">
+      <div class="card"><h3><i style="background:#ff7a45"></i>What it never keeps</h3>
+        <ul><li>Terminal contents in any database.</li><li>An agent's thinking, or what a tool printed, in the knowledge base.</li><li>Private sessions and unrecorded ones (logins).</li><li>A shell command's output, unless you set <code>kb.shell = "output"</code>.</li><li>Credentials for your agents: it uses the agents' own logins.</li></ul></div>
+      <div class="card"><h3><i style="background:#b57bff"></i>Secrets redaction</h3>
+        <p>Token shapes (<code>sk-</code>, <code>ghp_</code>, <code>AKIA</code>, JWTs, PEM blocks), the word after <code>Bearer</code>, <code>password=</code> style values, URL passwords, your profile's exact secrets, plus your own regexes. A file with over 25 hits is skipped whole; <code>.env*</code>, keys and <code>.ssh/</code> are on a never list.</p>
+        <p><strong>It is a net, not a proof.</strong> A secret in no known shape gets through, which is why the file is <code>0600</code> and <code>kb forget</code> really deletes.</p></div>
+      <div class="card"><h3><i style="background:#4da3ff"></i>Device scopes</h3>
+        <p>Remote is off by default. Devices get 256-bit tokens stored hashed and compared in constant time. Pairing is local and one-time. Ten failures lock out. Revoking closes live connections. Remote actions land in the event log; the app ships a strict CSP and no third-party code.</p>
+        <p>ptyro refuses these to an agent it can place in a session: answering a prompt, pairing a device, trusting a script. A process that escapes placement (<code>setsid</code> tricks, <code>ssh localhost</code>) is treated as you; see the boundary.</p></div>
+      <div class="card"><h3><i style="background:#ffd23f"></i>The honest boundary</h3>
+        <p>The security boundary is your OS user. Those rules defend against an agent's mistake or a prompt injection, not against code running as you, and the placement check fails open for a process it cannot trace to a session. Scripts run as you, outside any agent sandbox. It is documented in SPEC &sect;17, not hand-waved.</p></div>
+      <div class="card"><h3><i style="background:#3ddc84"></i>Release provenance</h3>
+        <p>Each release ships <code>SHA256SUMS</code>, signed build provenance, and a CycloneDX software bill of materials. The install script checks the sums, and the provenance when <code>gh</code> is present. macOS binaries aren't notarized; the install script handles that.</p></div>
+      <div class="card"><h3><i style="background:#ff7a45"></i>Open code, tested hard</h3>
+        <p>Rust, MIT licensed, and the workspace lints deny <code>unsafe</code> (with one justified exception for PTY code). Tests include golden screens from recorded real agent captures, a scriptable fake agent driving a real daemon, and headless end-to-end TUI runs.</p></div>
+    </div>
+<pre class="term"><span class="c"># verify a release yourself</span>
+<span class="p">$</span> shasum -a 256 -c SHA256SUMS --ignore-missing
+<span class="p">$</span> gh attestation verify ptyro-&lt;version&gt;-&lt;target&gt;.tar.gz --repo nealhardesty/ptyro
+<span class="c"># abuse it yourself</span>
+<span class="p">$</span> make fuzz-smoke     <span class="c"># mutation-fuzz every target for FUZZ_SECONDS each (CI runs this)</span>
+<span class="p">$</span> make fuzz           <span class="c"># coverage-guided cargo-fuzz, e.g. TARGET=emulator</span>
+<span class="p">$</span> make soak           <span class="c"># fake agents + shells + a live upgrade every N s; leak, stuck, lag checks</span></pre>
+  </div>
+</section>
+
+
+<!-- ============ COMPARE ============ -->
+<section class="sec" id="compare" aria-labelledby="cp"><div class="wrap">
+  <div class="kick">Compare</div>
+  <h2 id="cp">ptyro next to the field, as of <span id="asof">2026-12-16</span>.</h2>
+  <p class="sub">The nearest terminal-native tool is herdr, so it is the headline comparator; on phone access the closest rival is T3 Code, and it is in the matrix too. Facts were read on the as-of date, from primary sources wherever possible (each source is marked below). Different tools solve different problems, and for several people the right answer is not ptyro.</p>
+  <noscript><p class="note">The comparison matrix is built by JavaScript. Read it without scripts as <a href="https://github.com/nealhardesty/ptyro/blob/master/docs/web/assets/compare.md">compare.md on GitHub</a>.</p></noscript>
+  <div class="note" id="fair"></div>
+  <h3 class="h3">ptyro and herdr, side by side</h3>
+  <div class="two" id="vs"></div>
+  <h3 class="h3">Feature matrix</h3>
+  <div class="filters" id="filters" role="group" aria-label="Filter the matrix">
+    <label class="sr" for="q">Search features</label><input id="q" type="search" placeholder="Search features">
+    <div id="groups"></div>
+  </div>
+  <div class="legendrow" aria-label="Legend"><span><b class="g yes">&#10003;</b> yes</span><span><b class="g partial">&#9680;</b> partial</span><span><b class="g no">&#10007;</b> no</span><span><b class="g unknown">?</b> unknown: not found in the docs read, <em>not</em> "lacks"</span></div>
+  <div class="tablewrap mx" id="mxwrap" role="region" aria-label="Feature matrix, scrolls horizontally" tabindex="0"><table class="cmp" id="mx"></table></div>
+  <p class="ref" style="color:var(--dim);font:12px var(--mono);margin-top:8px">Click a feature for the notes behind its cells.</p>
+  <div class="two win">
+    <div class="card shine"><h3><i style="background:#3ddc84"></i>Where ptyro shines (with caveats)</h3><div id="shines"></div></div>
+    <div class="card shine others"><h3><i style="background:#ff7a45"></i>Where others win</h3><div id="others"></div></div>
+  </div>
+  <div class="card" style="margin-top:16px"><h3><i style="background:#ffd23f"></i>Where ptyro is weaker or has gaps</h3><ul id="gaps" class="cols"></ul></div>
+  <details class="src"><summary>Sources and confidence</summary><p>[V] primary source read on the as-of date, [S] secondary. Star counts are from the GitHub API that day and measure attention, not quality.</p><div id="srcs"></div></details>
+</div></section>
+
+<!-- ============ INSTALL ============ -->
+<section class="sec" id="install" aria-labelledby="in">
+  <div class="wrap">
+    <div class="kick">Install</div>
+    <h2 id="in">Three ways in. Linux, macOS, WSL2.</h2>
+    <div class="install">
+      <div class="cmd"><label>script</label><code id="c1">curl -fsSL https://github.com/nealhardesty/ptyro/releases/latest/download/install.sh | sh</code><button type="button" data-c="c1">Copy</button></div>
+      <div class="cmd"><label>brew</label><code id="c2">brew install nealhardesty/ptyro/ptyro</code><button type="button" data-c="c2">Copy</button></div>
+      <div class="cmd"><label>cargo</label><code id="c3">cargo install --locked --git https://github.com/nealhardesty/ptyro ptyro</code><button type="button" data-c="c3">Copy</button></div>
+    </div>
+    <p class="sub" style="margin-top:20px">Then <code>cd</code> into a repository and run <code>ptyro</code>. <code>ptyro setup</code> installs agents and logs you in; <code>ptyro doctor</code> checks the rest.</p>
+    <p style="margin-top:24px"><a class="btn pri" href="https://github.com/nealhardesty/ptyro">GitHub repository</a> <a class="btn" href="https://github.com/nealhardesty/ptyro/blob/master/README.md">README</a> <a class="btn" href="https://github.com/nealhardesty/ptyro/blob/master/SPEC.md">SPEC.md</a></p>
+  </div>
+</section>
+</main>
+
+<section class="wrap" aria-label="Status" style="padding-bottom:50px"><div class="status"><strong>About this project.</strong> ptyro is a personal project under heavy active development; day-to-day use so far is mainly Claude Code on Linux, and the phone app has not yet been run on a real phone. It is 0.0.x software, so your mileage may vary, and bug reports are welcome on <a href="https://github.com/nealhardesty/ptyro/issues">GitHub</a>.</div></section>
+<footer>
+  <div class="wrap">
+    <div><img src="assets/ptyro-logo.svg" alt="ptyro logo" width="180" height="60" style="height:60px;width:auto;border-radius:8px"></div>
+    <div><p>MIT licensed. Written in Rust.</p>
+    <p>ptyro is independent and is not affiliated with or endorsed by Anthropic, OpenAI, Google or any other company. Product names belong to their owners. Diagram node and worktree names are illustrative.</p></div>
+  </div>
+</footer>
+<dialog id="lb" aria-label="Screenshot"><button type="button" id="lbx" aria-label="Close">&times;</button><img id="lbi" alt=""><p id="lbc"></p></dialog>
+<script src="compare-data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
