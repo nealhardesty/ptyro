@@ -207,7 +207,8 @@ parallel researchers, the authenticated `gh` CLI and the web; detail in the segm
      Ona's acquisition by OpenAI has no closing announcement [U]; `kimi-cli` was archived for a
      successor (G11-G16).
    - The durable claim is not "ptyro will outlive them" but that local ownership of sessions,
-     export, no account and no vendor relay are real selling points when a cloud-only product can
+     export, no account and no ptyro-run relay (web push still goes through the browser's push service, and
+     `remote.access` can be set to open) are real selling points when a cloud-only product can
      close in a year.
 2. **The "agent status through the terminal" lane closed fast, from the outside in.** The OSC 7501
    spec is still rev 0.4 (2026-10-10), yet **tmux master** now exposes it as formats and forwards
@@ -254,7 +255,7 @@ parallel researchers, the authenticated `gh` CLI and the web; detail in the segm
 9. **What still differs.** A real terminal and PTY for arbitrary programs (T3, Paseo, Happy and
    TaroBird are thread UIs over structured protocols); identity profiles (none of the new entrants
    shows them); CLI, TUI and web parity enforced in CI; refusing to lose work; a local knowledge
-   base tied to the host; and no account or relay on the easy path. Claims stay phrased as "found
+   base tied to the host; and no account and no ptyro-run relay on the easy path (web push uses the browser's push service). Claims stay phrased as "found
    none in the docs read".
 10. **Open in the other direction.** cmux 2.0's website says background processes survive quitting
     the app while its repo README says they do not (C1): until re-tested, say ptyro's sessions
@@ -1101,7 +1102,7 @@ No ratified OSC registry exists yet (the freedesktop terminal-wg issue is open [
 - **Weaknesses:** Electron/TS; terminal fidelity likely lower [U]; no per-workspace identity profiles found.
 - **Ideas:** **`ptyro --host <target>` for every verb** (R-REM-01); **permission-policy hook** (stdin JSON → allow/deny/ask) before a human is asked (R-SEC-03); README positioning vs Paseo.
 - **Update [V 2026-11-11]:** 23,812★; v0.15.4 (2026-11-10), v0.16.0-beta.1 the same day (https://github.com/getpaseo/paseo/releases). **v0.15.0 (11-03): terminal programs keep running across daemon restarts**, with an opt-in setting that resumes interrupted agents; mobile terminals render natively with 10,000 lines of history; worktree setup copies ignored files chosen by `.worktreeinclude`; large daemon responses are split across relay frames. v0.15.2: first-run setup covers providers, projects, "agent orchestration" and the phone app, and suggests projects from folders where you already ran Claude Code, Codex, OpenCode or Pi. v0.16.0-beta.1: an agent's running background tasks shown above the composer with Stop buttons (Claude Code, Codex, OpenCode v2); **background agents** that open no tab and send no notifications; plugins that add sidebar views. The twin is closing the survival gap that was ptyro's clearest edge over it.
-- **Update [V 2026-12-16]:** **28,233★** (3,514 forks), **v0.21.5 (2026-12-15)**, daily releases. New since v0.16: **scheduled agents** (a scheduler reads schedule files); Docker installs of the MCP server; agents can create Pi and cross-provider agents through Paseo MCP tools (v0.20.2); **usage balances pinned in the sidebar** (Claude extra usage, Codex credits, OpenRouter spend); MCP server and tool name on approval cards; Antigravity as an ACP provider; a **plugin system with UI extension points** (screens, sidebar items, slash commands, composer pills); a finish-notification loop fix (v0.19.3: two agents waiting on each other kept waking each other); the README advertises "agents, editor, terminals, diffs, pull requests, and a browser in one window" with the mobile app "the full app, native". **Weaknesses vs ptyro:** unchanged (TS/Electron); the twin ships weekly while ptyro is pre-1.0.
+- **Update [V 2026-12-16]:** **28,233★** (3,514 forks), **v0.21.5 (2026-12-15)**, daily releases. New since v0.16: **scheduled agents** (a scheduler reads schedule files); Docker installs of the MCP server; agents can create Pi and cross-provider agents through Paseo MCP tools (v0.20.2); **usage balances pinned in the sidebar** (Claude extra usage, Codex credits, OpenRouter spend); MCP server and tool name on approval cards; Antigravity as an ACP provider; a **plugin system with UI extension points** (screens, sidebar items, slash commands, composer pills); a finish-notification loop fix (v0.19.3: two agents waiting on each other kept waking each other); the README advertises "agents, editor, terminals, diffs, pull requests, and a browser in one window" with the mobile app "the full app, native". **Weaknesses vs ptyro:** unchanged (TS/Electron); the twin ships weekly while ptyro is 0.0.x software (a personal project in daily use by its author, under heavy active development).
 
 #### E5. CloudCLI / Claude Code UI (siteboon/claudecodeui)
 - **URL:** https://github.com/siteboon/claudecodeui · **AGPL-3.0** · 14.2k★ [V]; hosted from €7/month; **[V 2026-12-16]:** 15,032★, v1.37.13 (2026-12-10), pushed 2026-12-16

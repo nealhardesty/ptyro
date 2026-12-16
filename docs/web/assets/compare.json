@@ -322,7 +322,7 @@
       "kind": "Ghostty-based native macOS terminal with agent notifications, chat tabs and a remote daemon (Swift)",
       "licence": "App GPL-3.0-or-later; server parts Business Source License 1.1 (README); optional paid Pro tier",
       "platforms": "macOS only; iPhone app (beta)",
-      "summary": "29,209 stars; v2.0.0 released today (2026-12-16). A native macOS terminal with vertical tabs, notification rings (OSC 9/99/777 or cmux notify), a scriptable browser pane; 2.0 adds ACP chat tabs for Claude Code, Codex, OpenCode and Pi, an SSH remote daemon (cmuxd-remote) and an iPhone app (beta; README says TestFlight, cmux.com links the App Store) that mirrors agent chats and terminals over Tailscale/LAN. Persistence is unclear: cmux.com now says terminals and agents keep running when you quit, update or crash the app, while the repo README on main still says quitting restores layout and scrollback but not live processes (opt-in cmux local-tmux). Not re-tested.",
+      "summary": "29,209 stars; v2.0.0 released today (2026-12-16). A native macOS terminal with vertical tabs, notification rings (OSC 9/99/777 or cmux notify), a scriptable browser pane; 2.0 adds ACP chat tabs for Claude Code, Codex, OpenCode and Pi, an SSH remote daemon (cmuxd-remote) and an iPhone app (beta on TestFlight with Pro early access, per its README and docs) that mirrors agent chats and terminals over Tailscale/LAN. Persistence (re-read 2026-12-16): quitting restores layout, scrollback and supported agent sessions, but live processes do not survive unless you opt into cmux local-tmux or local-zellij; neither survives a logout or reboot. The v2.0.0 notes do not change this.",
       "strengths": [
         "Polished native macOS terminal built on Ghostty",
         "Scriptable in-app browser pane for agents",
@@ -331,7 +331,7 @@
       ],
       "weaknesses_vs_ptyro": [
         "macOS only",
-        "Whether processes survive quitting the app is contradictory in its own docs (website vs README); not verified",
+        "Live processes do not survive quitting the app unless you opt into cmux local-tmux or local-zellij (its README and docs, 2026-12-16)",
         "It follows Claude Code's --worktree in the sidebar, but we found no worktree management of its own"
       ],
       "where_it_beats_ptyro": [
@@ -368,7 +368,7 @@
       "kind": "Open-source desktop app (Electron/TS) to run a fleet of CLI agents in worktrees, with mobile apps",
       "licence": "MIT",
       "platforms": "macOS, Windows, Linux desktop; iOS and Android apps",
-      "summary": "GitHub reports 188,415 stars (about 188.2k on orca.dev; an earlier figure of 122,204 on 2026-11-11 [S], and a Trendshift +93.9k in 61 days [S], were not re-checkable). That is unusually fast: GitHub's stargazer history could not be checked, so treat it as attention, not as users. v1.4.312 released 2026-12-16, roughly daily releases. YC-backed (Stably AI). Splits tasks into worktrees, works with any CLI agent on your own subscription, SSH hosts and remote servers, bots that take requests from Slack, Linear, GitHub and others, a chat UI, automations, usage tracking with account auto-switch, a plugin marketplace, and iOS/Android apps.",
+      "summary": "GitHub reports 188,474 stars (repo created 2026-03-17). The star-history chart (secondary, about 15-day sampling) reads roughly 108k on 2026-10-29, 124k on 11-14, 146k on 11-30 and 187k on 12-16, consistent with an earlier 122k figure; GitHub's stargazer timestamps are not reachable here, so organic growth cannot be proven and the count is attention, not users. v1.4.312 released 2026-12-16, roughly daily releases. YC-backed (Stably AI). Splits tasks into worktrees, works with any CLI agent on your own subscription, SSH hosts and remote servers, bots that take requests from Slack, Linear, GitHub and others, a chat UI, automations, usage tracking with account auto-switch, a plugin marketplace, and iOS/Android apps.",
       "strengths": [
         "Desktop GUI on all three OSes plus phone apps",
         "Worktree per task",
@@ -516,7 +516,7 @@
       {
         "feature": "Background daemon keeps sessions alive when the terminal closes or SSH drops",
         "group": "Persistence and daemon",
-        "note": "cmux: its website says terminals and agents keep running when the app quits (2.0), its README says layout is restored but live processes are not unless you opt into tmux: conflicting, so partial.",
+        "note": "cmux: its README, session-restore page and FAQ (re-read 2026-12-16) agree: quitting restores layout and supported agent sessions, live processes do not survive unless you opt into cmux local-tmux or local-zellij, so partial.",
         "cells": {
           "ptyro": "yes",
           "herdr": "yes",
@@ -549,9 +549,9 @@
           "tuios": "yes",
           "aoe": "yes",
           "workmux": "partial",
-          "claude_squad": "unknown",
+          "claude_squad": "partial",
           "cmux": "partial",
-          "orca": "unknown",
+          "orca": "partial",
           "claude_code": "yes",
           "diy": "no",
           "t3code": "partial"
@@ -563,7 +563,9 @@
           "diy": "You resume by hand.",
           "aoe": "Native session resume (guides/session-resume.md).",
           "workmux": "workmux resurrect restores worktree windows.",
-          "t3code": "Portable handoffs and provider session resume; how it behaves after a reboot was not tested."
+          "t3code": "Portable handoffs and provider session resume; how it behaves after a reboot was not tested.",
+          "claude_squad": "State is saved; after a reboot the instance loads as Paused and Resume rebuilds the worktree and restarts the program. No conversation-resume flag found in the code.",
+          "orca": "A background daemon owns PTYs so agents survive quit and app crash; after a host reboot layout and scrollback return but agent processes are gone. Session history offers Resume (claude --resume)."
         }
       },
       {
@@ -576,7 +578,7 @@
           "tuios": "yes",
           "aoe": "yes",
           "workmux": "yes",
-          "claude_squad": "unknown",
+          "claude_squad": "partial",
           "cmux": "yes",
           "orca": "yes",
           "claude_code": "yes",
@@ -586,30 +588,36 @@
         "detail": {
           "ptyro": "Glyphs in sidebar, header and web.",
           "herdr": "working, blocked, idle (and done).",
-          "t3code": "Thread sidebar Working section (beta) and threads that need input (thread-sidebar.md)."
+          "t3code": "Thread sidebar Working section (beta) and threads that need input (thread-sidebar.md).",
+          "claude_squad": "Only Running, Ready, Loading and Paused states (session/instance.go); no blocked or done."
         }
       },
       {
         "feature": "Status from the agent's own signals (hooks / OSC 7501), not only screen reading",
         "group": "Agent status and attention",
-        "note": "herdr: integrations plus screen manifests; its changelog says Codex status went back to screen detection in 0.9.5, and OSC 7501 is not in a stable release yet. T3 Code talks to agents over their protocols, but its docs read here do not say how status is decided.",
+        "note": "herdr: integrations plus screen manifests; its changelog says Codex status went back to screen detection in 0.9.5, and OSC 7501 is not in a stable release yet. T3 Code derives status from structured provider events (pending approval or input flags), not from hooks, OSC or the screen. Agent of Empires and workmux read hooks too; claude-squad reads the screen only.",
         "cells": {
           "ptyro": "yes",
           "herdr": "partial",
           "tuios": "yes",
-          "aoe": "unknown",
-          "workmux": "unknown",
-          "claude_squad": "unknown",
+          "aoe": "yes",
+          "workmux": "yes",
+          "claude_squad": "no",
           "cmux": "partial",
-          "orca": "unknown",
+          "orca": "yes",
           "claude_code": "yes",
           "diy": "no",
-          "t3code": "unknown"
+          "t3code": "yes"
         },
         "detail": {
           "ptyro": "Hooks added per launch (Claude Code best supported); also answers OSC 7501.",
           "herdr": "Integrations where available, manifests otherwise. OSC 7501 is on master since 2026-12-05 and in the preview build only; Codex status is back on screen detection (0.9.5).",
-          "tuios": "Integrations for 19 harnesses, OSC 7501."
+          "tuios": "Integrations for 19 harnesses, OSC 7501.",
+          "aoe": "aoe hooks writes hooks into each agent config; status can come from a hook file, with pane parsing as fallback (adding-agents.md).",
+          "workmux": "Hook-based status via the Claude Code workmux-status plugin and hooks for Copilot, Gemini and others (status-tracking guide).",
+          "claude_squad": "Screen reading only (tmux pane content); no hooks or OSC.",
+          "orca": "State from OSC title sequences and agent hooks (agents/hooks-memory, model/agents-sessions).",
+          "t3code": "Structured events, not screen reading: status derives from provider runtime and orchestration events, pending-approval and pending-input flags (threadStatus.ts)."
         }
       },
       {
@@ -622,16 +630,18 @@
           "tuios": "yes",
           "aoe": "yes",
           "workmux": "yes",
-          "claude_squad": "unknown",
+          "claude_squad": "partial",
           "cmux": "yes",
-          "orca": "unknown",
+          "orca": "yes",
           "claude_code": "yes",
           "diy": "no",
           "t3code": "yes"
         },
         "detail": {
           "t3code": "Pending approvals and questions are separate states (thread-sidebar.md, permission-modes.md).",
-          "aoe": "Approval and question are separate push types (push-notifications.md)."
+          "aoe": "Approval and question are separate push types (push-notifications.md).",
+          "claude_squad": "Fixed prompt strings are matched, but for auto-yes; not shown as a distinct state.",
+          "orca": "An amber ? marks waiting on you (permission or input), distinct from running and idle."
         }
       },
       {
@@ -643,8 +653,8 @@
           "herdr": "yes",
           "tuios": "yes",
           "aoe": "yes",
-          "workmux": "unknown",
-          "claude_squad": "unknown",
+          "workmux": "partial",
+          "claude_squad": "no",
           "cmux": "yes",
           "orca": "yes",
           "claude_code": "yes",
@@ -656,7 +666,9 @@
           "claude_code": "Remote Control push to the Claude app.",
           "t3code": "iOS and Android push when agents finish, fail or need approval or input (mobile-notifications.md); background push needs a T3 Connect account.",
           "aoe": "Browser and iOS push, including approvals and questions.",
-          "tuios": "[notify] pushes Inbox items to your phone (CONFIGURATION.md)."
+          "tuios": "[notify] pushes Inbox items to your phone (CONFIGURATION.md).",
+          "workmux": "Desktop notifications via notifications.desktop (waiting, done), off by default; no phone push.",
+          "claude_squad": "No notification code found."
         }
       },
       {
@@ -669,9 +681,9 @@
           "tuios": "yes",
           "aoe": "unknown",
           "workmux": "partial",
-          "claude_squad": "unknown",
+          "claude_squad": "no",
           "cmux": "yes",
-          "orca": "unknown",
+          "orca": "yes",
           "claude_code": "yes",
           "diy": "partial",
           "t3code": "partial"
@@ -679,7 +691,10 @@
         "detail": {
           "ptyro": "Sidebar, Home and one-key jump.",
           "t3code": "Working and needs-input grouping in the sidebar (beta); no single jump key found.",
-          "diy": "Alert flags plus next-window -a jump to a window with an alert; no agent awareness."
+          "diy": "Alert flags plus next-window -a jump to a window with an alert; no agent awareness.",
+          "aoe": "Push on waiting and tap-to-open are documented; no jump-to-next-waiting key found in its CLI reference, dashboard or quick-start.",
+          "claude_squad": "Only list navigation keys (README).",
+          "orca": "Needs You counts and a header bell jump to the matching worktree and pane (notifications docs)."
         }
       },
       {
@@ -708,16 +723,16 @@
       {
         "feature": "Copies .env / ignored files and runs a setup script in the new worktree",
         "group": "Worktrees",
-        "note": "'Unknown' means not found in the docs I read, not 'absent'. herdr: only worktree commands found, no setup or .env copy.",
+        "note": "'Unknown' means not found in the docs read, not 'absent'. herdr: only worktree commands found, no setup or .env copy.",
         "cells": {
           "ptyro": "yes",
-          "herdr": "unknown",
-          "tuios": "unknown",
+          "herdr": "partial",
+          "tuios": "yes",
           "aoe": "partial",
           "workmux": "yes",
-          "claude_squad": "unknown",
-          "cmux": "unknown",
-          "orca": "unknown",
+          "claude_squad": "no",
+          "cmux": "partial",
+          "orca": "yes",
           "claude_code": "partial",
           "diy": "no",
           "t3code": "partial"
@@ -727,7 +742,12 @@
           "claude_code": ".worktreeinclude copies ignored files; setup is up to you/hooks.",
           "t3code": "t3.json setup actions and worktree layout (t3-json.md); ignored-file copy not found.",
           "aoe": "on_create hooks run setup such as cp .env.example .env (guides/repo-config.md); no ignored-file copy found.",
-          "workmux": "files.copy / files.symlink and post_create (README)."
+          "workmux": "files.copy / files.symlink and post_create (README).",
+          "herdr": "No built-in .env copy or setup script; its docs only point to a community plugin (worktree-bootstrap), which was not readable.",
+          "tuios": "tuios worktree new --setup and [worktree] setup run before the agent starts; docs give copying .env as the example.",
+          "claude_squad": "No env copy or setup-script code in the session/git code.",
+          "orca": "orca.yaml scripts.setup plus .worktreeinclude carry ignored files into new worktrees (model/orca-yaml).",
+          "cmux": "Worktree setup exists (a setup command runs in the new shell); no documented .env copy."
         }
       },
       {
@@ -740,9 +760,9 @@
           "tuios": "partial",
           "aoe": "partial",
           "workmux": "partial",
-          "claude_squad": "unknown",
+          "claude_squad": "no",
           "cmux": "unknown",
-          "orca": "unknown",
+          "orca": "partial",
           "claude_code": "partial",
           "diy": "no",
           "t3code": "yes"
@@ -754,7 +774,10 @@
           "herdr": "Safe checkout cleanup flows and a forced-removal choice per its changelog.",
           "tuios": "tuios fan keep removes the rest without losing uncommitted work.",
           "workmux": "confirm_unmerged_removal asks before deleting unmerged branches.",
-          "aoe": "Refuses to remove a purge-held checkout; --delete-worktree is opt-in."
+          "aoe": "Refuses to remove a purge-held checkout; --delete-worktree is opt-in.",
+          "claude_squad": "Delete shows a confirm only; cleanup removes the directory and prunes, with no unpushed or uncommitted check in the code.",
+          "orca": "Delete asks for confirmation, offers Force Delete if git refuses, and keeps and lists branches with unmerged commits; no explicit unpushed/uncommitted check documented.",
+          "cmux": "Only rollback of an unclaimed worktree found; no user-facing removal safety documented."
         }
       },
       {
@@ -763,11 +786,11 @@
         "note": "",
         "cells": {
           "ptyro": "yes",
-          "herdr": "unknown",
-          "tuios": "unknown",
-          "aoe": "unknown",
+          "herdr": "no",
+          "tuios": "no",
+          "aoe": "no",
           "workmux": "yes",
-          "claude_squad": "unknown",
+          "claude_squad": "no",
           "cmux": "unknown",
           "orca": "partial",
           "claude_code": "partial",
@@ -779,7 +802,12 @@
           "claude_code": "--worktree '#1234' or a PR/MR URL.",
           "t3code": "'Work on PR' starts a worktree thread on the PR's branch (source-control.md).",
           "workmux": "workmux add --pr <number|url>.",
-          "orca": "GitHub and Linear tasks start a workspace each (README)."
+          "orca": "GitHub and Linear tasks start a workspace each (README).",
+          "herdr": "Worktree create takes --branch and --base; no PR or issue entry point in its docs.",
+          "tuios": "No start-from-PR/issue in its docs; PR links are only task cards that track state.",
+          "aoe": "aoe add and worktrees take --branch and --base-branch only; no PR or issue flag.",
+          "claude_squad": "Can start from an existing branch, not from a PR or issue.",
+          "cmux": "The sidebar shows linked PR status; nothing found about starting from a PR or issue."
         }
       },
       {
@@ -788,13 +816,13 @@
         "note": "Claude Code uses CLAUDE_CONFIG_DIR per process; DIY = shell aliases. T3 Code and Agent of Empires split accounts or settings only (partial); others: not found in docs.",
         "cells": {
           "ptyro": "yes",
-          "herdr": "unknown",
-          "tuios": "unknown",
+          "herdr": "no",
+          "tuios": "no",
           "aoe": "partial",
-          "workmux": "unknown",
-          "claude_squad": "unknown",
+          "workmux": "no",
+          "claude_squad": "no",
           "cmux": "unknown",
-          "orca": "unknown",
+          "orca": "partial",
           "claude_code": "partial",
           "diy": "partial",
           "t3code": "partial"
@@ -802,7 +830,13 @@
         "detail": {
           "ptyro": "Profiles with match rules; asks before anything crosses over. Not a security sandbox.",
           "t3code": "Several Claude or Codex accounts per instance (CLAUDE_CONFIG_DIR); no git identity, SSH key or secrets split found.",
-          "aoe": "Profiles: separate settings and session lists per context; git identity and SSH keys not stated."
+          "aoe": "Profiles: separate settings and session lists per context; git identity and SSH keys not stated.",
+          "herdr": "Nothing per workspace for git identity, SSH key or secrets in its docs (only --trust-repository).",
+          "tuios": "CLI reference: tuios sets no identity; nothing per repo or workspace.",
+          "workmux": "Nothing documented per repo or workspace.",
+          "claude_squad": "Nothing found in the README or code.",
+          "orca": "Per-project environment variables and per-host secrets (OS keychain, AWS Secrets Manager, 1Password); no per-repo git identity or SSH key found.",
+          "cmux": "Nothing found in the README, docs or changelog."
         }
       },
       {
@@ -813,8 +847,8 @@
           "ptyro": "yes",
           "herdr": "yes",
           "tuios": "yes",
-          "aoe": "unknown",
-          "workmux": "unknown",
+          "aoe": "partial",
+          "workmux": "yes",
           "claude_squad": "no",
           "cmux": "yes",
           "orca": "yes",
@@ -827,13 +861,15 @@
           "herdr": "Saved SSH machines in one agent list.",
           "cmux": "Remote Mac/Linux/server over SSH or Tailscale in the sidebar (cmux.com, 2.0).",
           "orca": "SSH hosts and remote Orca servers (orca.dev).",
-          "t3code": "Settings > Environments lists every host on the account, plus linked and SSH environments (remote-access.md)."
+          "t3code": "Settings > Environments lists every host on the account, plus linked and SSH environments (remote-access.md).",
+          "aoe": "AOE_DAEMON_URL or --daemon-url points the CLI at one remote daemon (Tailscale tunnel); no merged multi-machine list.",
+          "workmux": "remotes: config runs agents on SSH-reachable Linux servers, shown as handle@remote in the dashboard (marked experimental)."
         }
       },
       {
         "feature": "Native phone app",
         "group": "Remote and phone",
-        "note": "ptyro has a web app (PWA), not a native app. herdr's app does not see agents started in the herdr TUI. cmux's iPhone app is a beta (its README says TestFlight, its site links the App Store). tuios's Android app is experimental. aoe has a phone view of its web dashboard, not a native app.",
+        "note": "ptyro has a web app (PWA), not a native app. herdr's app does not see agents started in the herdr TUI. cmux's iPhone app is a beta on TestFlight. tuios's Android app is experimental. aoe has a phone view of its web dashboard, not a native app.",
         "cells": {
           "ptyro": "no",
           "herdr": "yes",
@@ -864,12 +900,12 @@
         "cells": {
           "ptyro": "yes",
           "herdr": "partial",
-          "tuios": "unknown",
+          "tuios": "yes",
           "aoe": "yes",
-          "workmux": "unknown",
+          "workmux": "no",
           "claude_squad": "no",
           "cmux": "partial",
-          "orca": "unknown",
+          "orca": "yes",
           "claude_code": "no",
           "diy": "no",
           "t3code": "yes"
@@ -878,7 +914,10 @@
           "ptyro": "Web app, QR pairing, scoped devices.",
           "claude_code": "Goes through Anthropic's API.",
           "t3code": "t3 serve --lan (link or QR) or --tailscale-serve; optional T3 Connect relay account.",
-          "cmux": "Phone app pairs over your Tailscale/LAN."
+          "cmux": "Phone app pairs over your Tailscale/LAN.",
+          "tuios": "SSH server mode, a tuios-web binary for the browser, and an experimental QUIC server; self-hosted, with a phone app.",
+          "workmux": "No web or phone access; terminal multiplexers only (tmux, WezTerm, kitty, Zellij).",
+          "orca": "The phone pairs directly over LAN or Tailscale (mobile docs); Orca Relay is the vendor option."
         }
       },
       {
@@ -890,9 +929,9 @@
           "herdr": "partial",
           "tuios": "partial",
           "aoe": "partial",
-          "workmux": "unknown",
+          "workmux": "no",
           "claude_squad": "no",
-          "cmux": "unknown",
+          "cmux": "yes",
           "orca": "yes",
           "claude_code": "yes",
           "diy": "no",
@@ -901,7 +940,9 @@
         "detail": {
           "ptyro": "Allow/Deny in the web app and push actions. Not yet run on a real phone by hand (README Status).",
           "t3code": "Approval and input push on iOS/Android; Supervised mode asks per command (mobile-notifications.md, permission-modes.md). Background push needs T3 Connect.",
-          "aoe": "Answered in its web dashboard on the phone, with approval pushes."
+          "aoe": "Answered in its web dashboard on the phone, with approval pushes.",
+          "workmux": "No phone access, so no phone approvals.",
+          "cmux": "Beta iOS feed lists permission actions (Allow once, Always, Deny) and plan approve/deny (docs/ios-feed-session-scope.md)."
         }
       },
       {
@@ -910,20 +951,28 @@
         "note": "Others: nothing found in docs read. Claude Code has /resume history and its own auto memory (MEMORY.md) for Claude only; Codex has opt-in memories. Separate tools (claude-mem, agentmemory, funes) cover session recall; this row is about a memory that also spans notes, documents, commits and shell commands.",
         "cells": {
           "ptyro": "yes",
-          "herdr": "unknown",
-          "tuios": "unknown",
-          "aoe": "unknown",
-          "workmux": "unknown",
-          "claude_squad": "unknown",
-          "cmux": "unknown",
-          "orca": "unknown",
+          "herdr": "no",
+          "tuios": "no",
+          "aoe": "no",
+          "workmux": "no",
+          "claude_squad": "no",
+          "cmux": "yes",
+          "orca": "partial",
           "claude_code": "partial",
           "diy": "no",
-          "t3code": "unknown"
+          "t3code": "partial"
         },
         "detail": {
           "ptyro": "kb.db: sessions, notes, docs, commits, shell commands; recall/recall_read/remember tools; redacted; private sessions.",
-          "claude_code": "Per-tool session history and auto memory only."
+          "claude_code": "Per-tool session history and auto memory only.",
+          "herdr": "No memory or search of past sessions in its docs.",
+          "tuios": "No memory of past sessions in its docs (Inbox and session stash only).",
+          "aoe": "Session resume exists; no searchable memory in its docs.",
+          "workmux": "No memory of past sessions in its docs.",
+          "claude_squad": "Nothing found in the README or code.",
+          "orca": "Session History searches transcripts, also across computers, and `orca search` exists; notes and projects are not covered.",
+          "cmux": "Vault session index: cmux vault sessions|search; notes and projects are not covered.",
+          "t3code": "The command palette searches threads by title, branch, PR, project and message contents; no agent-facing memory or notes."
         }
       },
       {
@@ -932,20 +981,27 @@
         "note": "",
         "cells": {
           "ptyro": "yes",
-          "herdr": "unknown",
-          "tuios": "unknown",
-          "aoe": "unknown",
-          "workmux": "unknown",
-          "claude_squad": "unknown",
-          "cmux": "unknown",
-          "orca": "unknown",
+          "herdr": "no",
+          "tuios": "yes",
+          "aoe": "no",
+          "workmux": "no",
+          "claude_squad": "no",
+          "cmux": "partial",
+          "orca": "no",
           "claude_code": "partial",
           "diy": "no",
           "t3code": "partial"
         },
         "detail": {
           "claude_code": "/rewind restores files Claude edited at each prompt; shell-made changes are not covered, no diff view (checkpointing docs).",
-          "t3code": "'Turn changes' diff per turn (diffs.md) and 'Edit from here' rewind of the conversation (composer.md); file restore not stated."
+          "t3code": "'Turn changes' diff per turn (diffs.md) and 'Edit from here' rewind of the conversation (composer.md); file restore not stated.",
+          "herdr": "Docs describe layout restore and agent-session resume only (session-state).",
+          "tuios": "tuios checkpoint (list, read, restore): the daemon saves the pane work tree after each agent turn that changed a file (AGENT_STATE.md).",
+          "aoe": "No per-turn checkpoint in its docs.",
+          "workmux": "No per-turn checkpoint in its docs.",
+          "claude_squad": "Nothing found in the README or code.",
+          "orca": "'Worktree checkpoints' are agent-written status comments, not diff-and-restore snapshots.",
+          "cmux": "cmux vault checkpoints|fork for Claude Code, Codex, Pi and Grok; whether it is automatic after every turn was not confirmed."
         }
       },
       {
@@ -956,7 +1012,7 @@
           "ptyro": "yes",
           "herdr": "yes",
           "tuios": "partial",
-          "aoe": "unknown",
+          "aoe": "yes",
           "workmux": "partial",
           "claude_squad": "no",
           "cmux": "yes",
@@ -970,7 +1026,8 @@
           "herdr": "CLI plus a JSON socket API with schema.",
           "t3code": "t3 thread start/send/show/list and t3 status with --json.",
           "tuios": "ls, list-clients and look list take --json.",
-          "orca": "A CLI that creates worktrees, starts workers and schedules automations; --json not checked."
+          "orca": "A CLI that creates worktrees, starts workers and schedules automations; --json not checked.",
+          "aoe": "--json on list, session show, status and others (docs/cli/reference.md)."
         }
       },
       {
@@ -981,9 +1038,9 @@
           "ptyro": "yes",
           "herdr": "yes",
           "tuios": "yes",
-          "aoe": "unknown",
-          "workmux": "unknown",
-          "claude_squad": "unknown",
+          "aoe": "yes",
+          "workmux": "partial",
+          "claude_squad": "no",
           "cmux": "partial",
           "orca": "partial",
           "claude_code": "yes",
@@ -993,7 +1050,10 @@
         "detail": {
           "ptyro": "wait --for idle, send --wait, events --follow.",
           "t3code": "t3 thread send --wait (outside-agents.md).",
-          "orca": "Orca CLI drives workers; wait/events semantics not checked."
+          "orca": "Orca CLI drives workers; wait/events semantics not checked.",
+          "aoe": "aoe send, aoe session wait --until running|waiting|idle|error, and an agent broadcast tail as JSON lines.",
+          "workmux": "add --wait blocks until the window closes; status --json and list --json exist; open --prompt sends a follow-up; no general send or events command.",
+          "claude_squad": "CLI has only reset, debug, version and completion."
         }
       },
       {
@@ -1002,12 +1062,12 @@
         "note": "ptyro keeps `ptyro broadcast` (one prompt to several sessions) but built and removed fan-out-and-compare on 2026-11-17 (ROADMAP overview), so partial. Orca has coordinator-and-worker agents (README), not the same thing. tuios and others are rated on what their docs show.",
         "cells": {
           "ptyro": "partial",
-          "herdr": "unknown",
+          "herdr": "no",
           "tuios": "yes",
-          "aoe": "unknown",
+          "aoe": "no",
           "workmux": "partial",
-          "claude_squad": "unknown",
-          "cmux": "unknown",
+          "claude_squad": "no",
+          "cmux": "partial",
           "orca": "partial",
           "claude_code": "partial",
           "diy": "no",
@@ -1020,16 +1080,19 @@
           "orca": "Coordinator and worker agents.",
           "t3code": "delegate_task hands work to other providers, worktrees or machines; no compare view.",
           "workmux": "--count, --foreach agent:claude,gemini and several --agent flags start many agents; no compare.",
-          "herdr": "Agents can spawn panes and prompt each other (README); a fan-out-and-compare view was not found."
+          "herdr": "Scriptable (agent start, prompt --wait, agent wait) but no built-in fan-out or compare in its docs.",
+          "aoe": "No fan-out; parallel worktrees per session only.",
+          "claude_squad": "Nothing found in the README or code.",
+          "cmux": "docs/agent-fan-out-rfc.md is a proposal (Cloud VMs only); no shipped fan-out in the changelog."
         }
       },
       {
         "feature": "Built-in diff review and PR flow",
         "group": "Scripting and orchestration",
-        "note": "ptyro leaves commit, push and PR to git and gh and removed its own review flow 2026-11-17; what remains is a read-only cross-vendor second opinion on a session's diff (ptyro home --second-opinion) and checkpoint diffs. herdr: only a community plugin (herdr-reviewr) found, so unknown.",
+        "note": "ptyro leaves commit, push and PR to git and gh and removed its own review flow 2026-11-17; what remains is a read-only cross-vendor second opinion on a session's diff (ptyro home --second-opinion) and checkpoint diffs. herdr: its docs only show spawning a reviewer agent, plus a community plugin (herdr-reviewr); no built-in review.",
         "cells": {
           "ptyro": "partial",
-          "herdr": "unknown",
+          "herdr": "no",
           "tuios": "yes",
           "aoe": "yes",
           "workmux": "yes",
@@ -1044,7 +1107,9 @@
           "ptyro": "--second-opinion review over the bounded diff; checkpoint diff; no commit/push/PR flow.",
           "t3code": "'Review the diff, then commit, push, and open a pull request with one button.'",
           "orca": "Commit and PR drafting from the diff; failing checks and PR comments go back to an agent (README).",
-          "claude_squad": "Review changes before applying them (README)."
+          "claude_squad": "Review changes before applying them (README).",
+          "herdr": "No diff or PR review feature; docs only show spawning a reviewer agent.",
+          "cmux": "Sidebar shows PR status; no built-in diff review found."
         }
       },
       {
@@ -1100,15 +1165,18 @@
           "herdr": "yes",
           "tuios": "yes",
           "aoe": "yes",
-          "workmux": "unknown",
-          "claude_squad": "unknown",
+          "workmux": "yes",
+          "claude_squad": "yes",
           "cmux": "yes",
           "orca": "yes",
           "claude_code": "yes",
           "diy": "yes",
           "t3code": "yes"
         },
-        "detail": {}
+        "detail": {
+          "workmux": "Homebrew and darwin-arm64/amd64 release binaries.",
+          "claude_squad": "README has brew install; CI builds darwin amd64 and arm64."
+        }
       },
       {
         "feature": "Windows native",
@@ -1119,15 +1187,18 @@
           "herdr": "yes",
           "tuios": "yes",
           "aoe": "no",
-          "workmux": "unknown",
-          "claude_squad": "unknown",
+          "workmux": "no",
+          "claude_squad": "partial",
           "cmux": "no",
           "orca": "yes",
           "claude_code": "yes",
           "diy": "no",
           "t3code": "yes"
         },
-        "detail": {}
+        "detail": {
+          "workmux": "Release assets are darwin and linux only; needs a multiplexer.",
+          "claude_squad": "CI builds windows/amd64, but the README lists tmux as a prerequisite and there is no native Windows tmux; treat as limited."
+        }
       },
       {
         "feature": "Permissive open-source licence",
@@ -1151,7 +1222,7 @@
       {
         "feature": "Mature, widely used",
         "group": "Install, licence, maturity",
-        "note": "ptyro: version 0.0.x, first commit 2026-10-21, one maintainer, day-to-day use mostly Claude Code on Linux. T3 Code: 102k stars but v0.1.x and created 2026-02-08.",
+        "note": "ptyro: a well-used personal project, in daily use by its author (mostly Claude Code on Linux) and under heavy active development; version 0.0.x, first commit 2026-10-21, one maintainer, so your mileage may vary. T3 Code: 102k stars but v0.1.x and created 2026-02-08.",
         "cells": {
           "ptyro": "no",
           "herdr": "partial",
@@ -1166,7 +1237,7 @@
           "t3code": "partial"
         },
         "detail": {
-          "ptyro": "0.0.109; public for early testing."
+          "ptyro": "0.0.109; a personal project in daily use by its author, heavy active development, YMMV."
         }
       },
       {
@@ -1200,21 +1271,25 @@
         "cells": {
           "ptyro": "no",
           "herdr": "yes",
-          "tuios": "unknown",
+          "tuios": "yes",
           "aoe": "partial",
-          "workmux": "unknown",
-          "claude_squad": "unknown",
+          "workmux": "no",
+          "claude_squad": "no",
           "cmux": "partial",
           "orca": "yes",
           "claude_code": "yes",
           "diy": "yes",
-          "t3code": "unknown"
+          "t3code": "partial"
         },
         "detail": {
           "herdr": "herdr.dev lists 1,507 mods.",
           "claude_code": "Plugins, skills, hooks.",
           "aoe": "A plugin system since v1.25.",
-          "orca": "Plugin marketplace."
+          "orca": "Plugin marketplace.",
+          "tuios": "[plugins] table, tuios plugins and plugin commands (CLI reference, PLUGINS.md).",
+          "workmux": "Agent integrations (Claude plugin, skills) but no extension ecosystem of its own.",
+          "claude_squad": "Nothing found in the README or code.",
+          "t3code": "No T3-native plugin API found; it passes through the providers' skills, plugins and MCP, and an ACP agent registry."
         }
       },
       {
@@ -1224,17 +1299,23 @@
         "cells": {
           "ptyro": "no",
           "herdr": "yes",
-          "tuios": "unknown",
-          "aoe": "unknown",
-          "workmux": "unknown",
+          "tuios": "no",
+          "aoe": "partial",
+          "workmux": "no",
           "claude_squad": "unknown",
           "cmux": "partial",
           "orca": "yes",
           "claude_code": "yes",
           "diy": "no",
-          "t3code": "unknown"
+          "t3code": "partial"
         },
-        "detail": {}
+        "detail": {
+          "tuios": "MIT, personal GitHub account; no company or funding stated.",
+          "aoe": "MIT, run by maintainers under an agent-of-empires GitHub org; README thanks AWS, Tessl and RunsOn for credits; no company or funding round stated.",
+          "workmux": "Solo project (MIT); no company or funding stated.",
+          "claude_squad": "GitHub org smtg-ai, AGPL-3.0; site footer names no company; no funding documented.",
+          "t3code": "Run by T3 Tools, Inc. (TRADEMARK.md); free, MIT, does not resell tokens; no funding documented."
+        }
       },
       {
         "feature": "Works with any agent CLI",
@@ -1261,18 +1342,23 @@
         "note": "ptyro: profiles prevent accidents, they are not a sandbox. Claude Code has its own sandbox settings. Unknown for herdr, tuios and Orca.",
         "cells": {
           "ptyro": "no",
-          "herdr": "unknown",
-          "tuios": "unknown",
+          "herdr": "no",
+          "tuios": "no",
           "aoe": "yes",
           "workmux": "yes",
           "claude_squad": "no",
           "cmux": "no",
-          "orca": "unknown",
+          "orca": "yes",
           "claude_code": "yes",
           "diy": "partial",
-          "t3code": "unknown"
+          "t3code": "partial"
         },
-        "detail": {}
+        "detail": {
+          "herdr": "No sandbox feature; a HERDR_AGENT hint tracks agents run under external wrappers (fence, nono).",
+          "tuios": "No sandbox: docs say grants are not a sandbox; --isolation worktree is a git worktree.",
+          "orca": "Experimental: per-workspace environment recipes can use a cloud sandbox, a VM or local Docker (ways-to-run docs).",
+          "t3code": "No container isolation; provider sandbox and permission modes are the nearest thing."
+        }
       }
     ]
   },
@@ -1325,7 +1411,7 @@
     }
   ],
   "honest_gaps": [
-    "Version 0.0.109, first commit 2026-10-21, one maintainer. The README says every milestone is built and tested, mostly against scripted fake agents; daily use is mainly Claude Code on Linux.",
+    "A well-used personal project: its author uses it daily and it is under heavy active development, but it is version 0.0.109 (first commit 2026-10-21), one maintainer, so your mileage may vary. The README says every milestone is built and tested, mostly against scripted fake agents; daily use is mainly Claude Code on Linux.",
     "Not run by hand yet: the phone app on a real phone, and macOS (README Status). CI runs on Linux and macOS.",
     "No native Windows: ptyro runs inside WSL2 (native build removed 2026-11-18; its daemon keeps WSL running while agents work). herdr, tuios, Orca, T3 Code and Claude Code run natively on Windows.",
     "No native phone app and no desktop GUI app. The phone app is a web app; T3 Code, herdr, Orca and cmux ship native apps.",
@@ -1337,13 +1423,13 @@
     "No company, funding or support contract behind it.",
     "Processes cannot survive a reboot in ptyro, herdr or any peer; ptyro resumes the same conversation, as herdr does."
   ],
-  "fair_play_notes": "Read 'unknown' as 'I did not find it in the docs or repo I read on 2026-12-16', never as 'the product lacks it'. An independent fact-check on 2026-12-16 found many unknowns that the products' own docs answer (T3 Code, Agent of Empires, workmux, Orca, tuios); those cells were re-read and filled. Remaining unknowns are cells whose docs I did not find or did not verify. The matrix compares what each product documents today, not roadmaps. ptyro's column was checked cell by cell against its README, docs/commands.md and ROADMAP at version 0.0.109; ptyro features that were removed are marked no, and ones only partly left are marked partial. Star counts come from the GitHub API on 2026-12-16 and measure attention, not quality. Two counts are unusually high and cannot be checked for organic growth: Orca's 188k (122k five weeks earlier) and T3 Code's 102k. herdr is a fast-moving target with a desktop app, phone apps and mods that ship separately from its TUI; check its site before relying on any cell. T3 Code is the closest rival on phone access and was missing from the first version of this comparison; it documents push and approvals on the phone. Several products here were acquired, renamed or closed in the past weeks (see 'Also considered'), so cells age quickly. Different products solve different problems: Claude Code's built-in tools are the simplest choice for Claude-only users, and tmux plus scripts is enough for many people.",
+  "fair_play_notes": "Read 'unknown' as 'not found in the docs or repo read on 2026-12-16', never as 'the product lacks it'. An independent fact-check on 2026-12-16 found many unknowns that the products' own docs answer (T3 Code, Agent of Empires, workmux, Orca, tuios); those cells were re-read and filled. Remaining unknowns are cells whose docs were not found or not verified. The matrix compares what each product documents today, not roadmaps. ptyro's column was checked cell by cell against its README, docs/commands.md and ROADMAP at version 0.0.109; ptyro features that were removed are marked no, and ones only partly left are marked partial. Star counts come from the GitHub API on 2026-12-16 and measure attention, not quality. Two counts are unusually high and cannot be checked for organic growth: Orca's 188k (about 108k six weeks earlier, per the star-history chart) and T3 Code's 102k. herdr is a fast-moving target with a desktop app, phone apps and mods that ship separately from its TUI; check its site before relying on any cell. T3 Code is the closest rival on phone access and was missing from the first version of this comparison; it documents push and approvals on the phone. Several products here were acquired, renamed or closed in the past weeks (see 'Also considered'), so cells age quickly. Different products solve different problems: Claude Code's built-in tools are the simplest choice for Claude-only users, and tmux plus scripts is enough for many people.",
   "also_considered": [
     {
       "name": "Conductor",
-      "note": "Acquired by Meta (reported 2026-11-04). TechCrunch confirms the acquisition, Conductor Cloud shutting down on 2026-11-20 and core features continuing until early 2027. Secondary reports (not TechCrunch) say sign-ups stopped and the Mac app gets only new models and critical fixes; not verified. conductor.build still shows version 0.105.0. Treat it as a product in wind-down.",
-      "source": "https://techcrunch.com/2026/11/04/meta-acquires-ai-coding-startup-conductor/",
-      "confidence": "V (TechCrunch) / S (sign-ups, fixes-only)"
+      "note": "Acquired by Meta (announced 2026-11-04; TechCrunch). The first notice said Cloud would shut down on 2026-11-20 and the local app would keep working into early 2027. On 2026-11-13 Conductor's own changelog (0.94.2, 'Conductor is back') opened with 'Conductor isn't shutting down' and the team is building again; releases continue (0.105.0 on 2026-12-11). Secondary reports of stopped sign-ups and a fixes-only Mac app describe the earlier plan and were not found on a primary page, so they are not stated here.",
+      "source": "https://www.conductor.build/changelog/0.94.2-conductor-is-back",
+      "confidence": "V (Conductor changelog, TechCrunch)"
     },
     {
       "name": "Codex CLI (OpenAI)",
@@ -1353,19 +1439,19 @@
     },
     {
       "name": "GitHub Copilot CLI",
-      "note": "v1.0.128 (2026-12-16). Remote control of local sessions is documented by GitHub (`/remote on`, `--remote`); its status label (preview or GA) and any GA date were not found. Its changelog (1.0.128) mentions `copilot --host-environment`, and says remote sessions follow the host's approval and plugin policies.",
+      "note": "v1.0.128 (2026-12-16). Remote control of local sessions: GitHub's changelog of 2026-04-13 announced `copilot --remote` / `/remote` in public preview, and a GitHub changelog post titled 2026-05-18 says it became generally available on mobile, web and VS Code (title seen in search, page not fetched). The steer-remotely docs page (`/remote`, off by default) carries no stage label, and the CLI changelog shows `--remote` removed and restored along the way, so check the current flag before relying on it. `copilot --host-environment` appears in the 1.0.128 changelog.",
       "source": "https://raw.githubusercontent.com/github/copilot-cli/main/changelog.md",
-      "confidence": "V (changelog) / U (status label)"
+      "confidence": "V (changelog) / S (GA title)"
     },
     {
       "name": "Cursor (now Grok Build)",
-      "note": "SpaceX closed its acquisition of Cursor on 2026-08-14; on 2026-11-30 the Cursor app was renamed Grok Build, and from 2026-12-07 teams tag @Build instead of @Cursor. cursor.com shows the rename banner today; the ownership detail is from secondary reports.",
+      "note": "SpaceX announced its acquisition of Cursor on 2026-08-14 (cursor.com blog). cursor.com now shows the banner 'Cursor is now Grok Build' and its 2026-12-07 changelog entry has teams mention @Build in Slack and Teams. The 2026-11-30 rename date comes from secondary outlets only; no primary page gives it.",
       "source": "https://cursor.com",
-      "confidence": "V (banner) / S (details)"
+      "confidence": "V (banner, changelog) / S (rename date)"
     },
     {
       "name": "Google Jules",
-      "note": "Winding down: read-only since 2026-11-11, closed on 2026-12-31; Google points to Antigravity. A cloud-only agent from a large vendor, closed within a year of release.",
+      "note": "Winding down: read-only since 2026-11-11 and winding down on 2026-12-31 (Jules changelog); Google points to the Antigravity CLI for export. A cloud-only agent from a large vendor, ended within about a year of release.",
       "source": "https://jules.google/docs/changelog",
       "confidence": "V"
     },
