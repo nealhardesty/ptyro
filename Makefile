@@ -24,7 +24,7 @@ WEB_STRICT ?= 1
 
 .DEFAULT_GOAL := help
 .PHONY: help rust-install build release install install-release daemon-upgrade test fmt fmt-check lint deny doc check ci clean tools \
-        run try headless smoke fixture snapshots proptest-deep fuzz-smoke fuzz check-macos web web-test web-e2e web-check ratchet ratchet-update catalog-fixtures lock-check msrv sbom installer-check dist-check brew-check bench criterion latency soak compat dist changelog homebrew-formula bump sandbox sandbox-clean verify-claude verify-kb verify-shells spike-kb spike-kb-comments bench-kb-redact bench-kb-offer kb-eval kb-eval-real spike-wsl test-wsl tui-parity parity reset
+        run try headless smoke fixture snapshots proptest-deep fuzz-smoke fuzz check-macos web web-test web-e2e web-check ratchet ratchet-update catalog-fixtures lock-check msrv sbom installer-check dist-check brew-check bench criterion latency soak compat dist changelog homebrew-formula bump sandbox sandbox-clean verify-claude verify-kb verify-shells spike-kb spike-kb-comments bench-kb-redact bench-kb-offer kb-eval kb-eval-real spike-wsl test-wsl tui-parity parity reset site-serve
 
 help: ## List targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -276,3 +276,6 @@ check-macos: ## Type-check the whole workspace for macOS from Linux (CI builds e
 	rustup target add aarch64-apple-darwin
 	CC_aarch64_apple_darwin=$(CURDIR)/scripts/check-cc.sh AR_aarch64_apple_darwin=ar \
 	  $(CARGO) check --workspace --all-targets --target aarch64-apple-darwin
+
+site-serve: ## Serve the marketing site (docs/web) at http://localhost:8099/web/ (PORT=8099); GitHub Pages serves the same folder
+	cd docs && python3 -m http.server $(or $(PORT),8099)
