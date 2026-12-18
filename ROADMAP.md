@@ -49,7 +49,7 @@ Conventions:
 | **WIN** | Windows and PowerShell | pwsh sessions as good as bash everywhere; WSL2 checked, bridged and doctored (done). `ptyro.exe` in Windows Terminal and the native daemon on ConPTY were built, then removed 2026-11-18 (owner): on Windows, ptyro runs inside WSL2 (RESEARCH DD3) |
 | **SH** | Shells | tmux's windows in ptyro: every workspace gets a SHELLS section of numbered terminals for any command, made with `C-q C-c` and reached with `Alt-1…9`, the numbers stay put, and long commands say when they end (built 2026-11-04) |
 | **WEB2** | Real typing on the web | Letters as you type them (also mid-composition), dictation as one paste, the terminal takes the keys, every key exactly once across reconnects, predicted echo on a slow link (done 2026-11-19) |
-| **KB** | Knowledge base | One memory for you and your agents: agent sessions, projects' documents, comments, file names and commits, notes and shell commands (what they print only where you ask for it), searched by words and meaning from the CLI, the TUI's Library and the web, and by agents through three tools; `ptyro ingest folder/`; no model call at ingest; pointers offered at a prompt where you switch that on (decided 2026-11-19; the code of every task KB0 to KB5 is built, 2026-11-20, and reviewed, PR #121; open: three things were not run, and the boxes of KB0, KB0.3 and KB1 stay unticked for them: a real agent inside the TUI (KB0.3's flags in an interactive Claude session; step 1 of the "Done when" with the real Claude and Codex), the golden set with the real embedding model (KB1.6's `make kb-eval-real`: the model was not on the machine), and anything on Linux by hand (CI runs the tests there); SPEC §25) |
+| **KB** | Knowledge base | One memory for you and your agents: agent sessions, projects' documents, comments, file names and commits, notes and shell commands (what they print only where you ask for it), searched by words and meaning from the CLI, the TUI's Library and the web, and by agents through three tools; `ptyro ingest folder/`; no model call at ingest; pointers offered at a prompt where you switch that on (decided 2026-11-19; the code of every task KB0 to KB5 is built, 2026-11-20, and reviewed, PR #121; open: three things were not run, and the box of KB1 stays unticked for them: a real agent inside the TUI (step 1 of the "Done when" with the real Claude and Codex; KB0.3's flags in an interactive Claude session were run 2026-12-18), the golden set with the real embedding model (KB1.6's `make kb-eval-real`: the model was not on the machine), and anything on Linux by hand (CI runs the tests there); SPEC §25) |
 | **HOME** | Home | One look at everything, ranked: what needs you, what was left hanging, what is being worked on and what is quiet, a row a project, with where each was left off (from the knowledge base) and every profile's usage; where a bare `ptyro` and the web app open (done 2026-11-23; the owner's hand check open) |
 | **HOME2** | Home Mission Control | Solve multi-agent context switching: Hybrid Home (active agent Mission Cards with project, workspace, worktree/branch, agent/model, summary on top; quiet projects below), Adaptive Master-Detail Mission Dossier, zero-token X-Ray (native checklists, subagent trees, honest Activity X-Ray, file-collision radar, spin warnings, "since you last looked"), Smart Automatic Clean-Room Living Mission Briefs (Wave 1), and Read-Only Fleet Chief-of-Staff Overwatch (Return-from-Away Standup, "Ask Your Fleet", 1-key Cross-Vendor Second Opinion; Wave 2) (decided 2026-12-10; SPEC §26.11–§26.17) |
 | **TABS** | Machine and profile tabs | A strip of tabs over the sidebar, one per machine and profile in use (and `all`), each with what needs you; the sidebar lists the chosen tab's workspaces and the sessions running as its profile; in the TUI, the web and `ptyro ls` (done 2026-11-25) |
@@ -4117,7 +4117,7 @@ Other ideas:
 - **Pre-trusted Claude worktrees** (M11.0): every new worktree shows Claude's folder-trust dialog
   (ptyro can answer it now). Codex worktrees inherit their project's trust (§20.2); Claude has no
   flag, so this would mean writing `hasTrustDialogAccepted` into the profile's `.claude.json`,
-## KB — Knowledge base (decided 2026-11-19; open: KB0, KB1 and KB2 are built: the spikes, the store, the way in, redaction, agent sessions, search, the commands, the agents' tools, private sessions, the Library in the TUI and on the web, linked machines, and notes with `remember`; and KB3 is: roots, `ptyro ingest`, the tiers, commits, projects by themselves, staying current, the history's backfill, and the Sources tab and the ingest form in the TUI and on the web; and KB4 is: a shell's commands, and what they print only where asked for; and KB5 is: pointers offered at a prompt, off unless switched on. The code of every task is built; three things were not run, and the boxes of KB0, KB0.3 and KB1 stay unticked for them: a real agent inside the TUI (KB0.3's flags in an interactive Claude session; step 1 of the "Done when" with the real Claude and Codex), the golden set with the real embedding model (KB1.6's `make kb-eval-real`: the model was not on the machine), and anything on Linux by hand (CI runs the tests there). The milestone stays open until they are: see the note under its "Done when")
+## KB — Knowledge base (decided 2026-11-19; open: KB0, KB1 and KB2 are built: the spikes, the store, the way in, redaction, agent sessions, search, the commands, the agents' tools, private sessions, the Library in the TUI and on the web, linked machines, and notes with `remember`; and KB3 is: roots, `ptyro ingest`, the tiers, commits, projects by themselves, staying current, the history's backfill, and the Sources tab and the ingest form in the TUI and on the web; and KB4 is: a shell's commands, and what they print only where asked for; and KB5 is: pointers offered at a prompt, off unless switched on. The code of every task is built; three things were not run, and the box of KB1 stays unticked for them: a real agent inside the TUI (step 1 of the "Done when" with the real Claude and Codex; KB0.3's flags in an interactive Claude session were run 2026-12-18), the golden set with the real embedding model (KB1.6's `make kb-eval-real`: the model was not on the machine), and anything on Linux by hand (CI runs the tests there). The milestone stays open until they are: see the note under its "Done when")
 
 *Why:* the owner has long wanted one knowledge base around all of the work done with agents and
 the state of the projects: tracking, history, memory and ingest. Everything that happens in
@@ -4147,9 +4147,8 @@ Every task below is done only when it works in the CLI, the TUI and the web, has
 Development section), its README and `docs/` text, and the milestone's version bump
 (`make bump`). Each stage is useful without the next.
 
-- [ ] **KB0 Spikes** — results into SPEC §20 and §25 before KB1 starts. **M**
-      *(Open for one thing: KB0.3's run of Claude's flags in an interactive session. KB0.1,
-      KB0.2 and KB0.4 are done.)*
+- [x] **KB0 Spikes** — results into SPEC §20 and §25 before KB1 starts. **M**
+      *(All four done; KB0.3's last piece, Claude's flags in an interactive session, ran 2026-12-18.)*
   - [x] **KB0.1 Search at size** (`make spike-kb`, `crates/ptyro-store/examples/kb_spike.rs`):
         500k and 1M synthetic chunks in the §25.4 schema; the cost of a search by words, by
         meaning (unfiltered, then filtered by profile, project, kind and time from `chunk_vec`'s
@@ -4191,7 +4190,7 @@ Development section), its README and `docs/` text, and the milestone's version b
         (`transcripts/`: plain, tools, resumed, compacted or mcp; `hooks/`). **Not run:** a
         rewind in Claude and a compaction in Codex, which need the agents' TUIs; no
         multi-turn-in-one-process transcript, the resumed one stands in.)*
-  - [ ] **KB0.3 Tools in a terminal session** (`make verify-kb`, part 2): Claude with
+  - [x] **KB0.3 Tools in a terminal session** (`make verify-kb`, part 2): Claude with
         `--mcp-config` beside the user's own servers, re-passed on resume, and `--allowedTools`
         for three tools *adding* to the user's rules; Codex with `-c mcp_servers.ptyro.…`; the
         tokens the three tools' descriptions and the server's `instructions` cost in each. Read
@@ -4210,8 +4209,11 @@ Development section), its README and `docs/` text, and the milestone's version b
         the user's `config.toml` unless `-c projects={…}` is given, and the script now checks
         the file is untouched. OpenCode from its docs only (§20.4): MCP by config file, no
         per-launch way, and an API that no longer matches §8.6. SPEC §20.1, §20.2, §20.4, §25.9,
-        §25.18. **Not run, which is why this box is unticked:** Claude's flags in an
-        interactive session (`--help` only; `-p` mode took them).)*
+        §25.18. **Run 2026-12-18 (2.1.352):** Claude's flags in the interactive TUI, driven through
+        a pty (`spike_claude_tui`): the tools list, `recall` runs with no prompt under
+        `--allowedTools`, the user's `.mcp.json` server and `Bash(cat:*)` rule still hold, and a
+        control without `--allowedTools` does prompt. Not covered: a ptyro-hosted session
+        (the same flags, through `make verify-kb ARGS=--built`).)*
   - [x] **KB0.4 The comment table**: the extension → comment-marks table of §25.6.3 run over
         this repository and three others of other languages; count what whole-line-only keeps
         and drops, and what the code-switched-off and licence rules catch. **S**
@@ -4868,8 +4870,7 @@ real agents were run only in `-p` and `exec` mode by `make verify-kb`, which sho
 tools, the transcripts and the prompt hook); a search by a paraphrase with the real model
 (not on this machine; the golden set does it with a synthetic one); anything on Linux by
 hand (CI runs the tests there); step 5 by hand (the web's end-to-end test and
-`kb_machines.rs` stand for it). KB0 and KB0.3 stay unticked for the first of these (an
-interactive Claude session was never started with ptyro's flags by hand), and KB1 for the
+`kb_machines.rs` stand for it). KB0 and KB0.3 were ticked 2026-12-18 (Claude's flags ran in an interactive session), KB1 stays unticked for the
 first and the second; KB2 to KB5 are ticked because what they add was walked above and
 is covered by their tests, with the same three runs still owed for the milestone.)*
 
