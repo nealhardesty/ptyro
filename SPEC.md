@@ -6448,7 +6448,7 @@ learn something the hard way.
   `PTYRO_SOCKET`) lists `mcp__ptyro__recall` and `mcp__ptyro__recall_read`; **`--allowedTools
   mcp__ptyro__recall,mcp__ptyro__recall_read` as one comma-separated word** lets `recall` run
   with no permission request; the fenced answer reached the model (it gave the kept session's
-  address back). Not run: an interactive session, a resume with these flags (below: a resume
+  address back). Interactive session: see KB0.3 below. Not run: a resume with these flags (below: a resume
   needs both again), and a second `--mcp-config` or `--allowedTools` of the user's own beside
   ptyro's **[unverified]**.
 - **[verified 2026-11-19, 2.1.328 and 2.1.329; `make verify-kb`] MCP tools in a session (KB0.3).**
@@ -6457,8 +6457,15 @@ learn something the hard way.
     `.mcp.json` server stayed; the account's claude.ai connectors connect a moment later and are
     not yet in `init.mcp_servers`). The tools are named `mcp__ptyro__recall`,
     `mcp__ptyro__recall_read`, `mcp__ptyro__remember`. `--mcp-config` and `--allowedTools` are
-    session flags in `--help`, not print-mode ones **[help; an interactive session was not
-    driven]**.
+    session flags in `--help`, not print-mode ones. **[verified 2026-12-18, 2.1.352; `make
+    verify-kb`, `spike_claude_tui`] In the interactive TUI too** (driven through a pty, `--model
+    haiku --permission-mode default`; the user's own mode may be `auto`, which would hide a
+    prompt): the stand-in server starts and its tools are listed, `recall` is called with no
+    permission prompt under `--allowedTools`, the project's `Bash(cat:*)` rule and its
+    `.mcp.json` server still apply, and the control, the same call without `--allowedTools`,
+    does show the permission prompt. The ready screen is the `❯` line; the folder-trust
+    dialog is answered with Enter. A pty write to a TUI that has stopped reading blocks: set the
+    descriptor non-blocking.
   - Claude first sends `server/discover` (MCP `2026-07-28`) and falls back to `initialize`
     (`2025-11-25`) when that is answered with an error: `ptyro mcp` must answer an unknown method
     with an error, not silence.
@@ -11594,8 +11601,8 @@ One search, used by `ptyro recall`, the Library, the web and the agents' `recall
     title, date, project, who wrote it) and its snippet; `recall_read`'s first line is the
     provenance, and the piece asked for is marked `▶`.
 - **How each agent is given them.**
-  - **Claude** **[verified 2026-11-19, 2.1.328 and 2.1.329, §20.1; an interactive session was
-    not driven, the flags are session flags in `--help`]:** `--mcp-config
+  - **Claude** **[verified 2026-11-19, 2.1.328 and 2.1.329, and in an interactive session
+    2026-12-18, 2.1.352, §20.1]:** `--mcp-config
     '{"mcpServers":{"ptyro":{"type":"stdio","command":"<ptyro>","args":["mcp"],"env":{…}}}}'`
     beside the user's own servers (no `--strict-mcp-config`), and `--allowedTools
     mcp__ptyro__recall,mcp__ptyro__recall_read,mcp__ptyro__remember` (as built: one
@@ -12390,8 +12397,6 @@ stand, and notes stay in ptyro's data folder.
 **Unverified** (each belongs to the task that needs it):
 - OpenCode's MCP configuration and how to read its sessions: read from its docs only (§20.4),
   which no longer match what §8.6 was built from; nothing run (after KB1).
-- Claude's `--mcp-config` and `--allowedTools` in an interactive session: shown in `-p` mode and
-  by `--help`, not by driving the TUI (KB1.6 sees it the first time it runs).
 - What a rewind leaves in Claude's transcript, and what a compaction leaves in Codex's rollout
   (§25.6.1): neither could be made without the agents' TUIs.
 - **The one-bit sketch's recall on the real model** (§25.8): measured on the synthetic one
