@@ -10,6 +10,8 @@ export const data = {
     defaultAgent: "claude",
     /// `[kb] private`: a new session starts private (its box ticked; unticked, it is kept).
     privateDefault: false,
+    /// A task is left in the agent's input box, not sent (`ui.first_prompt`).
+    draftDefault: false,
     machines: new Map(),
     /// What quick new starts in each worktree, by id (UX3.7: its last agent, else the default).
     lastLaunch: new Map(),
@@ -63,6 +65,7 @@ export async function loadAll() {
         data.agents = ag.value.agents;
         data.defaultAgent = ag.value.default;
         data.privateDefault = !!ag.value.private;
+        data.draftDefault = !!ag.value.draft;
     }
     ui.render();
     // What quick new starts in each worktree ("+ codex@work", "Another …"): asked after the first

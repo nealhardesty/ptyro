@@ -135,6 +135,91 @@ exec sleep 30";
     assert!(s.foreground.as_deref().is_none_or(|f| !f.starts_with(char::is_numeric)), "{s:?}");
 }
 
+/// A several-line draft is one bracketed paste, left in the box; Enter sends it as one prompt.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_several_line_draft_is_one_paste_that_waits_for_enter() {
+    let w = World::with_config("exec sleep 30", "[agents.claude.env]\nPTYRO_FAKE_PASTE = \"1\"\n");
+    let c = w.d.client().await.unwrap();
+    spawn(
+        &c,
+        SpawnSpec {
+            agent: Some("claude".into()),
+            cwd: std::env::temp_dir(),
+            name: Some("multi".into()),
+            size: Some(TermSize::new(100, 20)),
+            prompt: Some("fix the login\nand the logout\n".into()),
+            draft: true,
+            ..SpawnSpec::default()
+        },
+    )
+    .await;
+    wait_for(&c, "multi", "typed", |s| !s.prompt_pending && s.status.is_some()).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let s = wait_for(&c, "multi", "waiting", |_| true).await;
+    assert!(s.task.is_none() && s.turns == 0, "nothing was sent: {s:#?}");
+    c.request(Request::SendText {
+        addr: "multi".into(),
+        text: String::new(),
+        enter: true,
+        wait_ready_ms: None,
+        once: None,
+    })
+    .await
+    .unwrap();
+    let s = wait_for(&c, "multi", "sent", |s| s.task.is_some()).await;
+    assert_eq!(s.task.as_deref(), Some("fix the login and the logout"));
+}
+
+/// A draft (`ptyro new --draft`, the task box's default) is typed into the agent's input box
+/// and left there: no turn starts, nothing is counted, and the session says it is idle and
+/// waiting. Pressing Enter in it sends it, as any prompt; a plain prompt is still sent by
+/// itself.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_draft_waits_in_the_input_box_unsent_and_a_prompt_is_still_sent() {
+    let w = World::new("exec sleep 30");
+    let c = w.d.client().await.unwrap();
+    let agent = |name: &str, prompt: &str, draft: bool| SpawnSpec {
+        agent: Some("claude".into()),
+        cwd: std::env::temp_dir(),
+        name: Some(name.into()),
+        size: Some(TermSize::new(100, 20)),
+        prompt: Some(prompt.into()),
+        draft,
+        ..SpawnSpec::default()
+    };
+    // Sent: it starts a turn by itself.
+    spawn(&c, agent("sent", "work 0.2 sent turn", false)).await;
+    let s = wait_for(&c, "sent", "answered", |s| s.last_reply.is_some()).await;
+    assert_eq!(s.task.as_deref(), Some("work 0.2 sent turn"));
+    assert_eq!(s.turns, 1);
+
+    // Drafted: typed once the agent is ready (nothing pending any more), never sent.
+    let info = spawn(&c, agent("drafted", "work 0.2 drafted turn", true)).await;
+    assert_eq!(info.title.as_deref(), Some("work 0.2 drafted turn"), "titled after the draft");
+    wait_for(&c, "drafted", "typed", |s| !s.prompt_pending && s.status.is_some()).await;
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    let s = wait_for(&c, "drafted", "still waiting", |_| true).await;
+    assert!(s.task.is_none() && s.last_reply.is_none(), "no turn started: {s:#?}");
+    assert_eq!(s.turns, 0);
+    assert_eq!(s.last_prompt_ms, None, "nothing was sent");
+    assert_ne!(s.status.as_ref().map(|r| r.status), Some(AgentStatus::Working), "{s:#?}");
+    // Enter, pressed by the person, sends what was drafted.
+    c.request(Request::SendText {
+        addr: "drafted".into(),
+        text: String::new(),
+        enter: true,
+        wait_ready_ms: None,
+        once: None,
+    })
+    .await
+    .unwrap();
+    let s = wait_for(&c, "drafted", "answered", |s| s.last_reply.is_some()).await;
+    assert_eq!(s.task.as_deref(), Some("work 0.2 drafted turn"));
+    assert_eq!(s.turns, 1);
+}
+
 fn git(home: &std::path::Path, dir: &std::path::Path, args: &[&str]) {
     let out = std::process::Command::new("git")
         .arg("-C")
@@ -446,7 +531,8 @@ async fn sessions_and_worktrees_are_named_and_titled_after_what_they_are_for() {
 /// in a new worktree named after it, and the pane follows it.
 #[tokio::test]
 async fn the_task_box_starts_an_agent_on_what_you_typed() {
-    let w = World::new("exec sleep 60");
+    // (`first_prompt = "send"`: the default leaves the task in the agent's box, a draft.)
+    let w = World::with_config("exec sleep 60", "[ui]\nfirst_prompt = \"send\"\n");
     let dir = repo(&w, "proj");
     let c = w.d.client().await.unwrap();
     // A shell in the repository (which registers it) to attach to.
@@ -501,7 +587,10 @@ async fn the_task_box_starts_an_agent_on_what_you_typed() {
 #[tokio::test]
 async fn the_task_box_takes_several_lines_as_one_prompt() {
     // The fake agent takes pastes the way Claude and Codex do (bracketed, one prompt).
-    let w = World::with_config("exec sleep 60", "[agents.claude.env]\nPTYRO_FAKE_PASTE = \"1\"\n");
+    let w = World::with_config(
+        "exec sleep 60",
+        "[ui]\nfirst_prompt = \"send\"\n[agents.claude.env]\nPTYRO_FAKE_PASTE = \"1\"\n",
+    );
     let dir = repo(&w, "proj");
     let c = w.d.client().await.unwrap();
     spawn(
@@ -997,6 +1086,35 @@ async fn ux1_done_when_from_a_fresh_machine_to_a_cleaned_up_task() {
     for (k, v) in env.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).chain(d.env()) {
         script = script.env(&k, &v);
     }
+    // The task is a draft in the agent's box (`ui.first_prompt`'s default): once it is typed,
+    // the person presses Enter in it (here, through the daemon: the fake box doesn't echo).
+    let presser = {
+        let c = d.client().await.unwrap();
+        tokio::spawn(async move {
+            let deadline = Instant::now() + Duration::from_secs(100);
+            while Instant::now() < deadline {
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                let Ok(Reply::Sessions { sessions }) = c.request(Request::List).await else {
+                    continue;
+                };
+                let Some(s) = sessions.iter().find(|s| s.agent.is_some()) else { continue };
+                if s.prompt_pending || s.status.is_none() {
+                    continue;
+                }
+                assert_eq!(s.task, None, "a draft is not sent");
+                let req = Request::SendText {
+                    addr: s.id.to_string(),
+                    text: String::new(),
+                    enter: true,
+                    wait_ready_ms: None,
+                    once: None,
+                };
+                c.request(req).await.unwrap();
+                return;
+            }
+            panic!("the draft was never typed");
+        })
+    };
     let r = ptyro_testkit::headless::run(
         script
             // 1. The first run (no config): s (not now) installs nothing and keeps what it
@@ -1022,6 +1140,7 @@ async fn ux1_done_when_from_a_fresh_machine_to_a_cleaned_up_task() {
     .await
     .expect("headless run");
     assert!(r.screen.contains("[detached]"), "{}", r.screen);
+    presser.await.unwrap();
     let c = d.client().await.unwrap();
     let Reply::Projects { projects } = c.request(Request::ProjectList).await.unwrap() else {
         panic!()

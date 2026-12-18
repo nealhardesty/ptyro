@@ -476,6 +476,9 @@ pub struct WorktreeSpec {
     /// Its first prompt.
     #[serde(default)]
     pub prompt: Option<String>,
+    /// Type it without sending it (see `SpawnSpec::draft`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub draft: bool,
     /// Size for its sessions.
     #[serde(default)]
     pub size: Option<crate::TermSize>,

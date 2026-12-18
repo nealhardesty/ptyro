@@ -45,6 +45,9 @@ pub struct Ui {
     pub sidebar_detail: SidebarDetail,
     /// What happens to a shell that exits: removed, or kept as an exited row. Agents stay.
     pub shell_exit: ShellExit,
+    /// What a task typed to start a session does with its first prompt: leave it in the agent's
+    /// input box for you to finish (the default), or send it.
+    pub first_prompt: FirstPrompt,
     /// What happens to an agent that exits cleanly or that you stopped: kept (to restart), or
     /// removed. One that crashed always stays.
     pub agent_exit: AgentExit,
@@ -127,6 +130,17 @@ pub enum ShellStyle {
     Pane,
 }
 
+/// What becomes of a task typed to start a session (`[ui] first_prompt`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum FirstPrompt {
+    /// Typed into the agent's input box, not sent: you add what it needs and press Enter.
+    #[default]
+    Draft,
+    /// Typed and sent as soon as the agent is ready.
+    Send,
+}
+
 /// What becomes of a shell when it exits, you having typed `exit` (`[ui] shell_exit`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -180,6 +194,7 @@ impl Default for Ui {
             sidebar_detail: SidebarDetail::Auto,
             shell_style: ShellStyle::Pane,
             shell_exit: ShellExit::Close,
+            first_prompt: FirstPrompt::Draft,
             agent_exit: AgentExit::Keep,
             which_key_delay: 400,
             progress_blocked: ProgressLook::Yellow,

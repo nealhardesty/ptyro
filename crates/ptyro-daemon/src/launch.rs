@@ -27,6 +27,8 @@ pub struct AgentStart {
     pub resume: Option<String>,
     /// Type this once the agent is ready.
     pub prompt: Option<String>,
+    /// Type `prompt` without Enter: it waits in the input box for the person.
+    pub draft: bool,
     /// Run this instead of the configured command (`ptyro doctor`'s self-test).
     pub command: Option<Vec<String>>,
 }
@@ -582,7 +584,8 @@ impl Daemon {
         if let Some(prompt) =
             l.agent.as_ref().and_then(|a| a.prompt.clone()).filter(|p| !p.trim().is_empty())
         {
-            self.deliver_prompt(Arc::clone(&session), prompt);
+            let draft = l.agent.as_ref().is_some_and(|a| a.draft);
+            self.deliver_prompt(Arc::clone(&session), prompt, !draft);
         }
         Ok(session)
     }

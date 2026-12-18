@@ -438,6 +438,7 @@ impl Daemon {
                 workspace: Some(workspace.clone()),
                 confirmed: true,
                 prompt: spec.prompt.clone(),
+                draft: spec.draft,
                 private: spec.private,
                 ..SpawnSpec::default()
             };

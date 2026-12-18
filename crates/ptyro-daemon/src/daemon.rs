@@ -929,6 +929,7 @@ impl Daemon {
             name,
             resume: None,
             prompt,
+            draft: spec.draft,
             command: None,
         });
         if let Some(r) = &reservation {
@@ -1008,6 +1009,7 @@ impl Daemon {
             name: meta.place.agent.clone().unwrap_or_else(|| "generic".into()),
             resume: None,
             prompt: None,
+            draft: false,
             command: None,
         });
         let new = self
@@ -1409,7 +1411,9 @@ impl Daemon {
             }
             Request::Agents => {
                 let (agents, default) = self.agent_choices();
-                Ok(Reply::Agents { agents, default, private: self.config().kb.private })
+                let config = self.config();
+                let draft = config.ui.first_prompt == ptyro_core::config::FirstPrompt::Draft;
+                Ok(Reply::Agents { agents, default, private: config.kb.private, draft })
             }
             Request::Editors => {
                 let config = self.config();
