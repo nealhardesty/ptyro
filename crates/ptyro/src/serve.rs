@@ -76,6 +76,8 @@ const ASSETS: &[(&str, &str, &[u8])] = &[
     js!("library"),
     js!("libkit"),
     js!("outbox"),
+    js!("peerkit"),
+    js!("peers"),
     js!("predict"),
     js!("projects"),
     js!("qr"),
@@ -110,9 +112,21 @@ const ASSETS: &[(&str, &str, &[u8])] = &[
     ),
 ];
 
-const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; \
-    connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; \
-    frame-ancestors 'none'";
+/// The Content-Security-Policy, with the machines this page may talk to besides its own server
+/// (MM1.A: only those the user added, each as a normalised origin, [`norm_origin`]).
+fn csp(machines: &[String]) -> String {
+    let mut connect = String::from("'self'");
+    for o in machines {
+        // A `ws` source is spelled out: older browsers don't read `https:` as `wss:`.
+        let ws = o.replacen("http", "ws", 1);
+        connect.push_str(&format!(" {o} {ws}"));
+    }
+    format!(
+        "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; \
+         connect-src {connect}; manifest-src 'self'; worker-src 'self'; base-uri 'none'; \
+         form-action 'none'; frame-ancestors 'none'"
+    )
+}
 
 /// Failed device logins per address: this many in the window locks the address out for it.
 const MAX_FAILURES: u32 = 10;
@@ -156,6 +170,172 @@ struct State {
     served: Option<Arc<Mutex<crate::tls::Served>>>,
     /// The daemon is on another machine (`--remote`): host operations would act on this one.
     remote: bool,
+    /// Other machines' web apps this one talks to, and pages that talk to it (MM1.A).
+    peers: Mutex<Peers>,
+    /// When the pages' devices were last checked against the daemon's list.
+    pages_checked: Mutex<Option<Instant>>,
+}
+
+/// What `ptyro serve` knows of other machines' web apps (ROADMAP MM1.A, SPEC §16.4b), kept in
+/// `web-peers.json` next to the data (no secret in it: tokens stay in the browser that holds
+/// them).
+#[derive(Default, Clone, serde::Serialize, serde::Deserialize)]
+struct Peers {
+    /// Machines this page may connect to besides this server (a `connect-src` each): only ones
+    /// a `full` device added from the page.
+    #[serde(default)]
+    machines: Vec<String>,
+    /// Pages of other machines that may use this server: an origin is here only because a
+    /// code of this machine was claimed from it, and goes when that device is revoked.
+    #[serde(default)]
+    pages: Vec<PagePeer>,
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+struct PagePeer {
+    origin: String,
+    device: String,
+}
+
+/// How often the pages' devices are looked at: 15 s, or `PTYRO_TEST_PEER_PRUNE_MS`.
+fn prune_every() -> Duration {
+    ptyro_core::test_knob("PTYRO_TEST_PEER_PRUNE_MS")
+        .and_then(|v| v.parse().ok())
+        .map_or(Duration::from_secs(15), Duration::from_millis)
+}
+
+/// The most of each kept.
+const MAX_PEERS: usize = 32;
+
+fn peers_path(paths: &ptyro_core::paths::Paths) -> std::path::PathBuf {
+    paths.data.join("web-peers.json")
+}
+
+impl Peers {
+    fn load(paths: &ptyro_core::paths::Paths) -> Self {
+        std::fs::read_to_string(peers_path(paths))
+            .ok()
+            .and_then(|t| serde_json::from_str::<Self>(&t).ok())
+            .map(|mut p| {
+                // Whatever the file says, only what would pass the check now is believed.
+                p.machines.retain(|o| norm_origin(o).as_deref() == Some(o.as_str()));
+                p.pages.retain(|g| norm_origin(&g.origin).as_deref() == Some(g.origin.as_str()));
+                p
+            })
+            .unwrap_or_default()
+    }
+
+    fn save(&self, paths: &ptyro_core::paths::Paths) {
+        use std::io::Write;
+        let Ok(text) = serde_json::to_string_pretty(self) else { return };
+        let path = peers_path(paths);
+        if let Ok(mut f) = ptyro_core::os::private(
+            std::fs::OpenOptions::new().write(true).create(true).truncate(true),
+        )
+        .open(&path)
+        {
+            let _ = f.write_all(text.as_bytes());
+        }
+    }
+}
+
+/// `scheme://host[:port]` as it is compared and put in a policy, or `None`: only `https`, and
+/// `http` to this computer or a Tailscale address (the rule for `machine add`, SPEC §16.4b);
+/// no user, path, query or anything a header could be broken with. Lowercase, no trailing `/`.
+fn norm_origin(s: &str) -> Option<String> {
+    let s = s.trim().trim_end_matches('/').to_ascii_lowercase();
+    let (scheme, authority) = s.split_once("://")?;
+    if authority.is_empty()
+        || !authority
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b':' | b'[' | b']'))
+    {
+        return None;
+    }
+    let (host, port) = if let Some(rest) = authority.strip_prefix('[') {
+        let (h, after) = rest.split_once(']')?;
+        (h, if after.is_empty() { None } else { Some(after.strip_prefix(':')?) })
+    } else {
+        match authority.rsplit_once(':') {
+            Some((h, p)) => (h, Some(p)),
+            None => (authority, None),
+        }
+    };
+    let v6 = authority.starts_with('[');
+    if host.is_empty()
+        || host.starts_with(['.', '-'])
+        || (!v6 && host.contains([':', '[', ']']))
+        || port
+            .is_some_and(|p| p.is_empty() || p.len() > 5 || !p.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return None;
+    }
+    match scheme {
+        "https" => {}
+        "http" => {
+            let local = host == "localhost" || host.ends_with(".localhost");
+            if !local && !host.parse::<IpAddr>().is_ok_and(crate::machines::plain_ok) {
+                return None;
+            }
+        }
+        _ => return None,
+    }
+    // As a browser writes an Origin: no default port.
+    let default = if scheme == "https" { "443" } else { "80" };
+    let authority = match port {
+        Some(p) if p.trim_start_matches('0') == default => {
+            if v6 {
+                format!("[{host}]")
+            } else {
+                host.to_owned()
+            }
+        }
+        _ => authority.to_owned(),
+    };
+    Some(format!("{scheme}://{authority}"))
+}
+
+impl State {
+    /// Is `origin` (normalised) a page that paired with this server?
+    fn page_allowed(&self, origin: &str) -> bool {
+        self.peers.locked().pages.iter().any(|p| p.origin == origin)
+    }
+
+    /// Drop pages whose device is gone (revoked), asking the daemon at most every 15 s.
+    async fn prune_pages(&self) {
+        {
+            if self.peers.locked().pages.is_empty() {
+                return;
+            }
+            let mut last = self.pages_checked.locked();
+            if last.is_some_and(|t| t.elapsed() < prune_every()) {
+                return;
+            }
+            *last = Some(Instant::now());
+        }
+        let mut opts = ptyro_client::ConnectOptions::new(self.ctx_paths.clone(), ClientKind::Proxy);
+        opts.autospawn = false;
+        let Ok(Ok(client)) =
+            tokio::time::timeout(Duration::from_secs(2), ptyro_client::Client::connect(&opts))
+                .await
+        else {
+            return;
+        };
+        let Ok(Ok(ptyro_protocol::Reply::Devices { devices })) = tokio::time::timeout(
+            Duration::from_secs(3),
+            client.request(ptyro_protocol::Request::DeviceList),
+        )
+        .await
+        else {
+            return; // not asked: nothing is dropped on a guess
+        };
+        let mut peers = self.peers.locked();
+        let before = peers.pages.len();
+        peers.pages.retain(|g| devices.iter().any(|d| d.id == g.device));
+        if peers.pages.len() != before {
+            peers.save(&self.ctx_paths);
+        }
+    }
 }
 
 /// One login in progress (see [`State::begin`]); dropping it ends it.
@@ -465,6 +645,8 @@ pub async fn run(
         ca_pem: tls.as_ref().filter(|_| !own_cert).map(|t| t.ca_pem.clone()),
         served: acceptor.clone(),
         remote: ctx.remote.is_some(),
+        peers: Mutex::new(Peers::load(&ctx.paths)),
+        pages_checked: Mutex::new(None),
     });
     let slots = Arc::new(tokio::sync::Semaphore::new(MAX_CONNECTIONS));
     if managed {
@@ -605,7 +787,10 @@ fn respond(status: StatusCode, ctype: &str, body: impl Into<Bytes>) -> Response<
 }
 
 fn secure(h: &mut hyper::HeaderMap) {
-    h.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(CSP));
+    h.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_str(&csp(&[])).unwrap_or(HeaderValue::from_static("default-src 'none'")),
+    );
     h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
     h.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
@@ -722,10 +907,32 @@ fn host_ok(host: Option<&str>, names: &[String]) -> bool {
         || names.contains(&h)
 }
 
-/// Who connected, for the audit trail: the peer (a proxy's `X-Forwarded-For` is never believed:
-/// ptyro is always the one that speaks HTTPS to the client).
-fn via(peer: SocketAddr) -> (String, IpAddr) {
+/// Who connected, for the audit trail and for the login lockout. The peer, except behind a
+/// reverse proxy on this computer (MM1.D): a request from loopback that carries
+/// `X-Forwarded-For` is from the address the proxy appended to it, the last one (the proxy's own
+/// word about who connected to it; what an earlier hop wrote could be anything). Anything from
+/// another address has the header ignored, so a client can't pick whose lockout it counts
+/// against.
+fn via(peer: SocketAddr, headers: &hyper::HeaderMap) -> (String, IpAddr) {
+    if peer.ip().is_loopback()
+        && let Some(client) = forwarded_for(headers)
+    {
+        return (format!("ws:{client} (proxy {peer})"), client);
+    }
     (format!("ws:{peer}"), peer.ip())
+}
+
+/// The address a proxy on this computer says the client has: the last entry of
+/// `X-Forwarded-For` (`1.2.3.4`, `[::1]:5`, `::1`).
+fn forwarded_for(headers: &hyper::HeaderMap) -> Option<IpAddr> {
+    let last = headers.get_all("x-forwarded-for").iter().next_back()?.to_str().ok()?;
+    let last = last.rsplit(',').next()?.trim();
+    let ip = last
+        .parse::<IpAddr>()
+        .ok()
+        .or_else(|| last.parse::<SocketAddr>().ok().map(|a| a.ip()))
+        .or_else(|| last.strip_prefix('[')?.split(']').next()?.parse().ok())?;
+    Some(ip)
 }
 
 /// The CSRF defence for what changes state or opens a session: a request that says which page it
@@ -755,21 +962,80 @@ async fn handle(
         return Ok(respond(StatusCode::MISDIRECTED_REQUEST, "text/plain", "unexpected Host"));
     }
     let path = req.uri().path().to_owned();
-    // Cross-site: refused before it can count as anyone's failed login.
-    if (path == "/ws" || req.method() == Method::POST)
-        && !origin_ok(
-            req.headers().get(header::ORIGIN).and_then(|v| v.to_str().ok()),
-            host,
-            &st.hosts,
-        )
-    {
-        tracing::debug!(%peer, "cross-site request refused");
-        return Ok(respond(StatusCode::FORBIDDEN, "text/plain", "cross-site request refused"));
+    let origin = req.headers().get(header::ORIGIN).and_then(|v| v.to_str().ok());
+    // Cross-site: refused before it can count as anyone's failed login. Except a page of
+    // another machine's web app that paired with this server (MM1.A: `known`), and the claim of
+    // a code from any page (the code is the secret, once, rate-limited like any login): those
+    // are answered with CORS headers, naming that one origin.
+    let mut cors = None;
+    if !origin_ok(origin, host, &st.hosts) {
+        let page = origin.and_then(norm_origin);
+        if page.is_some() {
+            st.prune_pages().await;
+        }
+        let claim = path == "/api/pair" && matches!(*req.method(), Method::POST | Method::OPTIONS);
+        match page {
+            Some(o) if claim || st.page_allowed(&o) => cors = Some(o),
+            _ if path == "/ws" || matches!(*req.method(), Method::POST | Method::OPTIONS) => {
+                tracing::debug!(%peer, "cross-site request refused");
+                return Ok(respond(
+                    StatusCode::FORBIDDEN,
+                    "text/plain",
+                    "cross-site request refused",
+                ));
+            }
+            _ => {}
+        }
     }
-    let (via, ip) = via(peer);
+    let mut r = if req.method() == Method::OPTIONS {
+        // The preflight of a page that may call (a refused one never got here).
+        let mut r = respond(StatusCode::NO_CONTENT, "text/plain", Bytes::new());
+        let h = r.headers_mut();
+        h.insert(header::ACCESS_CONTROL_ALLOW_METHODS, HeaderValue::from_static("POST"));
+        h.insert(
+            header::ACCESS_CONTROL_ALLOW_HEADERS,
+            HeaderValue::from_static("content-type, authorization"),
+        );
+        h.insert(header::ACCESS_CONTROL_MAX_AGE, HeaderValue::from_static("600"));
+        r
+    } else {
+        route(req, &st, peer, slot, host_is_claim(&cors, &path)).await
+    };
+    if let Some(o) = cors
+        && let Ok(v) = HeaderValue::from_str(&o)
+    {
+        r.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, v);
+        r.headers_mut().insert(header::VARY, HeaderValue::from_static("Origin"));
+    }
+    // The page's own policy names the machines it was told to talk to.
+    let machines = st.peers.locked().machines.clone();
+    if !machines.is_empty()
+        && let Ok(v) = HeaderValue::from_str(&csp(&machines))
+    {
+        r.headers_mut().insert(header::CONTENT_SECURITY_POLICY, v);
+    }
+    Ok(r)
+}
+
+/// The origin a claim of `/api/pair` came from, when it is another page's: remembered once the
+/// code is good.
+fn host_is_claim(cors: &Option<String>, path: &str) -> Option<String> {
+    cors.clone().filter(|_| path == "/api/pair")
+}
+
+async fn route(
+    req: Request<Incoming>,
+    st: &Arc<State>,
+    peer: SocketAddr,
+    slot: Arc<tokio::sync::OwnedSemaphorePermit>,
+    page: Option<String>,
+) -> Response<Body> {
+    let path = req.uri().path().to_owned();
+    let st = Arc::clone(st);
+    let (via, ip) = via(peer, req.headers());
     let busy =
         || respond(StatusCode::TOO_MANY_REQUESTS, "text/plain", "too many logins; try later");
-    Ok(match (req.method(), path.as_str()) {
+    match (req.method(), path.as_str()) {
         (&Method::GET, "/ws") => match st.begin(ip) {
             Some(login) if !st.locked_out(ip) => upgrade(req, st, via, ip, login, slot),
             _ => busy(),
@@ -783,7 +1049,7 @@ async fn handle(
             _ => busy(),
         },
         (&Method::POST, "/api/pair") => match st.begin(ip) {
-            Some(login) if !st.locked_out(ip) => api_pair(req, &st, via, ip, login).await,
+            Some(login) if !st.locked_out(ip) => api_pair(req, &st, via, ip, login, page).await,
             _ => busy(),
         },
         (&Method::GET, "/healthz") => respond(StatusCode::OK, "text/plain", "ok"),
@@ -830,7 +1096,7 @@ async fn handle(
             None => respond(StatusCode::NOT_FOUND, "text/plain", "not found"),
         },
         _ => respond(StatusCode::METHOD_NOT_ALLOWED, "text/plain", "method not allowed"),
-    })
+    }
 }
 
 /// The assets that carry the app's name: the page (iOS's home-screen title) and the manifest
@@ -1049,6 +1315,50 @@ fn daemon_unavailable(e: &dyn std::fmt::Display) -> Response<Body> {
     respond(StatusCode::BAD_GATEWAY, "text/plain", "the ptyro daemon isn't reachable")
 }
 
+/// `web.peers` (what is allowed), `web.peer.add {url}` / `web.peer.remove {url}` (a machine this
+/// page may connect to: its address goes into the policy of the next page load) and
+/// `web.page.remove {origin}` (a page of another machine's app that may no longer use this one;
+/// its device stays until revoked, but a page from that address is refused). `None`: not one of
+/// these.
+async fn peer_op(
+    st: &State,
+    op: &str,
+    a: &serde_json::Value,
+) -> Option<Result<serde_json::Value, String>> {
+    if !op.starts_with("web.peer") && op != "web.page.remove" {
+        return None;
+    }
+    st.prune_pages().await;
+    let origin = |k: &str| -> Result<String, String> {
+        let raw = a[k].as_str().unwrap_or("");
+        norm_origin(raw).ok_or_else(|| {
+            format!(
+                "{raw:?} isn't an address a page may connect to: https://HOST[:PORT] (http only to this computer or a Tailscale address)"
+            )
+        })
+    };
+    let mut peers = st.peers.locked();
+    let out = match op {
+        "web.peers" => Ok(()),
+        "web.peer.add" => origin("url").and_then(|o| {
+            if peers.machines.len() >= MAX_PEERS && !peers.machines.contains(&o) {
+                return Err(format!("at most {MAX_PEERS} machines"));
+            }
+            if !peers.machines.contains(&o) {
+                peers.machines.push(o);
+            }
+            Ok(())
+        }),
+        "web.peer.remove" => origin("url").map(|o| peers.machines.retain(|m| *m != o)),
+        "web.page.remove" => origin("origin").map(|o| peers.pages.retain(|g| g.origin != o)),
+        other => Err(format!("no such operation: {other}")),
+    };
+    Some(out.map(|()| {
+        peers.save(&st.ctx_paths);
+        serde_json::json!({ "machines": peers.machines, "pages": peers.pages })
+    }))
+}
+
 /// One request for one token, answered as JSON: `{"t":"ok","reply":…}` or
 /// `{"t":"err","error":{"code":…,"message":…,"fix"?:…}}` (the protocol's own outcome shape).
 async fn api_request(
@@ -1176,13 +1486,25 @@ async fn api_host(
             err("internal", &e.message)
         };
     }
+    let op = args["op"].as_str().unwrap_or("").to_owned();
+    // The other machines this web app talks to, and the pages that talk to it (MM1.A): this
+    // process's own, so they need no daemon.
+    if let Some(reply) = peer_op(st, &op, &args).await {
+        return match reply {
+            Ok(v) => respond(
+                StatusCode::OK,
+                "application/json",
+                serde_json::json!({ "t": "ok", "reply": v }).to_string(),
+            ),
+            Err(m) => err("invalid", &m),
+        };
+    }
     if st.remote {
         return err(
             "unsupported",
             "this ptyro serve talks to a daemon on another machine; do that on the machine that runs it",
         );
     }
-    let op = args["op"].as_str().unwrap_or("").to_owned();
     let ctx = crate::cli::Ctx::local(st.ctx_paths.clone());
     let out = match tokio::time::timeout(
         Duration::from_secs(90),
@@ -1210,6 +1532,7 @@ async fn api_pair(
     via: String,
     ip: IpAddr,
     login: Pending,
+    page: Option<String>,
 ) -> Response<Body> {
     #[derive(serde::Deserialize)]
     struct Claim {
@@ -1232,16 +1555,32 @@ async fn api_pair(
         Ok(c) => c,
         Err(e) => return daemon_unavailable(&e),
     };
+    // A page of another machine's app claiming: there is room for one more.
+    if page.is_some() && st.peers.locked().pages.len() >= MAX_PEERS {
+        return respond(StatusCode::FORBIDDEN, "text/plain", "too many other web apps are paired");
+    }
     let claim = ptyro_protocol::Request::DeviceClaim { code, via: Some(via), name };
     let out = tokio::time::timeout(Duration::from_secs(10), client.request(claim)).await;
     drop(login);
     match out {
-        Ok(Ok(ptyro_protocol::Reply::Paired { device, token, replaced })) => respond(
-            StatusCode::OK,
-            "application/json",
-            serde_json::json!({ "token": token, "device": device, "replaced": replaced })
-                .to_string(),
-        ),
+        Ok(Ok(ptyro_protocol::Reply::Paired { device, token, replaced })) => {
+            // From another machine's web app: that page may use this server from now on, as
+            // long as this device lives (MM1.A).
+            if let Some(origin) = page {
+                let mut peers = st.peers.locked();
+                peers.pages.retain(|g| {
+                    g.device != device.id && !replaced.as_ref().is_some_and(|r| r.id == g.device)
+                });
+                peers.pages.push(PagePeer { origin, device: device.id.clone() });
+                peers.save(&st.ctx_paths);
+            }
+            respond(
+                StatusCode::OK,
+                "application/json",
+                serde_json::json!({ "token": token, "device": device, "replaced": replaced })
+                    .to_string(),
+            )
+        }
         Ok(Err(e)) if e.code == ptyro_core::ErrorCode::PermissionDenied => {
             st.failed(ip);
             respond(StatusCode::UNAUTHORIZED, "text/plain", e.message)
@@ -1331,6 +1670,82 @@ mod tests {
     }
 
     #[test]
+    fn only_origins_a_policy_can_hold_are_kept() {
+        let ok = |s: &str| norm_origin(s);
+        assert_eq!(
+            ok("https://Laptop2.tail1.ts.net:7091/"),
+            Some("https://laptop2.tail1.ts.net:7091".into())
+        );
+        assert_eq!(ok("https://box"), Some("https://box".into()));
+        assert_eq!(ok("https://box:443"), Some("https://box".into()));
+        assert_eq!(ok("http://127.0.0.1:7091"), Some("http://127.0.0.1:7091".into()));
+        assert_eq!(ok("http://localhost:7091"), Some("http://localhost:7091".into()));
+        assert_eq!(ok("http://100.100.1.2:7091"), Some("http://100.100.1.2:7091".into()));
+        assert_eq!(ok("https://[::1]:7091"), Some("https://[::1]:7091".into()));
+        // Plain HTTP only to this computer and Tailscale; anything a header could be broken with.
+        for bad in [
+            "http://192.168.1.5:7091",
+            "http://example.com",
+            "ftp://box",
+            "box",
+            "https://",
+            "https://a b",
+            "https://box;script-src *",
+            "https://box'",
+            "https://box/path",
+            "https://user@box",
+            "https://box:99999999",
+            "https://box:12x",
+            "https://*.example.com",
+            "https://box\r\nX: y",
+            "null",
+            "https://-box",
+        ] {
+            assert_eq!(norm_origin(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_policy_names_only_the_machines_it_was_given() {
+        assert!(csp(&[]).contains("connect-src 'self';"));
+        let c = csp(&["https://b.ts.net:7091".into(), "http://127.0.0.1:9".into()]);
+        assert!(c.contains("connect-src 'self' https://b.ts.net:7091 wss://b.ts.net:7091 http://127.0.0.1:9 ws://127.0.0.1:9;"), "{c}");
+        assert!(c.contains("default-src 'none'") && c.contains("frame-ancestors 'none'"));
+    }
+
+    #[test]
+    fn a_proxy_on_this_computer_names_the_client_for_the_lockout() {
+        let headers = |v: &[&str]| {
+            let mut m = hyper::HeaderMap::new();
+            for x in v {
+                m.append("x-forwarded-for", HeaderValue::from_str(x).unwrap());
+            }
+            m
+        };
+        let local: SocketAddr = "127.0.0.1:5000".parse().unwrap();
+        let far: SocketAddr = "8.8.8.8:5000".parse().unwrap();
+        // The last entry: what the proxy itself saw, not what the client wrote before it.
+        assert_eq!(
+            via(local, &headers(&["6.6.6.6, 1.2.3.4"])).1,
+            "1.2.3.4".parse::<IpAddr>().unwrap()
+        );
+        assert_eq!(
+            via(local, &headers(&["6.6.6.6", "1.2.3.4"])).1,
+            "1.2.3.4".parse::<IpAddr>().unwrap()
+        );
+        assert_eq!(
+            via(local, &headers(&["[2001:db8::1]:4"])).1,
+            "2001:db8::1".parse::<IpAddr>().unwrap()
+        );
+        assert!(via(local, &headers(&["1.2.3.4"])).0.contains("proxy 127.0.0.1"));
+        // No header, or one that isn't an address: the peer. From any other address: the header is ignored.
+        assert_eq!(via(local, &headers(&[])).1, local.ip());
+        assert_eq!(via(local, &headers(&["nonsense"])).1, local.ip());
+        assert_eq!(via(far, &headers(&["1.2.3.4"])).1, far.ip());
+        assert_eq!(via(far, &headers(&["1.2.3.4"])).0, "ws:8.8.8.8:5000");
+    }
+
+    #[test]
     fn logins_in_flight_are_capped_and_failures_pruned() {
         let st = Arc::new(State {
             ctx_paths: ptyro_core::paths::Paths::resolve(|k| {
@@ -1344,6 +1759,8 @@ mod tests {
             ca_pem: None,
             served: None,
             remote: false,
+            peers: Mutex::new(Peers::default()),
+            pages_checked: Mutex::new(None),
         });
         let ip: IpAddr = "1.2.3.4".parse().unwrap();
         let held: Vec<Pending> = (0..MAX_PENDING).map(|_| st.begin(ip).unwrap()).collect();
@@ -1415,6 +1832,8 @@ mod tests {
             ca_pem: None,
             served: None,
             remote: false,
+            peers: Mutex::new(Peers::default()),
+            pages_checked: Mutex::new(None),
         });
         let ip: IpAddr = "1.2.3.4".parse().unwrap();
         let held: Vec<Open> = (0..MAX_PER_ADDR).map(|_| st.open_from(ip).unwrap()).collect();

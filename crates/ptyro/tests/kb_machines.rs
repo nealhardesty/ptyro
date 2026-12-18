@@ -241,6 +241,7 @@ async fn a_search_finds_another_machines_sessions_reads_them_there_and_keeps_the
         transport: MachineTransport::Ssh { target: "laptop2".into() },
         token: None,
         force: false,
+        device: None,
     })
     .await
     .unwrap();

@@ -829,7 +829,10 @@ beside yours, in the TUI's sidebar, the CLI and the web app: `laptop2 / work`, i
 `laptop2:fix-flaky-test`. Start, type and answer there from here; its alerts reach you
 through this machine. Pair your phone with each laptop and whichever is awake shows everything it
 can reach. An asleep machine's workspaces stay listed, marked offline, and come back by
-themselves; both must run the same ptyro (it says which to update). See
+themselves; both must run the same ptyro (it says which to update). The web app can also pair with
+another machine itself (More → Machines → Pair with another machine's app, the link `ptyro pair`
+prints there): one list of every machine's sessions, who needs you first, and either machine
+asleep leaves the other reachable. See
 [`docs/remote.md`](docs/remote.md#several-machines-ptyro-machine).
 
 Each page names its machine, to tell several apart: the tab title is `studio · ptyro`, with a colour

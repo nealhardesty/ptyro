@@ -1205,6 +1205,12 @@ How the wire stays compatible both ways, with nothing kept for the dead fields:
   v0.0.10 becomes "the scratchpad's editor" and still shows the old project file; quit it
   (`:q`) and the next `C-q ;` starts the global one.
 
+**[built 2026-12-18] Protocol 1.70** (additive; MM1.D): `MachineAdd.device?` (the id of the device
+a claim made on the other machine, from `POST /api/pair`'s reply), kept in the machine's record so
+`MachineRemove` can send `DeviceRevoke` over the link while it is up (§16.4b). An older daemon
+ignores the field; an older client never sends it, so the machine keeps no id and `machine rm`
+says how to revoke it by hand.
+
 **[built 2026-12-14] Protocol 1.69** (additive; KB6: the Library's lens, GitHub accounts,
 cloning one's repository, whose a root is, and a removal that waits). Four parts:
 
@@ -5383,7 +5389,8 @@ is "the web is up when the daemon is".
   you (the name is `https://<name>.<tailnet>.ts.net:<port>` with ptyro's certificate, trusted
   once; `ptyro uninstall` still switches off a `tailscale serve` mapping to our port that an
   older ptyro made), and there is no plain-HTTP or trusted-proxy mode (so no `X-Forwarded-For`
-  handling). The one exception is not a setting: `ptyro serve --loopback-http` (or
+  handling, 2026-10-28; since 2026-12-18 a request from loopback is counted against its
+  `X-Forwarded-For`'s last entry, §16.4b). The one exception is not a setting: `ptyro serve --loopback-http` (or
   `PTYRO_LOOPBACK_HTTP=1`, which the daemon's child inherits) speaks plain HTTP on 127.0.0.1
   for the tests (a browser counts loopback as secure); it refuses any `access`
   but `localhost`.
@@ -5938,12 +5945,13 @@ host name; set `[daemon] machine_name` for a name other than the macOS ComputerN
 changed name up when it next checks the manifest; iOS keeps what was installed. The name is read at connect: a changed `machine_name` shows after
 the next reconnect.
 
-### 16.4b Many machines: workspaces on other machines **[decided 2026-10-27 (owner, ROADMAP MM1.0); built MM1.B]**
+### 16.4b Many machines: workspaces on other machines **[decided 2026-10-27 (owner, ROADMAP MM1.0); built MM1.B; MM1.A and MM1.D built 2026-12-18]**
 
 One sidebar, one phone app, every laptop's agents. A daemon **links** to the daemons of other
 machines and **mirrors** their workspaces next to its own; every client of it (TUI, CLI, `serve`
 and so the web app) sees one daemon. RESEARCH R-REM-13; the alternative (R-REM-12, the PWA
-holding several machines) was not chosen.
+holding several machines) was not chosen as *the* design, and is built as the part of it that
+MM1.B can't give (below, "A page that talks to other machines itself").
 
 **Decided by the owner:**
 - **Symmetric.** Each machine links the others; the phone is paired with each. Whichever is awake
@@ -5958,6 +5966,8 @@ holding several machines) was not chosen.
   device with `full` scope) or `ssh://` (`ptyro proxy`, §16.2). Adding a machine asks which and
   checks the link before saving it.
 - **Full scope** between linked machines; revoking the token (or removing the machine) cuts it.
+  *A machine scope without `DevicePair`/`DeviceRevoke` stays an open owner decision (MM1.D, asked
+  2026-12-18): until the owner says so a machine link is `full`, as written here.*
 - **Same version.** A link to a daemon of another version stays down and says what to do and
   where: `laptop2 runs ptyro 0.0.11, this is 0.0.12: run \`ptyro daemon upgrade\` on laptop2 (after
   updating ptyro there)` (the older side is named); the TUI and web offer it as the fix, a toast
@@ -6028,8 +6038,12 @@ holding several machines) was not chosen.
   or that `devices revoke` would read as another device's id (a hex suffix), is numbered instead.
 - **A refused token** (`unauthorized` from the other daemon: revoked there, or replaced) leaves the
   link offline with the fix to pair again, not "is it awake?".
-- **What stays:** `machine rm` deletes the token here and says how to revoke its device there
-  (`ptyro devices revoke ME` on it); until then it stays listed there, never seen again. A token
+- **`machine rm` revokes its own device there** (MM1.D, protocol 1.70): `MachineAdd.device` is the
+  id the claim made (`POST /api/pair`'s `device.id`; `MachineRecord.device`), and while the link is
+  up `MachineRemove` sends `DeviceRevoke{id}` over it (5 s, best effort) before it deletes the token,
+  so re-pairing doesn't leave a stale `bear` beside `bear-2`. A link that was down, an ssh machine
+  (nothing was claimed) and a machine added before 1.70 (no id kept) leave the device there:
+  `machine rm` says how to revoke it (`ptyro devices revoke ME` on it). A token
   left under a temporary name (`.adding-*`) by an add the daemon never finished is deleted at
   start.
 - **Same version** is checked against `Welcome.daemon_version`; a mismatch leaves the link down
@@ -6077,6 +6091,97 @@ holding several machines) was not chosen.
   but its screens are only what a client already had (none is kept by the daemon); the wizard
   offers this machine's
   agents and editors in a remote workspace too.
+
+**[built MM1.A, 2026-12-18; protocol unchanged] A page that talks to other machines itself**
+(R-REM-12). How it relates to MM1.B: the web app already sees a linked machine's workspaces through
+its one daemon, so the *workspaces* half of MM1.A (one list of every machine's agents) is MM1.B's,
+and is not built twice: it needs the daemons linked, and when the machine that serves the page
+sleeps, the page loses all of them. What MM1.B can't give, and this does: the page keeps a list of
+machines of its own (`web/src/peers.ts`, `peerkit.ts`), each an address and a device token, paired
+from the page, and talks to each over its own WebSocket, so either laptop asleep leaves the other
+reachable, with no daemon link between them (ssh isn't needed, nor a `machine pair`).
+- **Pairing.** More → Machines → *Pair with another machine's app*: paste the link `ptyro pair`
+  printed there (`https://HOST:PORT/#pair=ptp_…`: the origin and the one-time code; a bare code says
+  nothing of where). The page asks its own server (host op `web.peer.add`, `full` only) to allow that
+  origin in its policy, keeps the code, and reloads once (a page's policy is read once, so the
+  reload is what makes the new connection legal; the service worker is network-first, so the
+  new policy is what loads); then the page claims the code at the other machine
+  (`POST /api/pair`, cross-origin) and keeps `{id, name, url, token, device}` in IndexedDB (`kv`
+  key `peers`; the token sits only with its machine, never in a request to another). A failed claim
+  takes the origin out of the policy again. The name is what the machine calls itself (its
+  welcome), numbered when taken.
+- **Showing a machine.** A switcher over the session list (one chip per machine, `⚠N` waiting, a
+  badge when it is offline, or its pairing was revoked); the one picked is **the machine shown**: the
+  page reloads onto it (`localStorage` `ptyro.active`), and `conn.ts` aims its WebSocket, `/api/host`
+  and every request at that machine with *its* token and scope (`can()` follows). The machine's name
+  is in the title, the header, the favicon dot as ever. Everything the app does is then that
+  machine's: sessions, terminals, projects, settings. A reload instead of swapping state in place is
+  deliberate: no stale session, screen or project of the other machine can survive it.
+- **One merged list.** Every machine but the one shown has a watcher (a `Conn` of its own with the
+  `list` and the events), whether the page is at its home or on a peer (home is watched with the
+  page's own token). The session list is one list in the list's order, **who needs you first,
+  whichever machine** (`mergeOrder`: status rank, then this machine, then the others in the order
+  they were paired, then the name), under the same `all/running/active` filter and the search box;
+  every row of another machine has its machine chip (`● laptop2`, its colour), and a blocked one has
+  Allow / Deny that answer over its watcher (when its device may approve); a tap on any other row
+  shows its machine on that session. An offline machine's rows go (nothing is kept, there is no
+  last known: it says offline on its chip). The tab and the title count only the machine shown.
+- **The server's part** (`serve.rs`; all of it applies to MM1.A's pages and to nothing else):
+  - *Page policy.* `connect-src 'self'` becomes `'self'` plus, for each machine the page was told
+    about, its origin and the matching `ws(s)` one: only those, each an origin that passed
+    `norm_origin` (`https`, or `http` to loopback and Tailscale addresses as `machine add`; no user,
+    path, query, quote, `;`, space or `*`; lowercase, default port dropped, as a browser writes an
+    `Origin`), at most 32. They are `web-peers.json` in the data directory (no secret in it),
+    changed only by `web.peer.add` / `web.peer.remove` (a `full` device; the daemon decides) and
+    emitted on every response.
+  - *Who may use a server from another page.* The CSRF defence (`origin_ok`) stands: a request
+    whose `Origin` isn't the server's own is refused (403) **unless** it is a page whose origin
+    *claimed a code of this server* (`pages` in the same file: the origin and the device that claim
+    made). Such a page may open `/ws` and call `/api/request` and `/api/host` (with the CORS
+    answer naming that one origin and `Vary: Origin`; no cookies, so no credentials mode), and the
+    entry goes when that device is revoked or removed (looked at every 15 s, and before every
+    cross-origin decision; asked of the daemon, and nothing is dropped when it doesn't answer), or
+    by `web.page.remove`. At most 32. The one request any page may make is the claim itself
+    (`POST /api/pair` and its preflight): the code is the secret (one use, 10 minutes, 256 bits),
+    and a wrong code counts toward the lockout like anywhere else. An `Origin` that isn't an origin
+    (`null`, a sandboxed page) never gets anything.
+  - *What this does not open.* No token is shared: a page holds one per machine and sends it only
+    to that machine; a hostile page has none, so being allowed an origin gives a stranger nothing
+    but the login prompt it always had. A machine learns of a page only by a claim of its own
+    code, and the page's own server (`full`) decides which machines it may reach, so a script in the
+    page can't add a destination by itself (the policy is the server's, per load).
+  - *Plain HTTP* (`http://127.0.0.1…`, a Tailscale address) is for peers on this computer and the
+    tailnet; a page served over `https` can't reach an `http` address (the browser forbids it), and
+    the form says so.
+- **Push stays per page.** A browser keeps one push subscription per service worker and key, so
+  the phone's notifications come from the machine that serves the page (the one `push_key` it
+  subscribes with); showing a peer leaves that subscription alone (`syncPush` and *Turn on
+  notifications* say which machine they belong to). The other machines' waiting sessions reach the
+  phone through the merged list while the app is open, and through MM1.B's relay (§16.4b) when the
+  machines are linked, which a phone that wants every machine pushed should also do. (One
+  subscription *per machine* needs a push service key per machine and a browser that holds several
+  for one origin, which none does; not built.)
+- **Removing** a machine (`⋯` → Remove) revokes the device the pairing made there while it answers
+  (`device_revoke` over its watcher), forgets the token and takes the origin out of the page's
+  policy. The page that was showing it returns to this machine.
+- **Parity.** Web only, as decided (ROADMAP MM1.A): the TUI and the CLI reach other machines through
+  the daemon's links (MM1.B), which gives the same one list. It adds no CLI command, so
+  `docs/parity.md` has no row for it beyond `machine add`'s web cell. Tests: `web/test/peers.mjs`
+  (addresses, links, names, the list's order), `crates/ptyro/tests/mm1_web.rs` (two `ptyro serve`
+  processes: the claim, the origin check, revocation, the policy; the lockout) and the browser
+  scenario `machines` in `web/test/e2e.mjs` (two daemons: pair, merged list, switch, remove).
+- **Behind a reverse proxy on this computer** (MM1.D). `ptyro serve` is its own HTTPS server and
+  needs no proxy, but one on loopback (Caddy, nginx) made every client one address, with one shared
+  lockout and one open-connection budget. A request from a loopback address that carries
+  `X-Forwarded-For` is now counted (login lockout, logins in flight, the audit `via` as
+  `ws:CLIENT (proxy 127.0.0.1:PORT)`) against **the last entry**, the one the proxy itself
+  appended; earlier entries are the client's to write and are never believed, nor is the header
+  from any other address, so a client can't choose whose lockout it counts against. A header that
+  isn't an address is ignored. The open-connection cap per address still sees the proxy
+  (`MAX_PER_PROXY`). The proxy must append (the default of Caddy's and nginx's
+  `$proxy_add_x_forwarded_for`) and must itself be the only thing that reaches this port from
+  this computer (anything else on it can write the header, but the OS user is the boundary there,
+  §17).
 
 ### 16.5 E2E relay (much later)
 

@@ -6,6 +6,7 @@
 import { conn, host } from "./conn.js";
 import { data, splitMachine } from "./data.js";
 import { accent } from "./machine.js";
+import { peersSection } from "./peers.js";
 import { actions, NAME_HINT, ago, ask, badge, bar, confirm, errText, form, h, menu, row, section, sheet, ui, views } from "./kit.js";
 const ACTIONS = {
     "machine.list": "Other machines whose workspaces show here: how each link stands, and its workspaces",
@@ -49,7 +50,7 @@ function machinesView() {
     const full = conn.scope === "full";
     const body = list.length ? h("div", { class: "rows" }, ...list.map((m) => row(h("span", {}, machineChip(`${m.name}:`) ?? m.name, " ", badge(m.state === "online" ? "online" : stateWords(m), m.state === "online" ? "ok" : "bad")), [transportWords(m), m.version ? `ptyro ${m.version}` : "", `${m.workspaces.length - m.hidden.length} workspace(s)${m.hidden.length ? `, ${m.hidden.length} hidden` : ""}`, m.state !== "online" && m.fix ? `→ ${m.fix}` : ""].filter(Boolean).join(" · "), "⋯", { onclick: () => machineMenu(m) })))
         : h("div", { class: "empty" }, h("p", {}, "No other machines. Add one, and its workspaces show here beside this machine's, named like laptop2 / work."), full ? h("button", { class: "primary", title: tip("machine.add"), onclick: addMachine }, "Add a machine") : null);
-    return h("div", {}, ui.header("Machines", "#/more", full ? h("button", { class: "icon plus", title: tip("machine.add"), "aria-label": "Add a machine", onclick: addMachine }, "＋") : null), h("main", { class: "stack", title: tip("machine.list") }, conn.machine ? h("p", { class: "intro" }, "Connected to ", machineChip(`${conn.machine}:`) ?? conn.machine, ` (${conn.machine}). Its daemon reaches the others.`) : null, body, full ? section("This machine on another", h("div", {}, h("p", { class: "sub" }, "Make a code here, then add it on the other machine. Or add this one there over ssh."), bar(h("button", { title: tip("machine.pair"), onclick: pairMachine }, "Make a code")))) : null, !full ? h("p", { class: "sub" }, "Adding and removing machines needs a device paired with ", h("code", {}, "ptyro pair --scope full"), ".") : null));
+    return h("div", {}, ui.header("Machines", "#/more", full ? h("button", { class: "icon plus", title: tip("machine.add"), "aria-label": "Add a machine", onclick: addMachine }, "＋") : null), h("main", { class: "stack", title: tip("machine.list") }, conn.machine ? h("p", { class: "intro" }, "Connected to ", machineChip(`${conn.machine}:`) ?? conn.machine, ` (${conn.machine}). Its daemon reaches the others.`) : null, body, full ? section("This machine on another", h("div", {}, h("p", { class: "sub" }, "Make a code here, then add it on the other machine. Or add this one there over ssh."), bar(h("button", { title: tip("machine.pair"), onclick: pairMachine }, "Make a code")))) : null, peersSection(full), !full ? h("p", { class: "sub" }, "Adding and removing machines needs a device paired with ", h("code", {}, "ptyro pair --scope full"), ".") : null));
 }
 function machineMenu(m) {
     menu(m.name, [
@@ -57,7 +58,7 @@ function machineMenu(m) {
         { title: tip("machine.update"), label: "Update its ptyro", hint: m.version ? `It runs ${m.version}` : "Its version isn't known yet", run: () => confirm(`Update ptyro on ${m.name}?`, `${m.name} downloads the newest ptyro release, checks it against SHA256SUMS, replaces its binary and upgrades its daemon live: its sessions carry on, and its link comes back by itself. It runs in a session there, which shows here once its link is back.`, "Update", async () => { await ask({ t: "machine_update", name: m.name }, `${m.name} is updating itself`); }) },
         ...m.workspaces.filter((w) => !m.hidden.includes(w)).map((w) => ({ title: tip("machine.hide"), label: `Hide ${w} here`, hint: "Nothing changes there", run: async () => { await ask({ t: "machine_hide", name: m.name, workspace: w, hidden: true }, `${m.name} / ${w} is hidden here`); } })),
         ...m.hidden.map((w) => ({ title: tip("machine.unhide"), label: `Show ${w} again`, run: async () => { await ask({ t: "machine_hide", name: m.name, workspace: w, hidden: false }, `${m.name} / ${w} is shown again`); } })),
-        { title: tip("machine.remove"), label: "Stop showing it here", danger: true, hint: "Nothing changes on it", run: () => confirm(`Stop mirroring ${m.name}?`, "Its workspaces leave this list. Nothing changes on it, and its pairing stays until you revoke it there.", "Stop", async () => { await ask({ t: "machine_remove", name: m.name }, `${m.name} is no longer shown here`); }) },
+        { title: tip("machine.remove"), label: "Stop showing it here", danger: true, hint: "Nothing changes on it", run: () => confirm(`Stop mirroring ${m.name}?`, "Its workspaces leave this list. Nothing else changes on it; the device this machine paired there is revoked while it answers (else revoke it there yourself).", "Stop", async () => { await ask({ t: "machine_remove", name: m.name }, `${m.name} is no longer shown here`); }) },
     ]);
 }
 function addMachine() {

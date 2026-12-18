@@ -67,8 +67,9 @@ ptyro machine rm laptop2
   other, and each machine that claims one is a device of its own there, named after itself
   (`ptyro devices ls` marks it `[machine link]`; `ptyro devices revoke bear` cuts just that one).
   `machine add` checks first (its own code, already added, a bad name) and spends the code only
-  when it can keep it. `machine rm` leaves its device there until it is revoked there; paired
-  again, it comes back as `bear-2`.
+  when it can keep it. `machine rm` revokes its own device there while the link is up; if the
+  link was down it stays until revoked there (`ptyro devices revoke bear`), and pairing again then
+  comes back as `bear-2`.
 - **Offline.** An unreachable machine's workspaces stay listed as they were, marked "offline since
   14:02"; anything that would change them says so. The link retries by itself (up to every
   minute); `ptyro machine retry` (or the row menu) tries now.
@@ -83,6 +84,20 @@ ptyro machine rm laptop2
   works once, for 10 minutes, and pins the other machine's certificate (its own HTTPS); ssh needs
   nothing new.
 - **What stays per machine:** the agents and editors offered in the new-task wizard.
+- **One web app, several machines, no link between them** (web only). More → Machines → *Pair with
+  another machine's app*: run `ptyro pair` on the other machine and paste its link. The page keeps
+  that machine's address and its own device token, watches it, and shows its sessions in the one
+  list (who needs you first, a machine chip on each row, Allow / Deny on its blocked ones); the
+  chips over the list show a machine's whole app. The machine that serves the page has to be up
+  to open the app, but once it is open, either machine asleep leaves the other reachable. Needs
+  the other machine's address to be one this browser trusts (open it once), `https` (or
+  `http` to this computer / Tailscale), and a `full` device here to add it. Notifications stay
+  the serving machine's (a browser keeps one push subscription per app); link the machines
+  (`machine add`) to have the other's alerts pushed through it. Removing a machine revokes the
+  device it made there.
+- **Behind a reverse proxy on this computer** (Caddy, nginx): the login lockout counts each client
+  by the last `X-Forwarded-For` entry the proxy appended, believed only from loopback. Make the
+  proxy append it (their default).
 
 ## From your phone: `ptyro web on`
 
@@ -415,7 +430,8 @@ hook (verified on Claude Code 2.1.305). Other agents are answered with their dia
 | A device doing more than intended | Scopes, enforced in the daemon for every request and keystroke. Unknown requests need `full`. Remote actions on a session go to its event log (`ptyro events --session S`) with the device's name. |
 | Cross-site WebSocket hijacking | No cookies: authentication is in-band, so a hostile page has nothing to ride on. |
 | DNS rebinding (a page whose name resolves to your machine) | Requests must be addressed to an IP, `localhost`, `public_url`'s host or the tailnet name; others get 421. |
-| Forged `X-Forwarded-For` to dodge the lockout | Only believed from loopback with `trusted_proxy` (or under `tailscale serve`), and only its last entry. |
+| Forged `X-Forwarded-For` to dodge the lockout, or to lock out another client | Only believed from a loopback address (a reverse proxy on this computer), and only its last entry, the one the proxy appended; from any other address it is ignored. Behind such a proxy each client has its own lockout. |
+| Another machine's web app (several machines in one app) reaching this server | A page of another origin is refused unless it claimed a one-time code of this server (its origin is then kept as long as that device lives); it still needs that device's token. Which machines a page may reach is its own server's choice (`full` scope), written into its policy. |
 | Clickjacking, injected scripts | A strict CSP (`default-src 'none'`, scripts only from the app itself), `X-Frame-Options: DENY`, no third-party requests. |
 | Push payload snooping | Web Push is end-to-end encrypted (RFC 8291) for the device; push services see ciphertext. VAPID (RFC 8292) identifies your daemon. Subscriptions are accepted only for the browsers' push services (and the hosts in `[remote] push_hosts`), so a device can't make the daemon post elsewhere. |
 | An agent approving prompts, or pairing a device for itself | An agent can't answer permission prompts, type into a session that is blocked on one, pair or revoke devices, or trust a repository's scripts, from any client. See below for what this does and doesn't stop. Devices can't pair devices, except one paired with `--scope full`, which can run any command as you anyway. |

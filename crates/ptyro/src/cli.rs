@@ -1745,7 +1745,7 @@ async fn machine(ctx: &Ctx, cmd: Option<crate::MachineCmd>) -> Result<i32, Error
                         _ => None,
                     };
                     format!(
-                        "{name} is no longer mirrored here. Its pairing with this machine stays on {name} until you revoke it there: `ptyro devices revoke {}` on {name} (Devices in its web app)",
+                        "{name} is no longer mirrored here. Its device for this machine is revoked on {name} when its link was up; if it wasn't, revoke it there: `ptyro devices revoke {}` on {name} (Devices in its web app)",
                         me.unwrap_or_else(|| "NAME".into())
                     )
                 }

@@ -1120,6 +1120,55 @@ const scenarios = {
     await fresh("#/");
     await tab.waitFor("no strip with one profile again", `!!document.querySelector("main.list") && !${strip}`, 15_000);
   },
+
+  // MM1.A: the app pairs with another machine's `ptyro serve` itself (a second daemon, `E.other`),
+  // shows its sessions in the one list with its chip, shows that machine on a tap, and lets go.
+  async machines() {
+    const bear = (...args) => execFileSync(E.bin, args, { env: { ...process.env, ...E.other.env }, cwd: E.repo, encoding: "utf8", timeout: 60_000 });
+    bear("new", "-d", "-n", "bear-shell", "--", "sh", "-c", "echo up; cat");
+    const link = (name) => `${E.other.base}/#pair=${JSON.parse(bear("pair", name, "--scope", "full", "--json")).url.split("#pair=")[1]}`;
+    let ok = false;
+    try {
+      await tab.eval(`location.hash = "#/machines"`);
+      await tab.waitFor("the Machines page", `document.querySelector("header h1, header")?.textContent.includes("Machines")`);
+      await tab.waitFor("its pairing button", `[...document.querySelectorAll("button")].some((b) => b.textContent === "Pair with another machine's app")`);
+      await tab.eval(`[...document.querySelectorAll("button")].find((b) => b.textContent === "Pair with another machine's app").click()`);
+      await tab.waitFor("the form", `!!document.querySelector(".sheet input")`);
+      await tab.eval(`(() => { const i = document.querySelector(".sheet input"); i.value = ${JSON.stringify(link("e2e-page"))}; i.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+      await tab.click(".sheet-foot .primary");
+      // The page reloads once (its policy now names the machine), claims the code, and the list has
+      // the other machine's session with its chip.
+      await tab.waitFor("the page back after its reload", `!!document.querySelector("header") && !document.querySelector(".sheet")`, 30_000);
+      await tab.eval(`location.hash = "#/"`);
+      await tab.waitFor("the other machine's session, with its chip", `[...document.querySelectorAll("a.card")].some((c) => c.querySelector(".name")?.textContent.startsWith("bear-shell") && c.querySelector(".machine-chip")?.textContent.includes("bear"))`, 30_000);
+      await tab.waitFor("the switcher", `[...document.querySelectorAll(".chips.machines button")].length === 2`);
+      // The session starts on its machine: a tap shows that machine, on that session.
+      await tab.eval(`[...document.querySelectorAll("a.card")].find((c) => c.querySelector(".name")?.textContent.startsWith("bear-shell")).click()`);
+      await tab.waitFor("that machine's session page", `location.hash.startsWith("#/s/") && document.title.includes("bear")`, 30_000);
+      await tab.eval(`location.hash = "#/"`);
+      await tab.waitFor("the first machine's sessions as the other's", `[...document.querySelectorAll("a.card")].some((c) => c.querySelector(".name")?.textContent.startsWith("cli-shell") && c.querySelector(".machine-chip"))`, 30_000);
+      // Back to this machine, then let go of the other: its device there is revoked.
+      await tab.eval(`[...document.querySelectorAll(".chips.machines button")].find((b) => !b.classList.contains("on")).click()`);
+      await tab.waitFor("this machine shown again", `!document.title.includes("bear") && !!document.querySelector(".chips.machines")`, 30_000);
+      await tab.eval(`location.hash = "#/machines"`);
+      const row = `[...document.querySelectorAll(".row.tap")].find((r) => r.textContent.includes("bear") && r.textContent.includes("paired"))`;
+      await tab.waitFor("the paired machine's row", `!!(${row})`);
+      const mine = () => JSON.parse(bear("devices", "ls", "--json")).some((d) => d.name === "e2e-page");
+      if (!mine()) throw new Error("the pairing made no device on the other machine");
+      await tab.eval(`${row}.click()`);
+      await tab.waitFor("its menu", `[...document.querySelectorAll(".sheet .menu button")].some((b) => b.textContent.startsWith("Remove"))`);
+      await tab.eval(`[...document.querySelectorAll(".sheet .menu button")].find((b) => b.textContent.startsWith("Remove")).click()`);
+      await tab.waitFor("its question", `!!document.querySelector(".sheet-foot .deny")`);
+      await tab.click(".sheet-foot .deny");
+      await until("its device revoked on the other machine", () => !mine(), 20_000, 250);
+      ok = true;
+    } finally {
+      // Never leave the other machine paired for the scenarios after this one.
+      await tab.eval(`indexedDB.open("ptyro", 1).onsuccess = (e) => { const tx = e.target.result.transaction("kv", "readwrite"); tx.objectStore("kv").delete("peers"); }; localStorage.removeItem("ptyro.active")`).catch(() => {});
+      try { bear("rm", "--stop", "-y", "bear-shell"); } catch { /* gone */ }
+      if (!ok) say("(the machines scenario failed: the other machine was unpaired from the page)");
+    }
+  },
 };
 
 let failed = 0;

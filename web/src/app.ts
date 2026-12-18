@@ -19,6 +19,7 @@ import "./panel.js";
 import "./library.js";
 import { landOnHome } from "./home.js";
 import { machineChip, stateWords } from "./machines.js";
+import { activePeer, bootPeers, elsewhere, homeName, learnName, machineSwitch, merged, takeNotice } from "./peers.js";
 import { broadcast, currentTab, followSession, marked, newTask, sessionMenu, setTab, stripTabs, switchScroll, useSessions } from "./sessions.js";
 import { offerSetup, setupBanner, setupConnected, setupEvent } from "./settings.js";
 import { altDigitsOn, goShell, listWorkspace, readAltDigits, shellStrip, shellsGroup, shellsWorkspace } from "./shells.js";
@@ -299,8 +300,11 @@ function listView(): HTMLElement {
   const all = inTab.filter(KEEPS.all);
   const tabLabel = tab ? tabs.find((t) => sameScope(t.scope, tab))?.label : undefined;
   // SHELLS have their group (SPEC §23.14), so they aren't among the cards twice.
-  listCards = () => { const f = everything.filter((s) => !s.loose && matches(s)); return f.length ? f.map(sessionCard) : query ? [h("p", { class: "empty" }, `Nothing matches “${query}”.`)] : []; };
-  const body = everything.length ? listCards() : all.length ? [h("div", { class: "empty" },
+  // Other machines paired with this app (MM1.A) join the list: who needs you first, whichever machine.
+  const others = elsewhere(KEEPS[show], statusOf, (st) => GLYPH[st] ?? "·", matches, statusWord);
+  const withOthers = (own: Session[]): Node[] => merged(own.map((s) => ({ status: statusOf(s), name: s.name, node: sessionCard(s) as Node })), others.map((o) => ({ row: o.row, node: o.node as Node })));
+  listCards = () => { const f = everything.filter((s) => !s.loose && matches(s)); return f.length || others.length ? withOthers(f) : query ? [h("p", { class: "empty" }, `Nothing matches “${query}”.`)] : []; };
+  const body = everything.length || others.length ? listCards() : all.length ? [h("div", { class: "empty" },
     h("p", {}, `Nothing is ${show} right now.`),
     h("button", { class: "small", title: tipOf("sidebar.filter"), onclick: () => setShow("all") }, "Show every session"))] : tabLabel ? [h("div", { class: "empty" },
     h("p", {}, `Nothing runs as ${tabLabel} yet.`),
@@ -323,7 +327,7 @@ function listView(): HTMLElement {
   const filter = all.length ? h("div", { class: "chips filter", title: tipOf("sidebar.filter") },
     ...SHOWS.map((m, i) => h("button", { class: `${m === show ? "on" : ""} ${m}`, "aria-pressed": String(m === show), onclick: () => setShow(m) }, `${m} `, h("span", { class: "n" }, String(counts[i]))))) : null;
   const shells = can("full") || inTab.some((s) => s.loose) ? shellsGroup(inTab, sessionCard, tab) : null;
-  return h("div", {}, head, tools, scopeStrip(tabs, tab), filter, all.length > 6 || query ? searchBar : null, h("main", { class: "list", title: tip("sessions") }, setupBanner(), homeScreenBanner(), shells, h("div", { class: "cards" }, ...body)));
+  return h("div", {}, head, tools, machineSwitch(), scopeStrip(tabs, tab), filter, all.length > 6 || query ? searchBar : null, h("main", { class: "list", title: tip("sessions") }, setupBanner(), homeScreenBanner(), shells, h("div", { class: "cards" }, ...body)));
 }
 
 /// The open session's page. Its compose box and terminal stay in the DOM across renders (updated
@@ -774,6 +778,7 @@ function b64u(buf: ArrayBuffer | null): string {
 }
 
 async function enablePush(): Promise<void> {
+  if (activePeer()) { toast(`Notifications come from ${homeName()}, the machine that serves this page: show it to turn them on`); return; }
   if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
     toast(/iPhone|iPad/.test(navigator.userAgent) ? "Add ptyro to your Home Screen first (Share → Add to Home Screen), then open it from there." : "This browser can't receive push notifications.");
     return;
@@ -805,6 +810,9 @@ function setPushOn(on: boolean): void {
 /// told to the daemon (which may have lost it: a device revoked and paired again). Asks nothing:
 /// without the permission, the 🔔 offers it.
 async function syncPush(): Promise<void> {
+  // The phone's one push subscription belongs to this page's own machine (a browser keeps one per
+  // key): showing another machine leaves it be.
+  if (activePeer()) return;
   if (!("serviceWorker" in navigator) || !("PushManager" in window) || !isSecureContext || !("Notification" in window) || Notification.permission !== "granted") {
     setPushOn(false);
     return;
@@ -848,6 +856,7 @@ conn.listeners.add((msg) => {
       conn.send({ t: "subscribe", session: app.viewing, size: null, control: false });
       if (shell?.id === app.viewing) shell.term.reassert();
     }
+    learnName(conn.machine);
     void refresh();
     void loadAll();
     // Opened with nowhere to go: home, when `[ui] home_at_start` says so (SPEC §26.10).
@@ -954,7 +963,12 @@ document.addEventListener("keydown", (e) => {
 window.addEventListener("hashchange", () => { takePairCode(); render(); });
 takePairCode();
 if ("serviceWorker" in navigator) void navigator.serviceWorker.register("/sw.js");
-render();
-conn.connect();
+// The machines paired in this app are read first: which one is shown decides where `conn` goes.
+void bootPeers().catch(() => {}).then(() => {
+  render();
+  conn.connect();
+  const note = takeNotice();
+  if (note) toast(note);
+});
 setInterval(() => { if (route().view !== "session") render(); }, 30_000);
 

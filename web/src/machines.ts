@@ -8,6 +8,7 @@ import { conn, host } from "./conn.js";
 import { data, splitMachine } from "./data.js";
 import type { Machine } from "./data.js";
 import { accent } from "./machine.js";
+import { peersSection } from "./peers.js";
 import { actions, NAME_HINT, ago, ask, badge, bar, confirm, errText, form, h, menu, row, section, sheet, ui, views } from "./kit.js";
 
 const ACTIONS = {
@@ -68,6 +69,7 @@ function machinesView(): HTMLElement {
       full ? section("This machine on another", h("div", {},
         h("p", { class: "sub" }, "Make a code here, then add it on the other machine. Or add this one there over ssh."),
         bar(h("button", { title: tip("machine.pair"), onclick: pairMachine }, "Make a code")))) : null,
+      peersSection(full),
       !full ? h("p", { class: "sub" }, "Adding and removing machines needs a device paired with ", h("code", {}, "ptyro pair --scope full"), ".") : null));
 }
 
@@ -77,7 +79,7 @@ function machineMenu(m: Machine): void {
     { title: tip("machine.update"), label: "Update its ptyro", hint: m.version ? `It runs ${m.version}` : "Its version isn't known yet", run: () => confirm(`Update ptyro on ${m.name}?`, `${m.name} downloads the newest ptyro release, checks it against SHA256SUMS, replaces its binary and upgrades its daemon live: its sessions carry on, and its link comes back by itself. It runs in a session there, which shows here once its link is back.`, "Update", async () => { await ask({ t: "machine_update", name: m.name }, `${m.name} is updating itself`); }) },
     ...m.workspaces.filter((w) => !m.hidden.includes(w)).map((w) => ({ title: tip("machine.hide"), label: `Hide ${w} here`, hint: "Nothing changes there", run: async () => { await ask({ t: "machine_hide", name: m.name, workspace: w, hidden: true }, `${m.name} / ${w} is hidden here`); } })),
     ...m.hidden.map((w) => ({ title: tip("machine.unhide"), label: `Show ${w} again`, run: async () => { await ask({ t: "machine_hide", name: m.name, workspace: w, hidden: false }, `${m.name} / ${w} is shown again`); } })),
-    { title: tip("machine.remove"), label: "Stop showing it here", danger: true, hint: "Nothing changes on it", run: () => confirm(`Stop mirroring ${m.name}?`, "Its workspaces leave this list. Nothing changes on it, and its pairing stays until you revoke it there.", "Stop", async () => { await ask({ t: "machine_remove", name: m.name }, `${m.name} is no longer shown here`); }) },
+    { title: tip("machine.remove"), label: "Stop showing it here", danger: true, hint: "Nothing changes on it", run: () => confirm(`Stop mirroring ${m.name}?`, "Its workspaces leave this list. Nothing else changes on it; the device this machine paired there is revoked while it answers (else revoke it there yourself).", "Stop", async () => { await ask({ t: "machine_remove", name: m.name }, `${m.name} is no longer shown here`); }) },
   ]);
 }
 
