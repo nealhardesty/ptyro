@@ -1205,6 +1205,7 @@ How the wire stays compatible both ways, with nothing kept for the dead fields:
   v0.0.10 becomes "the scratchpad's editor" and still shows the old project file; quit it
   (`:q`) and the next `C-q ;` starts the global one.
 
+**[built 2026-12-18] Protocol 1.71** (additive; the first prompt as a draft): `SpawnSpec.draft?` and `WorktreeSpec.draft?` (type the first prompt without Enter, §8.2), and `Reply::Agents.draft` (the setting `ui.first_prompt`, so a client starts its sheet on it).
 **[built 2026-12-18] Protocol 1.70** (additive; MM1.D): `MachineAdd.device?` (the id of the device
 a claim made on the other machine, from `POST /api/pair`'s reply), kept in the machine's record so
 `MachineRemove` can send `DeviceRevoke` over the link while it is up (§16.4b). An older daemon
