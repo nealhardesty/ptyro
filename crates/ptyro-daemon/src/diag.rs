@@ -246,6 +246,7 @@ impl Daemon {
                     name: adapter.to_owned(),
                     resume: None,
                     prompt: None,
+                    draft: false,
                     command: Some(vec![
                         exe.to_string_lossy().into_owned(),
                         "fake-agent".into(),

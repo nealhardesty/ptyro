@@ -873,7 +873,7 @@ All after the prefix, `Ctrl-Q` or `Ctrl-Space`. The full list is in [`docs/keys.
 | `?` / `:` / `.` | every key / the command palette (any action, session, worktree, project or script) / what you can do with this session |
 | `d` | detach (everything keeps running) |
 | `C-d` | quit ptyro: stop every session and the daemon (asks first; agents hibernate) |
-| `n` / `C-n` / `N` | new task (say what to do) / quick new (another of this worktree's agent, no questions) / new worktree |
+| `n` / `C-n` / `N` | new task (say what to do: the agent gets it typed in its input box, unsent, for you to add detail and press Enter; `[ui] first_prompt = "send"` sends it) / quick new (another of this worktree's agent, no questions) / new worktree |
 | `H` | home: everything, ranked. What needs you, what was left hanging, what is being worked on, every profile's usage |
 | `a` / `p` | next session that needs you / peek and answer |
 | `j` `k` / `1`…`9` / `/` | next / previous / Nth session / find one |
