@@ -113,7 +113,8 @@ promoted into the M1 crates (the `pty-pane` spike became `ptyro-term`, `ptyro-pt
 - [x] **M0.8** `docs/compat.md` skeleton (the manual compatibility matrix from SPEC §18.2) and
       `docs/fixtures.md` (how to record `.ptylog` fixtures). **S**
 - [x] **M0.9** Decide §21.1 (license: MIT) and §21.2 (prefix: `Ctrl-Space`, configurable; changed to `Ctrl-Q` plus `Ctrl-Space` on 2026-10-22) with the owner. **S**
-- [ ] **M0.10 (spike, deferred to M3 by the owner)** Multi-account isolation (SPEC §10.10), for each installed agent with two
+- [x] **M0.10 (spike, deferred to M3 by the owner)** Multi-account isolation (SPEC §10.10), for each installed agent with two
+  **Closed 2026-12-18 (owner):** the profiles it led to are built and checked on Claude (M4.3); the two-real-logins check on each OS is left to everyday use.
       real logins side by side on Linux *and* macOS:
       - does the isolation variable (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GEMINI_CLI_HOME`) fully
         separate auth, settings and conversation storage?
@@ -2557,6 +2558,7 @@ into another repository, deep links to Settings load, dialogs keep their size, O
   20 s; the `Push*` requests are `read` scope (a read-only phone may register push endpoints),
   deliberate but a write.
 - [ ] **H2.5 Profile isolation is not a boundary.** `HOME` is shared, so a profile with no
+  **Parked 2026-12-18 (owner).**
   `git.ssh_key` still reaches the default Keychain credential helper, `~/.ssh` keys, `~/.aws` and
   the client's `SSH_AUTH_SOCK`. Isolation removes credential-shaped *variables* (many more now),
   not files. Decide (a managed `HOME`? an empty `GIT_CONFIG_GLOBAL` and no agent socket by
@@ -2595,9 +2597,11 @@ into another repository, deep links to Settings load, dialogs keep their size, O
     when the config loads. A certificate without its key is reported by `serve`, not by the
     file check: the settings panel sets the two one at a time.
 - [ ] **H2.8 Accessibility.** The web terminal is a canvas with no text view for a screen reader
+  **Parked 2026-12-18 (owner).**
   (a "text view" mode, like the chat view, would do); the TUI has `NO_COLOR` and a
   high-contrast theme and nothing else. SPEC doesn't say whether this is a goal.
-- [ ] **H2.9 Unverified on hardware:** Android Gboard backspace in the web terminal and its
+- [x] **H2.9 Unverified on hardware:** Android Gboard backspace in the web terminal and its
+  **Closed 2026-12-18 (owner):** tested in everyday use, no separate hand check.
   composition, iOS `visualViewport` panning, push on a real phone, Tailscale mode, a real
   Claude/Codex/Gemini turn per adapter (see "Left for the owner" above).
 
@@ -3177,7 +3181,7 @@ done.
 - Push with an explicit branch (`git push origin <branch>`). With `push.default = matching` (the
   owner's Mac has it in `~/.gitconfig`), a bare `git push` also tries a stale local `master`.
 
-- [ ] **WIN0 Spikes and decisions** **M**
+- [x] **WIN0 Spikes and decisions** **M** **Closed 2026-12-18:** every item under it is built, decided or shelved.
   - [x] **WIN0.1 Does WSL keep the daemon alive?** (R-WIN-05) On the current WSL release, start
     the daemon from a terminal, and separately as a systemd user service, then close every
     terminal and check an hour later. Try with and without `vmIdleTimeout=-1` /
@@ -3306,7 +3310,7 @@ done.
 
 ### Track B — WSL for real
 
-- [ ] **WIN2 WSL: bridged and doctored** (R-WIN-04, R-WIN-05) **M**
+- [x] **WIN2 WSL: bridged and doctored** (R-WIN-04, R-WIN-05) **M** **Closed 2026-12-18:** every item under it is built, decided or shelved.
   - ~~Detect WSL (`WSL_DISTRO_NAME`, or `/proc/sys/kernel/osrelease`), shown in About and `doctor`.~~ [built 2026-11-02] `ptyro_core::wsl` (SPEC §3.4), which falls back to `wslpath -w /` for the distro when the daemon runs as a systemd unit. The emulator's OSC 9;9 mapping uses it too.
   - ~~**Survival:** whatever WIN0.1 found works becomes what ptyro does by default. For example, `ptyro service install` uses systemd when it is enabled, and if it isn't, offers to turn it on (it edits `/etc/wsl.conf` after asking, then says `wsl --shutdown` is needed).~~ [built 2026-11-03] The daemon holds WSL open while it runs, with a `wsl.exe` back into its own distro (`[daemon] hold_wsl`, on by default, in the settings panel; SPEC §20.10). It changes no system setting: the hold ends when the daemon does. `daemon status`, About (CLI, TUI, web) and the web's Daemon page say whether it holds. `install-service` with systemd off enables the unit by hand and offers to turn systemd on (it asks, then edits `/etc/wsl.conf` through sudo). A first version (PR #54, before the measurement) turned on systemd and linger instead; measured, neither keeps WSL up, so it was replaced before merging.
   - **Bridges:**
@@ -3331,7 +3335,7 @@ done.
 
 ### Track C — A native client
 
-- [ ] **WIN3 `ptyro.exe`: the client on Windows** (R-WIN-06, R-WIN-07, R-WIN-08) **L** [everything built 2026-11-03; done once the hand checks at the end pass (the owner, later)] **Dropped 2026-11-18 (owner: native Windows removed; WSL2 stays): the client was removed and its hand checks won't be done.**
+- [x] **WIN3 `ptyro.exe`: the client on Windows** (R-WIN-06, R-WIN-07, R-WIN-08) **L** [everything built 2026-11-03; done once the hand checks at the end pass (the owner, later)] **Closed 2026-12-18; dropped 2026-11-18 (owner: native Windows removed; WSL2 stays): the client was removed and its hand checks won't be done.**
   - ~~The `compile_error!` moves from `ptyro-core` to the daemon side. `ptyro-core`,
     `ptyro-protocol`, `ptyro-client`, `ptyro-term`, `ptyro-tui` and the `ptyro` binary build
     for Windows, with daemon-only code behind `cfg(unix)` until track D.~~ [built 2026-11-03]
@@ -3434,7 +3438,7 @@ done.
   - ~~`NUL` for `/dev/null` (`ptyro-git`). Case-insensitive path comparison for projects and worktrees. Long-path-aware file calls.~~ [built] `os::DEV_NULL` for `core.hooksPath`; `os::canonicalize` drops `\\?\` (WIN6's find: roots were stored and shown so; stored ones are cleaned when loaded) and `os::path_starts_with` / `same_path` compare without case on Windows, for projects, worktrees and change sets. Long paths: the standard library's file calls add the long-path prefix themselves; git's `core.longpaths` is WIN8's.
   - Seen on Windows 11 with a release `ptyro.exe` and a native daemon: a shell running `ping` shows `ping` as its foreground program with its directory, a PowerShell listening on 48123 shows that port, and a project's root reads `C:\Users\…` (no `\\?\`). Natively, ptyro-core (147) and ptyro-store (23) pass; ptyro-pty's binary (28 tests, among them the foreground, session, port, Restart Manager and access-list ones) passed once and was refused by Smart App Control on a later build, so CI's `windows` job runs it.
   - **For WIN8:** npm's Claude Code runs as `node …\claude-code\cli.js`, so it is named `claude-code`, which no adapter knew. [done WIN8: it names Claude]
-- [ ] **WIN8 Agents and worktrees on Windows** (R-WIN-17, R-WIN-18) **M** **Dropped 2026-11-18 (owner: native Windows removed; WSL2 stays).** What was built of it went too, but for the prompt-delivery checks every platform uses (`ready_needs_screen`, `pending_input`).
+- [x] **WIN8 Agents and worktrees on Windows** (R-WIN-17, R-WIN-18) **M** **Closed 2026-12-18; dropped 2026-11-18 (owner: native Windows removed; WSL2 stays).** What was built of it went too, but for the prompt-delivery checks every platform uses (`ready_needs_screen`, `pending_input`).
   - ~~`locate.rs` finds `claude.exe` (native installer), npm's `.cmd` shims, `codex.exe`, `opencode`, `agy`.~~ [built] by `PATHEXT`, with `%USERPROFILE%` as the home, in npm's prefix and `%APPDATA%\npm`, `~\.local\bin`, WinGet's links, Scoop's shims, nvm-windows and npx's cache; an npm `.cmd` shim runs what it starts (`node` + script, or the package's `.exe`), so no `cmd.exe` stands in between (SPEC §22 "Finding agents"). WIN7's `claude-code` (npm's `cli.js`) names Claude, and Windows names match without case or `.exe` (§8.7).
   - ~~Hooks written into agent settings run under Git Bash and PowerShell alike: `ptyro.exe` by full path, quoted for spaces. Tested against Claude's `"shell"` field.~~ [built] by full path with forward slashes, unquoted, which Git Bash, PowerShell and cmd all run (each tried); a path needing quotes becomes its 8.3 short name, and failing that Claude's hooks name `"shell": "powershell"` with `& '…'` (SPEC §20.12). Claude's `shell` field is from its docs: no Claude on the Windows machine to try it against yet.
   - ~~`ptyro statusline` runs the user's own status line with `sh -c` (`relay.rs`): Claude Code runs one through bash on Windows too (Git Bash), so it needs Git Bash's `sh` found there (WIN4 left it).~~ [built] where Claude would: Git Bash (`CLAUDE_CODE_GIT_BASH_PATH`, else Git for Windows' own), else Windows PowerShell (SPEC §8.3).
@@ -3468,7 +3472,7 @@ done.
   - ~~`--remote` to a Windows ssh host builds a command that pwsh and cmd both run (no `sh -c`, `remote.rs`).~~ [built] `ptyro proxy` as it is; the client finds a Windows host by asking it `%OS%` when the POSIX command fails, and remembers it. `ptyro proxy` on a Windows computer whose daemon is WSL's bridges into that distro.
   - ~~`ptyro serve` on Windows: TLS, pairing, Tailscale certificate (TS1).~~ [built] Keys written private (an access list, not a mode), the certificate names the computer, `tailscale.exe` found where its installer puts it, `pair --open` trusts the CA in Windows' store natively, and a server the daemon started leaves with it (`PTYRO_DAEMON_PID`).
   - **Not verified live:** Smart App Control refused the debug build that runs `tests/win11.rs` here (2026-11-05); CI's `windows` job runs it. No real Windows OpenSSH server or Tailscale was tried: the ssh path is tested with a stand-in that behaves as cmd.exe does (`tests/m9.rs`).
-- [ ] **WIN12 Packaging and release** (R-WIN-15) **M** **Dropped 2026-11-18 (owner: native Windows removed; WSL2 stays): no Windows zips, signing, `install.ps1`, winget or scoop.**
+- [x] **WIN12 Packaging and release** (R-WIN-15) **M** **Closed 2026-12-18; dropped 2026-11-18 (owner: native Windows removed; WSL2 stays): no Windows zips, signing, `install.ps1`, winget or scoop.**
   - ~~`make release` builds~~ [built WIN3: the release workflow's Windows zips] and signs `x86_64`
     and `aarch64` Windows zips. Signing matters beyond trust: Smart App Control refuses some
     unsigned programs outright, with no per-file exception (SPEC §20.12). Options to weigh:
@@ -3491,7 +3495,7 @@ done.
     - Leaks: `e2e cli_autospawns_…` stops the daemon it starts even when it fails; a full `make test` leaves no process behind (checked by process list before and after).
     - Review round 1: setup-lock probes open the file for reading too (NFS's emulated `flock` makes a shared lock a read lock); a `SessionStart` idle is also held off by a guessed working that began after a prompt was typed (the agent at work on it); a server isn't started during an upgrade's handover either; on Windows a managed server tells its daemon by id and start time; the new fake knobs (`PTYRO_FAKE_HOOK_DELAY_MS`, `PTYRO_FAKE_LAGGY_BOX`) are test knobs. Review round 2: the second Enter only for Codex (above); a prompt that wraps in the box is matched by its start, so it is retried (Codex) or reported (the others); every exit that presses nothing reports; the slow-start test holds the first hook back with `PTYRO_FAKE_START_GATE` instead of timing it.
     - **Open:** `boot2 the_checklist_comes_back_…` (macOS, once: `C-q U` sent on `▾ main` opened no checklist, no screen evidence of why), and `shells long_commands_and_watches_say_so` (WSL, once) were not reproduced in loops here.
-- [ ] **WIN14 Documentation** **S** **Dropped 2026-11-18 (owner: native Windows removed; WSL2 stays): README's Windows section says to install inside WSL2.**
+- [x] **WIN14 Documentation** **S** **Closed 2026-12-18; dropped 2026-11-18 (owner: native Windows removed; WSL2 stays): README's Windows section says to install inside WSL2.**
   - README: requirements (Windows 11, WSL2 or native), install, a Windows section, PowerShell.
   - SPEC: §3.4 (the tiers decided in WIN0.5), §4.5 (upgrade on Windows), §8.7 (shells), §14 (paths), §20 (a Windows section with WIN0's facts).
   - `docs/parity.md` rows for anything new.
@@ -3946,7 +3950,8 @@ strip is small and complete. No model writes any of it.
   on it. *Done (2026-11-23):* `web/src/home.ts`; the `home` scenario of `make web-e2e`
   (ranked under Needs you, unfolds, fits a phone, leaves by itself once answered, the bare
   address lands on it).
-- [ ] **HOME.7 By hand** — S. The owner's own look, on real agents: the question heuristic
+- [x] **HOME.7 By hand** — S. The owner's own look, on real agents: the question heuristic
+  **Closed 2026-12-18 (owner):** tested in everyday use, no separate hand check.
   (§26.3) over a week of real replies, the thresholds (10 minutes, 2 hours, 30 days), and the
   strip with several profiles. Not run here: every test uses the fake agent.
 
