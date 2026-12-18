@@ -145,16 +145,20 @@ fn two_machines_pair_with_one_and_both_stay_linked() {
     // A spent code says what happened and what to do.
     let (ok, text) = run(&bear, &["machine", "rm", "turkey", "--yes"]);
     assert!(ok, "{text}");
+    // `machine rm` revoked its own device there over the link (MM1.D): no stale `bear` is left.
+    let left: Vec<String> = devices(&turkey).into_iter().filter(|d| d.2).map(|d| d.0).collect();
+    assert!(!left.contains(&"bear".into()) && left.contains(&"walrus".into()), "{left:?}");
     let (ok, text) = run(&bear, &["machine", "add", &for_bear]);
     assert!(!ok, "{text}");
     assert!(text.contains("already used") && text.contains("machine pair` on turkey"), "{text}");
 
-    // Paired again, it is a device of its own beside the old one, which stays until revoked.
+    // Paired again, it is the device `bear` again, not a `bear-2` beside a stale one.
     let (ok, text) = run(&bear, &["machine", "add", &spare]);
     assert!(ok, "{text}");
     until_online(&bear, "turkey");
     let names: Vec<String> = devices(&turkey).into_iter().filter(|d| d.2).map(|d| d.0).collect();
-    assert!(names.contains(&"bear-2".into()) && names.contains(&"walrus".into()), "{names:?}");
+    assert!(names.contains(&"bear".into()) && names.contains(&"walrus".into()), "{names:?}");
+    assert!(!names.contains(&"bear-2".into()), "{names:?}");
     assert_eq!(state(&walrus, "turkey"), "online");
 
     // A person's device can't take a machine link's name (revoking by name stays one device).

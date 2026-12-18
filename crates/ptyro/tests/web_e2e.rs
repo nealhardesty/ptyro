@@ -110,6 +110,19 @@ fn the_web_app_works_in_a_real_browser() {
         serde_json::from_str(&cli(&["pair", "e2e", "--scope", "full", "--json"])).unwrap();
     let code = pair["url"].as_str().unwrap().split("#pair=").nth(1).unwrap().to_owned();
 
+    // A second machine for the scenario that pairs the app with another (MM1.A): its own daemon
+    // and `ptyro serve`, at a port of its own.
+    let bear = TempDaemon::start_with(
+        BIN,
+        &[("SHELL", "/bin/sh")],
+        Some("[daemon]\nmachine_name = \"bear\"\n"),
+    )
+    .unwrap();
+    let bear_port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let bear_server = serve(&bear, &hp, bear_port);
+    let bear_env: serde_json::Map<String, serde_json::Value> =
+        bear.env().into_iter().map(|(k, v)| (k, v.into())).collect();
+
     let env: serde_json::Map<String, serde_json::Value> = d
         .env()
         .into_iter()
@@ -119,6 +132,7 @@ fn the_web_app_works_in_a_real_browser() {
     let e2e = serde_json::json!({
         "bin": BIN, "env": env, "repo": repo, "config": d.paths.config.join("config.toml"),
         "fake": fake,
+        "other": { "env": bear_env, "base": format!("http://127.0.0.1:{bear_port}") },
     });
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/test/e2e.mjs");
     let mut js = Command::new(node)
@@ -152,5 +166,6 @@ fn the_web_app_works_in_a_real_browser() {
     if let Some(s) = server {
         stop(s);
     }
+    stop(bear_server);
     assert!(status.success(), "a browser scenario failed (output above)");
 }

@@ -182,6 +182,7 @@ async fn another_machines_workspaces_sit_beside_ours_and_work_from_here() {
             transport: ssh.clone(),
             token: None,
             force: false,
+            device: None,
         })
         .await
         .unwrap()
@@ -200,6 +201,7 @@ async fn another_machines_workspaces_sit_beside_ours_and_work_from_here() {
             transport: ssh.clone(),
             token: None,
             force: false,
+            device: None,
         })
         .await
         .unwrap_err();
@@ -400,6 +402,7 @@ async fn two_machines_mirroring_each_other_never_echo() {
         transport: MachineTransport::Ssh { target: target.into() },
         token: None,
         force: false,
+        device: None,
     };
     here.request(add("laptop2")).await.unwrap();
     there.request(add("laptop1")).await.unwrap();
@@ -452,6 +455,7 @@ async fn a_worktree_here_in_a_workspace_there_is_refused_with_the_fix() {
         transport: MachineTransport::Ssh { target: "laptop2".into() },
         token: None,
         force: false,
+        device: None,
     })
     .await
     .unwrap();
@@ -474,6 +478,7 @@ async fn another_machine_is_asked_to_update_itself_and_answers_for_itself() {
         transport: MachineTransport::Ssh { target: "laptop2".into() },
         token: None,
         force: false,
+        device: None,
     })
     .await
     .unwrap();

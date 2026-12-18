@@ -19,8 +19,21 @@ export const store = {
     }
     catch { /* private window */ } },
 };
-export const token = () => store.get("ptyro.token");
+/// The machine the app is showing: this page's own server unless a machine paired in the app
+/// (MM1.A, `peers.ts`) was picked.
+let active = null;
+export const setActive = (t) => { active = t; };
+export const homeToken = () => store.get("ptyro.token");
+export const target = () => active ?? { base: "", token: homeToken() };
+export const token = () => target().token;
+const wsUrl = (base) => (base || location.origin).replace(/^http/, "ws") + "/ws";
 export class Conn {
+    where;
+    /// `where`: a machine of its own (a watcher of another machine, `peers.ts`); none: the active one.
+    constructor(where) {
+        this.where = where;
+    }
+    at() { return this.where ? this.where() : target(); }
     ws = null;
     nextId = 1;
     pending = new Map();
@@ -42,14 +55,15 @@ export class Conn {
     /// When anything last arrived: a long silence is checked with a question.
     lastRx = Date.now();
     connect() {
-        const t = token();
+        const at = this.at();
+        const t = at.token;
         if (!t)
             return;
         if (this.ws && this.ws.readyState <= WebSocket.OPEN)
             return; // already on its way, or there
         this.state = "connecting";
         this.onState();
-        const ws = new WebSocket(location.origin.replace(/^http/, "ws") + "/ws");
+        const ws = new WebSocket(wsUrl(at.base));
         this.ws = ws;
         ws.onopen = () => {
             ws.send(JSON.stringify({ t: "hello", proto: PROTO, client: { kind: "web", version: "web", pid: 0, token: t }, features: ["input_seq"] }));
@@ -214,10 +228,13 @@ setInterval(() => { if (document.visibilityState === "visible" && Date.now() - c
     conn.check(); }, 20_000);
 /// Something the machine does for the app (`POST /api/host`, `crates/ptyro/src/host.rs`): the
 /// config file, the doctor, profiles… A device with `full` scope only.
-export async function host(op, args = {}) {
-    const r = await fetch("/api/host", {
+/// `home`: this page's own server, not the machine being shown (what a page's policy is, which
+/// machines it may reach, is its server's).
+export async function host(op, args = {}, home = false) {
+    const at = home ? { base: "", token: homeToken() } : target();
+    const r = await fetch(`${at.base}/api/host`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token() ?? ""}` },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${at.token ?? ""}` },
         body: JSON.stringify({ op, ...args }),
     });
     if (!r.ok)
