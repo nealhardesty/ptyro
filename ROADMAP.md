@@ -2609,7 +2609,8 @@ into another repository, deep links to Settings load, dialogs keep their size, O
 laptop serves its own web app at its own address, paired and installed separately (SPEC §16.4a
 tells the pages apart, nothing joins them). RESEARCH R-REM-01 (the multi-daemon sidebar),
 R-REM-12 and R-REM-13 hold the two designs. **Decide between them first (MM1.0)**; the owner
-chose B (MM1.0); MM1.A stays recorded as the alternative.
+chose B (MM1.0); MM1.A, the page that holds several machines, was built later for what B can't give
+(either laptop asleep).
 
 - [x] **MM1.0 Pick the design** — the owner's answers to the questions in R-REM-13, written into
   SPEC §16 as **[decided]**. *Decided so far (owner, 2026-10-27):* design B; **symmetric** (each
@@ -2634,13 +2635,33 @@ chose B (MM1.0); MM1.A stays recorded as the alternative.
   twice). Linked daemons must be **the same version**: a link to a different one stays down and
   says plainly what to do on which machine (`laptop2 runs ptyro 0.0.11, this is 0.0.12: run
   ptyro daemon upgrade there`), and the TUI and web offer it as the fix.
-- [ ] **MM1.A Many machines in one web app** (R-REM-12) — M. The PWA keeps a list of machines
+- [x] **MM1.A Many machines in one web app** (R-REM-12) — M. The PWA keeps a list of machines
   (each its address and device token) and connects to all of them: a machine switcher, one
   merged "who needs you" list and session list with a machine chip on every row, "add machine"
   pairing inside the app. Needs each `ptyro serve` to accept the other origins (CSP
   `connect-src`, the WebSocket's origin check), tokens per machine in IndexedDB, push per
   machine. No hub: either laptop asleep leaves the other reachable. Web only; the TUI stays one
   daemon (plus `--remote`).
+  *Done (2026-12-18, owner: "make MM1 a reality"):* SPEC §16.4b "A page that talks to other
+  machines itself". **How it relates to MM1.B:** the web already sees a linked machine's
+  workspaces through its one daemon, so a second machinery for "one list of every machine's
+  agents" was not built; what MM1.B can't give is a page that stays useful when the machine that
+  serves it sleeps, and that needs no link between the machines. That is the part built: the page
+  keeps its own machines (address, device token and the device id, in IndexedDB), pairs from the
+  page (paste `ptyro pair`'s link), watches all of them, and shows one list with who needs you
+  first and a machine chip on every row, Allow / Deny on other machines' blocked rows, and a
+  switcher that shows another machine (the page reloads onto it: its sessions, projects, settings
+  and terminals, with its own token and scope). Server side: the page's `connect-src` names exactly
+  the machines the page's own server was told about (`web.peer.add`, `full`, strictly parsed
+  origins, `web-peers.json`); another machine's page may use a server only after it claimed a
+  one-time code of it (CORS and the WebSocket's origin check then admit that one origin for as long
+  as the device lives; the claim itself is the only thing any page may try). *Not built, and
+  why:* push per machine (a browser keeps one push subscription per service worker and key: the
+  notifications stay the serving machine's, and MM1.B's relay carries the others'); an offline
+  machine's last-known sessions (it shows offline); the TUI and the CLI (they get the same
+  reach through MM1.B's links, as the roadmap said). Tested: `web/test/peers.mjs`,
+  `tests/mm1_web.rs` (two real `ptyro serve`s), the browser scenario `machines`. Not tried on a
+  phone and two real laptops by the agent that built it.
 - [x] **MM1.B Workspaces on other machines** (R-REM-13, chosen) — L. Proposed parts, one
   change for the owner but built in this order: (1) the stacked sidebar and one global layout,
   with "current workspace" taken from the selection; (2) machines: `machine add|ls|rm` (ssh:// or
@@ -2671,16 +2692,21 @@ chose B (MM1.0); MM1.A stays recorded as the alternative.
   pairing with a host by code failed, and would have cut off the first: every machine device was
   named `machine`, a new code cancelled an unclaimed one and a claim replaced the earlier link.
   *Done (2026-11-11):* SPEC §16.4b "Many machines pair with one", protocol 1.39; `tests/mm1_pair.rs`.
-- [ ] **MM1.D Pairing hardening** (from the MM1.C security review, 2026-11-11; all pre-existing,
+- [x] **MM1.D Pairing hardening** (from the MM1.C security review, 2026-11-11; all pre-existing,
   none exploitable without a code or the tailnet) — S each, decide which:
   - ~~Strict pinning when the code carries an authority.~~ Done 2026-11-11.
   - ~~Plain HTTP only to loopback and Tailscale addresses.~~ Done 2026-11-11.
-  - A machine link has `full` scope, so any linked machine can revoke the others or make codes:
-    consider a machine scope without `DevicePair`/`DeviceRevoke` (an owner decision: §16.4b says
-    full).
-  - `machine rm` could revoke its own device there over the link while it is up (keep the
-    claimed device's id), so re-pairing doesn't leave a stale `bear` beside `bear-2`.
-  - Behind a reverse proxy on loopback every client shares one login lockout.
+  - **Open, an owner decision (asked 2026-12-18; not built):** a machine link has `full` scope, so
+    any linked machine can revoke the others or make codes: consider a machine scope without
+    `DevicePair`/`DeviceRevoke`. It stays `full` as SPEC §16.4b says until the owner decides.
+  - ~~`machine rm` could revoke its own device there over the link while it is up (keep the
+    claimed device's id), so re-pairing doesn't leave a stale `bear` beside `bear-2`.~~ Done
+    2026-12-18 (protocol 1.70, `MachineAdd.device`; SPEC §16.4b; `tests/mm1_pair.rs`).
+  - ~~Behind a reverse proxy on loopback every client shares one login lockout.~~ Done 2026-12-18:
+    from loopback, `X-Forwarded-For`'s last entry is the client (SPEC §16.4b, docs/remote.md;
+    `tests/mm1_web.rs`).
+  *Done (2026-12-18):* the two code items above; the third is the owner's, so MM1.D is complete
+  apart from it.
 
 ## WEB2 — Real typing on the web (2026-11-19)
 

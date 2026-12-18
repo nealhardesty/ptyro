@@ -35,7 +35,7 @@ pub const PROFILE_FORCE: &str = "Whatever uses it falls back to the default prof
 pub const DEVICE: &str =
     "Its token stops working at once and its connections close. Pair it again to bring it back.";
 /// `machine rm`.
-pub const MACHINE: &str = "Its workspaces leave this list. Nothing changes on it, and its pairing stays until you revoke it there.";
+pub const MACHINE: &str = "Its workspaces leave this list. Nothing else changes on it; the device this machine paired there is revoked while it answers (else revoke it there yourself).";
 /// `config rm`.
 pub const CONFIG_ENTRY: &str = "Everything set in it goes too.";
 /// `rm` of a dormant session (owner, 2026-11-09: it asks).

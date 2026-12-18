@@ -90,6 +90,7 @@ pub async fn add(
     json: bool,
 ) -> Result<i32, Error> {
     let c = ctx.connect(true).await?;
+    let mut device_id = None;
     let (transport, token, name, force) = match Code::parse(&target) {
         Some(code) => {
             // A code works once: everything that would refuse it after is asked before.
@@ -145,7 +146,8 @@ pub async fn add(
                 )));
             }
             let sent = ptyro_core::names::derive(&me);
-            let (token, device) = claim(&code, sent.as_deref()).await?;
+            let (token, device, id) = claim(&code, sent.as_deref()).await?;
+            device_id = id;
             // An older ptyro there names every machine `machine` and replaces the one before.
             if sent.is_some() && device.as_deref() == Some("machine") {
                 eprintln!(
@@ -164,7 +166,10 @@ pub async fn add(
         }
         None => (ssh_target(&target), None, name, force),
     };
-    let info = match c.request(Request::MachineAdd { name, transport, token, force }).await? {
+    let info = match c
+        .request(Request::MachineAdd { name, transport, token, force, device: device_id })
+        .await?
+    {
         Reply::Machine { info } => info,
         r => return Err(unexpected(r)),
     };
@@ -302,7 +307,7 @@ fn public_roots_stand_in(fingerprint: Option<&str>, host: &str) -> bool {
 
 /// An address plain HTTP may go to: this computer (loopback), or a Tailscale address
 /// (100.64.0.0/10, fd7a:115c:a1e0::/48), whose traffic Tailscale encrypts.
-fn plain_ok(ip: std::net::IpAddr) -> bool {
+pub(crate) fn plain_ok(ip: std::net::IpAddr) -> bool {
     match ip {
         std::net::IpAddr::V4(v4) => {
             let o = v4.octets();
@@ -483,7 +488,10 @@ async fn open(url: &str, fingerprint: Option<&str>) -> Result<(Box<dyn Io>, Stri
 
 /// Trade a machine code for its token, at the machine that printed it (`POST /api/pair`),
 /// saying what this machine is called (`me`): its device there is named after it.
-pub async fn claim(code: &Code, me: Option<&str>) -> Result<(String, Option<String>), Error> {
+pub async fn claim(
+    code: &Code,
+    me: Option<&str>,
+) -> Result<(String, Option<String>, Option<String>), Error> {
     let (mut io, authority, _) = open(&code.base, code.ca.as_deref()).await.map_err(|e| {
         let there = code.name.as_deref().unwrap_or("the other machine");
         Error::new(
@@ -518,7 +526,8 @@ pub async fn claim(code: &Code, me: Option<&str>) -> Result<(String, Option<Stri
         .as_str()
         .map(str::to_owned)
         .ok_or_else(|| Error::internal(format!("{} answered without a token", code.base)))?;
-    Ok((token, v["device"]["name"].as_str().map(str::to_owned)))
+    let text = |k: &str| v["device"][k].as_str().map(str::to_owned);
+    Ok((token, text("name"), text("id")))
 }
 
 /// Why the machine that printed `code` didn't take it, and what to do, from its answer.
