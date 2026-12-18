@@ -456,6 +456,10 @@ pub struct SpawnSpec {
     /// An initial prompt, typed into the agent once it's ready (SPEC §8.2).
     #[serde(default)]
     pub prompt: Option<String>,
+    /// Type the `prompt` into the agent's input box without sending it (protocol 1.x, additive:
+    /// an older daemon sends it).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub draft: bool,
     #[serde(default)]
     pub name: Option<String>,
     /// The daemon's own starts (the quick terminal): a `name` taken in the project it lands in

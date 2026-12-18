@@ -213,6 +213,7 @@ async fn dispatch(
             yes,
             prompt,
             prompt_file,
+            draft,
             title,
             pr,
             issue,
@@ -241,6 +242,7 @@ async fn dispatch(
                 override_pin,
                 yes,
                 prompt,
+                draft,
                 title,
                 pr,
                 issue,
@@ -704,6 +706,8 @@ async fn start_task(ctx: &Ctx, task: &str) -> Result<i32, Error> {
     let a = NewArgs {
         agent: Some(ptyro_agents::default_agent(&config)),
         prompt: Some(task.trim().to_owned()),
+        // A task typed at the shell is left in the input box, as the TUI's task box does.
+        draft: config.ui.first_prompt == ptyro_core::config::FirstPrompt::Draft,
         cwd: Some(cwd.clone()),
         ..NewArgs::default()
     };
@@ -753,6 +757,8 @@ pub struct NewArgs {
     pub override_pin: bool,
     pub yes: bool,
     pub prompt: Option<String>,
+    /// Type the prompt without Enter (`--draft`).
+    pub draft: bool,
     /// Its title (UX1.24).
     pub title: Option<String>,
     /// `ptyro` with nothing running: the TUI opens on the first run or home (UX1.19).
@@ -934,6 +940,7 @@ pub async fn new(ctx: &Ctx, a: NewArgs) -> Result<i32, Error> {
         env: client_env(),
         size,
         prompt: a.prompt,
+        draft: a.draft,
         title: a.title,
         again: a.again,
         private: a.private,

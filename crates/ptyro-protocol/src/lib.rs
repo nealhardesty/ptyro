@@ -1578,6 +1578,10 @@ pub enum Reply {
         /// A new session is private unless the person says otherwise (`kb.private`; 1.55).
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         private: bool,
+        /// A task typed to start a session is left in the agent's input box, not sent
+        /// (`ui.first_prompt = "draft"`): the new-task form's default. An older daemon omits it.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        draft: bool,
     },
     /// How the web app's server is, and what a change did (`Request::Web`).
     Web {

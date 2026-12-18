@@ -2071,6 +2071,20 @@ Verified against Claude Code **2.1.304** (§20).
     encoded for keyboard modes it hasn't turned on (lost once in two tries on Windows). Its input
     box must be on screen too: the `❯` (or old `│ >`) line right under a rule, so the `❯`
     prompts of the conversation above it don't count, and a dialog counts only below the last box.
+  - **[2026-12-18] A draft is typed, never sent** (`SpawnSpec.draft`, `ptyro new --draft`, `[ui]
+    first_prompt = "draft"`, the default for what a person types in the task box, the form or
+    the web's new-task sheet). The daemon waits for the same readiness as for a send, then types
+    the text without Enter (several lines as one bracketed paste; a trailing newline dropped) and
+    leaves it editable in the agent's box. `prompt_pending` clears and a `prompt` event says
+    `draft: true`, but no `last_prompt_ms` is set, no turn counts, nothing is watched for
+    confirmation (`check_taken` runs only for a send), and the status stays what the agent says
+    (idle). The person's own Enter submits it like any prompt (the agent's `UserPromptSubmit`
+    sets `task` then). A resume or restart never types it again (its launch carries no
+    prompt), so a draft not sent is gone once the agent exits. The session's name, title and a
+    new worktree's name still come from the text. `ptyro new --prompt` still sends, and so
+    does everything a program starts (MCP and orchestration spawns, `--wait` flows); `--draft`
+    is how a script asks for the other. Reply `Agents` says which the person's setting is
+    (`draft`, additive), so the web's sheet starts on it.
   - **[WIN8]** After typing, ptyro watches the input box (`pending_input`): while this very prompt
     still sits there unsent and the agent waits for input (idle, done, or not yet said), it
     presses Enter again, twice at most within ~10 s; never while working (that Enter would be lost
@@ -3655,7 +3669,11 @@ learning anything up front.
   knowledge base's titles (§25.15).
 - **`n` asks what to do** (UX1.9). One box, "What should it do?", with a preview under it:
   `→ fix-flaky-test · claude · new worktree in myrepo`. ⏎ starts the default agent on it in a
-  new worktree named after it (here, with no project), the prompt also its title. Tab edits the
+  new worktree named after it (here, with no project), the prompt also its title. What it does
+  with the text is `[ui] first_prompt` (2026-12-18, the owner found auto-sending never gave an
+  agent enough to go on): `draft`, the default, types it into the agent's input box without
+  Enter and puts you in that pane to add detail and press Enter yourself; `send` sends it as
+  before (§8.2). Tab edits the
   name, which starts from the suggestion and stops following the prompt; a bad name says why and
   ⏎ waits. `C-o` opens the full wizard (agent, then where) with the prompt carried along. An
   empty ⏎ is the old `n ⏎ ⏎`: the default agent in a new worktree with a random name.
@@ -4170,10 +4188,18 @@ holding every option of the matching CLI command (§1.3, "Creating shows every o
 - **Where.** `+ new workspace` (name, profile (the one named like it chosen) or
   `+ new profile…`, which makes it and comes back to this form, notifications);
   `profile.new` (name, label, colour, each agent's directory to adopt, git identity, SSH
-  key, matching remotes, then a login); the task box's `C-o` and `N` (task, agent, shell or
+  key, matching remotes, then a login); the task box's `C-o` and `N` (task, prompt (typed in its
+  box, or sent: `[ui] first_prompt` is the default; `--draft`), agent, shell or
   command, profile, where, start from, base, name, title, setup,
   fetch, private (§25.7a)); `project.add` and `project.workspaces`; `shells.command`;
   `remote.pair`, `machine.add`, `machine.pair`.
+- **"Where" is ordered by the fewest keys (2026-12-18).** With a project, or a worktree of one,
+  in context: its main checkout first and chosen (`⏎` runs in the checkout you are in; the task
+  box's own `⏎` still makes a new worktree named after the task), then the worktree in context
+  and the project's others, then "a new worktree of <project>"; every other project the same
+  way (checkout, worktrees, a new one); "here" last. `N` (a free name already in the form)
+  still starts on the new worktree. The wizard's "where" step (`open_targets`) and the web's
+  sheet (`placeOptions`) use the same order; with no project in context, here is the default.
 - **Quick creates stay quick.** `n` ⏎ (the task box), `C-q C-c` (a shell, at once) and
   `Alt-N` keep their one-key paths; their form is one key away (`C-o`, `shells.command`).
 - **A project in several workspaces** shows under each in the sidebar; a session is listed
@@ -4271,7 +4297,7 @@ also takes `--title`);
 ptyro                                  # TUI
 ptyro attach [<session>] [--raw] [--view-only] [--workspace <ws>]
 ptyro new [--agent <a>[@<profile>]] [--profile <pr>] [--project <p>] [--wt <name>|--new-wt [<name>]|--here|--cwd <dir>]
-          [--name <n>] [--prompt <text>|--prompt-file <f>] [--detach] [--override-pin] [-- <args…>]
+          [--name <n>] [--prompt <text>|--prompt-file <f>] [--draft] [--detach] [--override-pin] [-- <args…>]
 ptyro ls [--status live|active|exited|dormant|<agent status>] [--project <p>] [--machine <m>] [--profile <pr>] [--all] [--json]   # §2.3's words; --machine/--profile §11.2k
 ptyro status [<session>] [--explain] [--json]
 ptyro send <session…> <text> [--no-enter] [--raw] [--wait-ready]
@@ -4356,7 +4382,9 @@ and then removes the session unless `--keep` (changed 2026-11-09: `kill` is SIGK
     2026-11-17).
 - **Hidden:** `hook` and `statusline-relay`. They run before any tokio runtime starts.
 - **`new`** gains `--prompt TEXT|@snippet` and `--prompt-file F`. The prompt is delivered once
-  the agent is ready (§8.2), and `@name` comes from the project's `[prompts]`.
+  the agent is ready (§8.2), and `@name` comes from the project's `[prompts]`. `--draft`
+  (also `wt new --draft`, 2026-12-18) types it into the agent's input box without Enter,
+  for you to finish; `ptyro "a task"` (UX1.9) follows `[ui] first_prompt`, as the task box does.
 - **`send --raw`** writes bytes as-is (no paste brackets, no Enter).
 - **`daemon stop`** returns only once the daemon's lock is released (its pid can linger as a
   zombie).

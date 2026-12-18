@@ -233,6 +233,9 @@ pub enum WtCmd {
         /// The agent's first prompt (with --agent)
         #[arg(long, requires = "agent")]
         prompt: Option<String>,
+        /// Type the prompt without sending it (see `ptyro new --draft`)
+        #[arg(long, requires = "prompt")]
+        draft: bool,
         /// What it's for, for people to read (default: the prompt; its name comes from it too)
         #[arg(long)]
         title: Option<String>,
@@ -943,6 +946,7 @@ pub async fn wt(ctx: &Ctx, cmd: WtCmd) -> Result<i32, Error> {
             pr,
             issue,
             prompt,
+            draft,
             title,
             no_setup,
             no_fetch,
@@ -969,6 +973,7 @@ pub async fn wt(ctx: &Ctx, cmd: WtCmd) -> Result<i32, Error> {
                 pr,
                 issue,
                 prompt,
+                draft,
                 title,
                 base,
                 fetch: no_fetch.then_some(false),
