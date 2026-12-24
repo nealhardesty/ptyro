@@ -1,9 +1,9 @@
 //! Agent adapters: claude, codex, agy, opencode, shell, generic (SPEC §8). The only crate with
 //! agent-specific knowledge.
 //!
-//! M3 has what workspaces and profiles need: how to start an agent, which variables point each
-//! agent at an account, profile resolution and the environment a session gets (SPEC §10.10), and
-//! detection of existing multi-account setups. Adapters proper (hooks, status, resume) are M4.
+//! Here is also what workspaces and profiles need: how to start an agent, which variables point
+//! each agent at an account, profile resolution and the environment a session gets (SPEC §10.10),
+//! and detection of existing multi-account setups.
 
 pub mod activity;
 pub mod adapter;

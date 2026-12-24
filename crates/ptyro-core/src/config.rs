@@ -1,8 +1,7 @@
 //! User configuration (SPEC §13): `~/.config/ptyro/config.toml`, or `$PTYRO_CONFIG`.
 //!
-//! Every key is optional. Typos inside known sections are errors with line and column; sections
-//! that later milestones will use (`[agents]`, `[notifications]`, …) are accepted now and reported
-//! by `ptyro config check` as "not used yet", so a config written from the SPEC never breaks.
+//! Every key is optional. An unknown section or key is an error with line and column, except
+//! one a removed feature left behind (`retired.rs`): that is ignored and reported.
 //!
 //! Profiles (SPEC §10.10) live here and only here: a repository's `.ptyro.toml` can never define
 //! or select one (ADR 15).
@@ -1178,7 +1177,8 @@ pub enum ShellsRestore {
 }
 
 /// The recorder (SPEC §7.6, M8.2): every session's output, with timing, under
-/// `data/sessions/<id>/pty.log` (files 0600). Replay, export, and scrollback deeper than memory.
+/// `data/sessions/<id>/pty.log` (files 0600): scrollback deeper than memory, and the screen of a session that
+/// comes back dormant.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Recorder {
@@ -1385,7 +1385,7 @@ pub fn parse_bytes(s: &str) -> Result<u64, String> {
     n.checked_mul(mult).ok_or_else(|| format!("size {s:?} is too large"))
 }
 
-/// Checkpoints (SPEC §15.3). The table keeps its name from when it also held the orchestration
+/// Checkpoints (SPEC §15.6.6). The table keeps its name from when it also held the orchestration
 /// settings (runs, mail, leases, the radar; removed 2026-11-17, see `retired.rs`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]

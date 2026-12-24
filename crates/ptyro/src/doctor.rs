@@ -1569,7 +1569,7 @@ pub(crate) async fn agents(config: &Config, r: &mut Report) {
 }
 
 /// Antigravity's sign-in (`agy usage --json` fails until it is signed in) and ptyro's plugin
-/// folder, which every agy session's hooks and tools come from (SPEC §8.5): there, and
+/// folder, which every agy session's hooks and tools come from (SPEC §8.6b): there, and
 /// enabled in agy (`agy plugin list --json`).
 async fn agy(argv: &[String], r: &mut Report) {
     const S: &str = "agents";

@@ -1,4 +1,4 @@
-//! Antigravity CLI, `agy` (SPEC §8.5; every fact here checked against a signed-in 1.5.26 on
+//! Antigravity CLI, `agy` (SPEC §8.6b; every fact here checked against a signed-in 1.5.26 on
 //! 2026-12-08, `crates/ptyro-agents/tests/fixtures/agy-1.5.26`).
 //!
 //! - **Hooks and the knowledge base's tools come from a plugin folder**, ptyro's own:
