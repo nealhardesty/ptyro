@@ -49,9 +49,7 @@ rustix = { version = "1.1.5", features = ["event", "fs", "net", "process", "term
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sha2 = "0.10.9"
-similar = "3.2"
 terminput = "0.5.15"
-terminput-crossterm = "0.4.11"
 thiserror = "2.0.21"
 tokio = { version = "1.54", features = ["full"] }
 tokio-util = { version = "0.7.20", features = ["codec"] }
@@ -84,7 +82,6 @@ tokio-tungstenite = { version = "0.30.0", default-features = false, features = [
 qrcode = { version = "0.14.1", default-features = false }
 yaml-rust2 = "0.13.0"
 # dev
-assert_cmd = "2.2.2"
 criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }
 insta = "1.49.0"
 proptest = "1.12.0"
