@@ -64,15 +64,15 @@ Status markers used below:
 2. **Detach/reattach like tmux.** Sessions are owned by a background daemon and survive the client
    going away (closed terminal, dropped SSH, laptop lid). Reattach from anywhere and get the exact
    screen back.
-3. **Agents are first-class.** Claude Code is the primary agent; Codex CLI and OpenCode
-   are supported too. ptyro *knows* when an agent is working, blocked on you, idle, or dead,
+3. **Agents are first-class.** Claude Code is the primary agent; Codex CLI, Antigravity (`agy`)
+   and OpenCode are supported too. ptyro *knows* when an agent is working, blocked on you, idle, or dead,
    without scraping the screen.
 4. **Speed.** Native Rust. Keystroke-to-child overhead is imperceptible; idle CPU is ~zero; startup is
    instant.
 5. **Everything is scriptable.** Anything the TUI can do, the CLI can do, with `--json`. Agent sessions
    are addressable resources (`ptyro send`, `ptyro wait --for blocked`, `ptyro events`).
-6. **Remote-ready architecture.** The protocol is designed from day one so a web/phone client or a
-   remote CLI can attach to the same sessions later, without re-architecting.
+6. **Remote.** The web client, a phone and a CLI or TUI on another machine attach to the same
+   sessions, over the same protocol (§16).
 
 ### 1.2 Non-goals (for now)
 
@@ -130,16 +130,16 @@ Status markers used below:
 | Term | Meaning |
 |---|---|
 | **Daemon** | `ptyro daemon` — the long-lived background process. One per user per machine. Owns everything below. |
-| **Client** | Anything connected to the daemon socket: the TUI, a CLI invocation, a hook relay, later web/phone. |
+| **Client** | Anything connected to the daemon socket: the TUI, a CLI invocation, a hook relay, the web app (on a phone too), another machine's daemon. |
 | **Workspace** | A named, user-defined grouping of projects plus a saved view (sidebar state, layout, focused session), an attention policy (§9.6) and a **profile** (§10.10). The closest analogue to a tmux *session*. A default workspace named `main` (profile `default`) always exists. |
 | **Profile** | A named identity bundle — agent accounts/config dirs, git author and SSH key, `gh` config, env and secrets — defined in user config. Every session runs under exactly one profile, fixed for its lifetime (§10.10). |
 | **Project** | A registered git repository (its main checkout path). A project may appear in several workspaces. |
 | **Worktree** | An isolated `git worktree` checkout of a project on its own branch, created and tracked by ptyro. The project's main checkout is also represented as a (special, non-deletable) worktree named `@root`. |
 | **Session** | One process running in one ptyro-owned PTY, with its own terminal state — an agent (`claude`, `codex`, …) or a plain shell/command. Sessions are what you attach to. |
 | **Name / title** | **[built UX1.24]** Sessions and worktrees have both. The **name** is the address (`[a-z0-9._-]`, fixed at creation, changed only by `rename`): `ptyro send fix-flaky-test …`. The **title** is free text people read (the task, a PR's title) and changes freely (`rename --title`). By default a name is made from the title or prompt (`fix-flaky-test`), else `<project>-<agent>-<n>` (`ptyro-claude-1`), else a friendly pair; the title is the prompt. |
-| **Agent** | A configured session kind backed by an adapter (`claude`, `codex`, `opencode`, `shell`, or a user-defined generic command). |
+| **Agent** | A configured session kind backed by an adapter: `claude`, `codex`, `agy`, `opencode`, or a command you define (`generic`). A plain shell is a session kind of its own (§7.1). |
 | **Conversation** | The agent's own notion of a conversation (Claude `session_id`, Codex `thread_id`, …). A ptyro session *has* zero or one current conversation id; resuming a dormant session reuses it. Never confuse the two ids. |
-| **Shell (SHELLS)** | **[decided 2026-11-04, §23; proposed]** A session that belongs to a workspace instead of a worktree (`loose`), any command, listed in the workspace's SHELLS section under a **number** (its *slot*) that never changes on its own: `Alt-3`, `%3`. tmux's window. Not the quick terminal (one per worktree, §11.2h). |
+| **Shell (SHELLS)** | **[decided 2026-11-04, §23]** A session that belongs to a workspace instead of a worktree (`loose`), any command, listed in the workspace's SHELLS section under a **number** (its *slot*) that never changes on its own: `Alt-3`, `%3`. tmux's window. Not the quick terminal (one per worktree, §11.2h). |
 | **Pane** | A rectangle in a client's layout that displays one session. Panes are client-side view state; sessions are daemon-side. |
 | **Status** | The agent-level state of a running session (`working`, `blocked`, `idle`, …) — §9. |
 | **Attention** | A per-session flag meaning "something happened you haven't looked at" (§9.4). |
@@ -151,7 +151,7 @@ Workspace *──* Project 1──* Worktree 1──* Session 0..1── Convers
     │ *          │ 0..1                │ 1        │ 1
     └─1 Profile ─┴─ (pin)    Profile 1─┘          └─1 Profile, 1 home Workspace
                      (sessions may also be ad-hoc: no project, any cwd)
-Workspace 1──* loose Session, numbered 1, 2, 3…  (SHELLS, §23; proposed)
+Workspace 1──* loose Session, numbered 1, 2, 3…  (SHELLS, §23)
 ```
 
 ### 2.3 Identifiers **[decided]**
@@ -213,16 +213,14 @@ Workspace 1──* loose Session, numbered 1, 2, 3…  (SHELLS, §23; proposed)
   | name | `brisk-rook` | session by name (error if ambiguous across projects) |
   | qualified | `myrepo/brisk-rook` | session by project + name |
   | `@focused` | | the session focused in the most recently active TUI |
-  | `@last` | | most recently created session |
-  | `@attention` | | oldest session with attention set |
+  | `@last` | | the session started last |
   | `@all` | | every session, exited and dormant ones too (multi) |
   | `@live` (alias `@running`) | | the process runs: starting or running, never dormant (multi) |
   | `@active` | | busy now: an agent working or blocked, a shell running a command (multi) |
   | `@exited` | | ended and not resumable: exited or failed, never dormant (multi) |
   | `@dormant` | | hibernated agents, resumable (§7.4) (multi) |
   | `@working` / `@blocked` / `@idle` / `@done` / `@error` (alias `@errored`) | | all sessions in that status (multi) |
-| `%N`, `ws%N` | `%3`, `work%3` | shell N of the context (or named) workspace's SHELLS (§23.5; proposed) |
-  | `@run:<id>` | | all sessions of a run (multi) |
+  | `%N`, `ws%N`, `%N.P` | `%3`, `work%3`, `%3.2` | shell N of the context (or named) workspace's SHELLS, or pane P of it (§23.5) |
 
 **One selector vocabulary** (owner, 2026-11-09). `ptyro_core::selector::SELECTORS` is the one
 list of selectors: name, aliases, a line of help, and the state each picks. The daemon's
@@ -237,19 +235,15 @@ forgets them too. A test fails when docs/commands.md's selector list drifts from
 `wait --for exit` is an event, not the `exited` state: it is reached when the process stops
 running, hibernating included.
 
-**[built M2]** Implemented now: handles (`7f3k`, `s:7f3k`, full id), names, `@last`, `@focused`
-(the session most recently focused in any TUI, reported with `ClientMsg::Focus`), the multi
-selectors in the table above (`@working`/`@blocked`/`@idle`/`@done`/`@error` are the status
-`ptyro status` shows, whatever its source; until 2026-10-23 only self-reports counted, so
-hook-driven agents never matched; `@dormant` and `@active` since 2026-11-09), name globs
-(`build-*`, `a?c`), and `,` to join several (`a,b,@blocked`).
+`@focused` is the session most recently focused in any TUI, reported with `ClientMsg::Focus`. The
+status selectors match the status `ptyro status` shows, whatever its source. Name globs
+(`build-*`, `a?c`) and `,` to join several (`a,b,@blocked`) work wherever a selector does.
 Results follow the session list's order without duplicates. Single-target requests accept a
 selector only if it matches exactly one session (otherwise `ambiguous`). The CLI expands
 selectors with `Request::Resolve`, so `ptyro stop @live`, `ptyro send 'agent-*' …` and
-`ptyro rm @exited` work. `myrepo/name` arrived with projects (M3). `@attention` is **not built
-yet**.
+`ptyro rm @exited` work.
 
-**[built M3]** `project/name` resolves a session by project and name. Projects are addressed by
+**[built M3]** Projects are addressed by
 slug, id suffix (≥ 4) or any path inside one of their checkouts. Worktrees are addressed by
 `project/name` (`myrepo/@root` is the main checkout), a unique name, an id suffix, or a path
 inside them, so CLI commands default to the worktree you're standing in. Ids are lowercase ULIDs
@@ -276,10 +270,9 @@ uses it, so the rules can't drift apart.
    which, app/build or lib/build`.
    Each candidate reads "address (description)": `a1b2c3d4e5f6 (Phone)`,
    `p:7f3k (ptyro)`.
-4. **Not found names the kind**: `no run matches "zz9q"`, `no device matches "phone"; the
+4. **Not found names the kind**: `no device matches "phone"; the
    devices are laptop and tablet`. Where the set is small (devices, workspaces, profiles,
    machines) the message lists what there is.
-5. **Archived worktrees** and their ids: removed 2026-11-17 with archiving (§10.8).
 
 ---
 
@@ -289,8 +282,8 @@ uses it, so the rules can't drift apart.
 
 ```text
  ┌─────────────── clients ───────────────┐
- │  ptyro (TUI)   ptyro <cmd> (CLI)       │   later: web/PWA, phone, remote TUI over ssh
- │  ptyro hook (agent hook relay)         │
+ │  ptyro (TUI)   ptyro <cmd> (CLI)       │   ptyro serve (web/PWA, phone) and ptyro proxy
+ │  ptyro hook (agent hook relay)         │   (over ssh) carry the same protocol (§16)
  └───────────────┬───────────────────────┘
                  │ Unix socket, length-delimited MessagePack (§6)
  ┌───────────────▼──────────────────────────────────────────────────────────┐
@@ -299,7 +292,7 @@ uses it, so the rules can't drift apart.
  │  Supervisor (registry, addressing, commands)   Status engine (§9)        │
  │  Client hub (subscriptions, frame pacing)      Notifier (OSC 9, push…)   │
  │  Session actors ×N:  PTY ⇄ Emulator ⇄ row-versioned screen  ⇄ recorder   │
- │  Adapter layer: claude | codex | opencode | shell | generic              │
+ │  Adapter layer: claude | codex | agy | opencode | generic                │
  │  Git/worktree service (git CLI)   Script runner (setup/run)              │
  │  Store actor (SQLite)             Config loader (TOML, layered)          │
  └───────────────┬──────────────────────────────────────────────────────────┘
@@ -314,7 +307,8 @@ uses it, so the rules can't drift apart.
 - **The application must outlive the interface.** Close the terminal; agents keep working.
 - **One binary.** `ptyro` contains the CLI, the TUI, the daemon (`ptyro daemon`) and the hook relay
   (`ptyro hook`). Client and daemon always come from the same build, which makes version skew a
-  daemon-restart problem rather than a compatibility matrix.
+  daemon-restart problem rather than a compatibility matrix. (Another machine or a paired device
+  can still be older: §6.4's compatibility rules.)
 - **State-based protocol.** The daemon runs the terminal emulator and ships *screen state* (rows of
   styled runs), not raw bytes. New clients get a keyframe instantly, slow clients skip frames instead
   of buffering forever, and a phone can render without a full VT emulator.
@@ -332,13 +326,18 @@ ptyro/
 │   ├── ptyro-pty/             # spawn/resize/signal, process groups, cwd/fg-process probes
 │   ├── ptyro-term/            # Emulator trait + alacritty backend, row versions, snapshots,
 │   │                          #   query responder, input encoding, OSC side-channel parser
-│   ├── ptyro-daemon/          # actors: supervisor, sessions, client hub, notifier, scripts
-│   ├── ptyro-agents/          # adapters: claude, codex, opencode, shell, generic
-│   ├── ptyro-git/             # worktree ops (git CLI), fast reads (gix, optional)
-│   ├── ptyro-store/           # rusqlite schema, migrations, store actor
+│   ├── ptyro-daemon/          # registry, sessions, status engine, notifier, scripts, knowledge base
+│   ├── ptyro-agents/          # adapters: claude, codex, agy, opencode, generic; transcripts, setup
+│   ├── ptyro-git/             # worktree ops and reads (all through the git CLI)
+│   ├── ptyro-store/           # rusqlite schema, migrations, store thread; `ptyro.db` and `kb.db`
+│   ├── ptyro-meaning/         # search by meaning for the knowledge base: the embedding model (§25)
 │   ├── ptyro-tui/             # ratatui client
 │   └── ptyro-testkit/         # fake agent, temp-daemon harness, screen assertions
-├── docs/                      # long-form design notes, recordings, compatibility matrix
+├── web/                       # the web client: TypeScript, no framework; `dist/` is what serve embeds
+├── fuzz/                      # cargo-fuzz targets: every parser of outside bytes
+├── docs/                      # reference for users (commands, config, keys, …), parity and compatibility matrices
+├── scripts/                   # what the bigger make targets run
+├── packaging/                 # the Homebrew formula
 ├── Makefile                   # the automation entry point: every workflow is a target (AGENTS.md)
 └── deny.toml                  # cargo-deny policy
 ```
@@ -347,11 +346,10 @@ Boundary rules **[decided]**:
 
 - `ptyro-term` knows nothing about agents, projects or the network. Its only job is making a process
   believe it runs in a good terminal, and exposing that terminal's state.
-- `ptyro-protocol` depends only on `serde`/`ptyro-core` types; a future WASM web client can reuse it.
-  (`ptyro-run`, the orchestration engine whose wire types it carried, was removed on 2026-11-17;
-  the checkpoint type moved into `ptyro-protocol`.)
+- `ptyro-protocol` holds wire types and the codec, never daemon code. It depends on `ptyro-core`,
+  and on `ptyro-agents` for the setup and update types it carries.
 - Only `ptyro-agents` contains agent-specific knowledge. Adding an agent never touches the daemon core.
-- Only `ptyro-store` talks SQL.
+- Only `ptyro-store` talks SQL (some of `ptyro`'s tests open the file directly).
 
 ### 3.4 Platform support **[decided]**
 
@@ -362,32 +360,37 @@ Boundary rules **[decided]**:
 | WSL2 | **Tier 1 [decided 2026-10-31, owner]** (Linux build). `make check` passes [V 2026-11-02]: WSL 2.6.2.0, kernel 6.6.87.2, Ubuntu 24.04.3, Windows 11 build 26200, systemd on, master at v0.0.46. All 73 test binaries pass, with bash 5.2 and zsh present but no fish or pwsh (`tests/win1.rs` skips those two), and no browser, so web-e2e didn't run. Survival after the last terminal (WIN0.1) is answered: WSL stops a distro about 15 s after the last Windows-side `wsl.exe` exits, systemd services and linger included, so the daemon holds WSL open itself while it runs (`[daemon] hold_wsl`, on by default; §20.10, WIN2). CI's `wsl` job runs `make test-wsl` on a hosted `windows-latest` runner, which has WSL2 (§20.10) |
 | Windows 11 native (x64, ARM64) | **Removed 2026-11-18 (owner): on Windows, ptyro runs inside WSL2** (the row above). It was Tier 1 from 2026-10-31: `ptyro.exe` driving WSL's daemon (WIN3, `--remote wsl://`) and an opt-in native daemon on ConPTY (WIN5–WIN9); the verified facts stay in §20.11–§20.13 |
 
-Inside WSL, `ptyro_core::wsl` is the one rule (WIN2) [V 2026-11-02, WSL 2.6.2]: it is WSL if the kernel release (`/proc/sys/kernel/osrelease`) says `microsoft`, `WSL_DISTRO_NAME` is set, or interop is registered (`/proc/sys/fs/binfmt_misc/WSLInterop`). WSL1's release ends in `-Microsoft` and WSL2's says `microsoft-standard`. The distro comes from `WSL_DISTRO_NAME`, or from `wslpath -w /` (`\\wsl.localhost\<distro>\`) when that's missing: a systemd user unit, which is how `ptyro service install` runs the daemon, doesn't get the variable. About's `system` reads `linux x86_64, WSL2 (Ubuntu)`, its JSON has a `wsl` object, and `doctor` has a `wsl` section (WSL1 is a warning).
+Inside WSL, `ptyro_core::wsl` is the one rule (WIN2) [V 2026-11-02, WSL 2.6.2]: it is WSL if the kernel release (`/proc/sys/kernel/osrelease`) says `microsoft`, `WSL_DISTRO_NAME` is set, or interop is registered (`/proc/sys/fs/binfmt_misc/WSLInterop`). WSL1's release ends in `-Microsoft` and WSL2's says `microsoft-standard`. The distro comes from `WSL_DISTRO_NAME`, or from `wslpath -w /` (`\\wsl.localhost\<distro>\`) when that's missing: a systemd user unit, which is how `ptyro daemon install-service` runs the daemon, doesn't get the variable. About's `system` reads `linux x86_64, WSL2 (Ubuntu)`, its JSON has a `wsl` object, and `doctor` has a `wsl` section (WSL1 is a warning).
 
-MSRV: latest stable at project start, pinned in `rust-toolchain.toml`; edition 2024. **[decided]**
+MSRV: a recent stable, `rust-version` in `Cargo.toml` and pinned in `rust-toolchain.toml`; edition 2024. **[decided]**
 
-### 3.5 Core dependencies **[proposed — versions checked on crates.io 2026-10-19]**
+### 3.5 Core dependencies **[decided]**
+
+The exact versions are in the root `Cargo.toml`; this is what each is for.
 
 | Purpose | Crate | Notes |
 |---|---|---|
-| Async runtime | `tokio` 1.x | multi-thread runtime in daemon; current-thread in CLI |
+| Async runtime | `tokio` 1 | multi-thread runtime in the daemon; current-thread in the CLI |
 | Framing | `tokio-util` 0.7 `LengthDelimitedCodec` | u32 BE length prefix |
-| Wire encoding | `rmp-serde` 1.3 (named) | MessagePack maps; JSON for debug (§6.2) |
-| PTY | `pty-process` 0.5 (tokio feature) | async `Pty`, `tokio::process::Child`; fallback `rustix-openpty` |
-| Emulator | `alacritty_terminal` 0.26 (pinned `=`) | behind `Emulator` trait; libghostty-vt is the future upgrade path |
-| Input encoding | `terminput` 0.5 + `terminput-crossterm` | key/mouse → xterm or kitty bytes |
+| Wire encoding | `rmp-serde` 1.3 (named), `zstd` 0.14 | MessagePack maps; JSON for debug (§6.2) |
+| PTY | `pty-process` 0.5 (`async`), `rustix` 1, `libc` | async `Pty`, `tokio::process::Child` |
+| Emulator | `alacritty_terminal` 0.26 (pinned `=`: its API breaks across minors) | behind the `Emulator` trait; libghostty-vt is the possible upgrade path |
+| Input encoding | `terminput` 0.5 | key/mouse → xterm or kitty bytes |
 | TUI | `ratatui` 0.30, `crossterm` 0.29 | |
-| CLI | `clap` 4 (derive), `clap_complete` 4.6 | dynamic completion of session names |
-| Storage | `rusqlite` 0.41 (`bundled`: SQLite 3.54) | one store thread |
+| CLI | `clap` 4 (derive), `clap_complete` 4.6 (pinned `=`: `unstable-dynamic`) | dynamic completion of session names |
+| Storage | `rusqlite` 0.41 (`bundled`) | one store thread per database |
 | Paths | `etcetera` 0.11 | XDG layout on macOS too |
-| Config | `toml`, `serde` | |
+| Config | `toml`, `toml_edit`, `serde` | `toml_edit` keeps the user's comments when a setting is changed |
 | Logging | `tracing`, `tracing-subscriber`, `tracing-appender` | |
-| Fuzzy find | `nucleo` 0.5 | pickers |
+| Fuzzy find | `nucleo-matcher` 0.3 | pickers |
 | IDs | `ulid` | |
-| Process info | `sysinfo` 0.39 (or `/proc` + `libproc` direct) | cwd, fg process |
-| Git reads | `gix` 0.89 (optional) | worktree add/remove always via git CLI |
-| Files | `notify` 8 + debouncer; `reflink-copy` | CoW copies for shared dirs |
-| Tests | `insta`, `proptest`, `assert_cmd` | |
+| Process info | none: `/proc` and `libproc` directly | cwd, foreground process |
+| Git | none: the git CLI | |
+| Files | `notify` 8 + `notify-debouncer-mini` | copy-on-write copies go through `cp` |
+| Diffs, imports | `similar` 3, `yaml-rust2` | |
+| Web server | `hyper` 1, `tokio-tungstenite`, `rustls` (ring), `rcgen`, `x509-parser` | `ptyro serve` (§16) |
+| Web Push | `p256`, `hkdf`, `aes-gcm` | |
+| Tests | `insta`, `proptest`, `criterion` | |
 
 Explicitly **not** used: `bincode` (unmaintained, RUSTSEC-2025-0141), `daemonize` (fork after tokio
 start is unsound), `vt100`/`tui-term` for primary panes (no reflow, no kitty keyboard, no query
@@ -399,21 +402,26 @@ replies — see §5.3), `tarpc`/`jsonrpsee` (our traffic is server-push streams)
 
 ### 4.1 Startup **[decided]**
 
-1. Resolve paths (§14.1). Create runtime dir with mode `0700`.
+1. Resolve paths (§14.1). Create the config, data, state and runtime directories with mode `0700`.
 2. Acquire an exclusive lock on `state/daemon.lock` (std `File::try_lock`); write pid. If locked,
-   exit with "daemon already running (pid N)".
-3. If a stale socket file exists: probe-connect; if nothing answers, unlink it.
-4. Bind the socket under `umask(0o077)`; verify `sun_path` length (104 bytes on macOS).
-5. Open/migrate SQLite. Load config. Reconcile (§7.5).
-6. Signal readiness: write `ready` line to the inherited "ready pipe" fd if spawned by a client, and
-   `sd_notify(READY=1)` when running under systemd.
+   exit with "daemon already running (pid N)". An upgraded image takes the lock it is handed over
+   (§4.5).
+3. If a socket file exists: probe-connect, and unlink it only when the connection is *refused*.
+   Any other failure (a sandbox that forbids connecting, say) proves nothing, so the daemon stops
+   rather than take another one's socket.
+4. Bind the socket under `umask(0o077)`. `sun_path` is 104 bytes on macOS (108 on Linux): a path
+   over 100 falls back to `/tmp/ptyro-<uid>-<hash>/ptyro.sock`, derived from the original path so
+   every client finds the same one.
+5. Load config; a broken file means the defaults and a warning, never a daemon that won't start.
+   Open and migrate `ptyro.db`; without it the daemon runs with no history, and says so.
+6. Reconcile (§7.5), then accept connections.
 
 **Auto-spawn.** Any client that cannot connect starts the daemon itself: `ptyro daemon start
 --spawned` (binary: `$PTYRO_BIN`, else the client's own executable), stdio → `/dev/null`. The
 daemon calls `setsid()` first thing, before any runtime exists, so it never forks an initialized
-tokio process. **[built M1]** Readiness is "the socket accepts": the client polls `connect` every
+tokio process. Readiness is "the socket accepts": the client polls `connect` every
 20 ms for ≤ 5 s, and if the child exits early it points at the log directory. That is simpler than
-the planned ready pipe and equally robust (a second client racing the first simply finds the
+a ready pipe or `sd_notify` and equally robust (a second client racing the first simply finds the
 socket). Users may instead run the
 daemon under a systemd user unit or a launchd agent (`ptyro daemon install-service`; §12
 `install-service`).
@@ -421,34 +429,33 @@ daemon under a systemd user unit or a launchd agent (`ptyro daemon install-servi
 **`ptyro daemon start` typed by a user** (no `--foreground`, no `--spawned`) starts the daemon the
 same way, detached, and returns once it accepts connections: `daemon started (pid N); logs in
 <state dir>`, exit 0. When one already runs it says `daemon already running (pid N)` and exits 5
-(conflict). `PTYRO_NO_AUTOSPAWN` does not stop it: the user asked by name. **[changed 2026-11-09]**
-Before, it ran the daemon in the terminal with no output, so it looked hung, and Ctrl-C stopped it.
-`--foreground` keeps that behaviour (plus logs on stderr) for service managers and debugging.
+(conflict). `PTYRO_NO_AUTOSPAWN` does not stop it: the user asked by name. `--foreground` runs it in
+the terminal, with logs on stderr, for service managers and debugging. That is not the default
+because it looked hung, and Ctrl-C stopped it.
 
-### 4.2 Actors **[decided]**
+### 4.2 Tasks and shared state **[decided]**
 
-Everything is message passing over `tokio::sync::mpsc`; no shared mutable state across actors except
-`Arc<watch>` snapshots for read-mostly data.
+The daemon is tokio tasks around a few short locks, not actors: the registry and a session's
+emulator are read far more often than they change.
 
-**[built M1]** M1 ships the session, client-hub and store-less parts. Two pragmatic choices:
-- The supervisor is a registry behind one `RwLock`, which serializes mutations just as an actor
-  would; it becomes an actor with the store in M3.
-- A session's emulator sits behind a short `Mutex` that subscription tasks lock to build frames,
-  rather than requesting them by message. Lock order is always `meta → term`. The PTY writer queue
-  is unbounded on purpose: the reader must never wait on the writer, or a child that stops reading
-  input while it writes output would deadlock both.
+- **The registry** (workspaces, projects, worktrees, sessions) is behind a lock, which serializes
+  mutations just as an actor would.
+- **A session's emulator** sits behind a short `Mutex` that subscription tasks lock to build frames,
+  rather than requesting them by message. Lock order is always `meta → term`.
+- **A session's input queue** is bounded (8192 messages) and never waited on: when it is full the
+  child isn't reading, and the write is dropped and reported (`Typed`'s `overflow`, §6.4). The
+  reader must never wait on the writer, or a child that stops reading input while it writes output
+  would deadlock both.
 
-| Actor | Count | Owns | Notes |
+| Part | Count | Owns | Notes |
 |---|---|---|---|
-| **Supervisor** | 1 | registry of workspaces/projects/worktrees/sessions, address resolution, config | single task; all mutations serialize through it |
-| **Session** | 1 per session | PTY master, child handle, `Emulator`, row-version table, recorder, adapter instance | reads PTY on a task; never blocks on clients |
-| **Client hub** | 1 | connections, subscriptions, per-client frame pacing & acks | one writer task per connection |
-| **Status engine** | 1 | signal fusion per session (§9) | pure reducer; easy to unit-test |
-| **Notifier** | 1 | desktop/OSC/push notifications, sinks, mute rules | |
-| **Store** | 1 OS thread | the `rusqlite::Connection` (WAL, `busy_timeout`) | async callers send closures + oneshot |
-| **Git service** | pool (≤4) | `git` subprocess invocations | serialized per project to avoid lock contention |
-| **Script runner** | per script | setup/run processes (each in its own PTY session, kind `script`) | |
-| **Ingress** | per transport | hook events, socket accept, later WebSocket | |
+| **Session** | 1 per session | PTY master, child, `Emulator`, row versions, recorder, status engine | a reader, a writer and a waiter task; never blocks on clients |
+| **Connection** | 1 per client | its subscriptions, frame pacing and acks (§6.5) | |
+| **Status engine** | 1 per session | signal fusion (§9) | pure reducer; easy to unit-test |
+| **Notifier** | 1 | desktop, terminal and push notifications, sinks, mute rules (§9.5) | |
+| **Store** | 1 OS thread per database | the `rusqlite::Connection` (WAL, `busy_timeout`) | async callers send closures + oneshot |
+| **Git** | per call | `git` subprocesses, on blocking threads | |
+| **Scripts** | per script | setup/run processes (each in its own PTY session, kind `script`) | |
 
 ### 4.3 The session hot path
 
@@ -458,7 +465,7 @@ PTY master ──read (async, 64 KiB buf)──► OSC side-channel sniffer ─�
                                (OSC 7501, OSC 9/777, OSC 133,     damage → bump row versions,
                                 OSC 7, OSC 0/2 titles, BEL)        cursor/mode/title changes
                                               │                         │
-                                       Status engine/Notifier     notify client hub (watch<seq>)
+                                       Status engine/Notifier     wake subscriptions (watch)
 Emulator replies (DA, CPR, kitty ?u, OSC 7501 ?) ──► PTY master write
 Recorder: append raw bytes + timestamps to sessions/<id>/pty.log (ring, §7.6)
 ```
@@ -469,43 +476,31 @@ Invariants **[decided]**:
   stall a child (the #1 failure mode of naive multiplexers).
 - Terminal **query replies are generated by the daemon** even when no client is attached — Claude
   Code, Neovim and others probe at startup and stall or degrade if unanswered.
-- One session's panic is caught at the actor boundary (`JoinHandle` + `catch_unwind` around feed);
-  the session is marked `failed` and its child is left running if possible.
+- One session's emulator panic is caught (`catch_unwind` around feed): a crash report is written
+  with the last bytes fed, the session gets a fresh emulator, the program is asked to redraw and
+  the user is told. The program never notices.
 
 ### 4.4 Shutdown
 
 - `ptyro daemon stop` → refuse if sessions are running unless `--force` (or `--hibernate`, which
-  hibernates resumable agents first, §7.4). Then SIGHUP each session's process group, wait 3 s,
-  SIGKILL, flush store, remove socket, release lock.
-- SIGTERM to the daemon = `stop --hibernate`. SIGINT in foreground mode = same.
+  hibernates resumable agents first, §7.4, and still refuses if anything else runs). Then each
+  session is stopped (§5.1), the store flushed, the socket removed and the lock released.
+- SIGTERM and SIGINT to the daemon stop everything the same way, resumable agents hibernating.
+  SIGHUP is ignored.
 
 ### 4.5 Live upgrade (re-exec handoff) **[built M8]**
 
-Goal: replace the daemon binary **without killing sessions**.
+Replaces the daemon binary **without killing sessions**: the daemon quiesces, writes a **handoff
+image** (versioned, separate from the wire protocol) and `execve`s the new binary. Same pid ⇒ the
+children are still *our* children, and `waitpid` and exit codes keep working. That is why it
+re-execs instead of passing fds to a new process, which would orphan them.
 
-1. `ptyro daemon upgrade` (or the TUI noticing a newer binary on disk) asks the daemon to hand off.
-2. Daemon quiesces: stop reading PTYs (kernel buffers hold output briefly), flush store.
-3. Serialize a **handoff image** (versioned, separate from the wire protocol): sessions, their fds,
-   child pids, emulator state (grid via `alacritty_terminal`'s `serde` feature, plus explicit
-   `TermMode`, cursor, title stack), row versions, adapter state. Written to a `memfd` (Linux) or an
-   unlinked temp file (macOS).
-4. Clear `FD_CLOEXEC` on PTY masters, the listening socket and the image fd; `execve` the new binary
-   with `PTYRO_HANDOFF_FD=<n>`.
-5. Same pid ⇒ children are still *our* children; `waitpid` and exit codes keep working (this is why
-   we re-exec instead of passing fds to a new process via `SCM_RIGHTS`, which would orphan children).
-6. New daemon restores, resumes reading, clients reconnect automatically (they see a socket EOF and
-   retry with backoff) and receive keyframes.
-
-Fallback if handoff fails validation: the new binary refuses to start sessions-in-flight and the old
-image is used to re-exec the *old* binary (kept at `state/daemon.prev`).
-
-**[built M8]** As designed, with these specifics:
 - **Asking.** `ptyro daemon upgrade [--binary P] [--json]` sends `Upgrade{binary}` (default: the
   binary the daemon was started from, `/proc/self/exe` minus " (deleted)", so "install, then
   upgrade" works). The daemon first runs `P daemon handoff-version` and refuses unless the list
   it prints contains `IMAGE_VERSION` (1). It copies its own executable to `state/daemon.prev`,
-  answers `Upgrading{from, to, binary, sessions}`, and starts the handoff 150 ms later. Agent
-  sessions can't ask (`guard_caller`). The CLI then polls `Status` until `generation` goes up,
+  answers `Upgrading{from, to, binary, sessions}`, and starts the handoff 150 ms later. An agent
+  can't ask for another binary (`guard_caller`). The CLI then polls `Status` until `generation` goes up,
   and exits 1 if `rolled_back`.
 - **Quiescing.**
   - Every client gets `Goodbye{reason: "upgrading"}`.
@@ -517,7 +512,8 @@ image is used to re-exec the *old* binary (kept at `state/daemon.prev`).
 - **The image** is `rmp_serde` named maps, versioned, in a memfd (Linux) or an unlinked `0600`
   file in `state/` (macOS). It holds:
   - the daemon's `run_id`, `started_ms` and `generation`, the listener fd, foreground or not,
-    the focused session, OpenCode sidecars and the watchdog's running totals;
+    the focused session, OpenCode sidecars, the watchdog's running totals, and the keyed input
+    already taken (so a key replayed after the upgrade isn't typed twice);
   - per session: `Meta` (minus client links), the status record and the status engine's clocks
     (so a hook's `blocked` still outranks heuristics afterwards), activity, output counters,
     the PTY master fd, and the emulator.
@@ -530,7 +526,7 @@ image is used to re-exec the *old* binary (kept at `state/daemon.prev`).
       three sessions went from 210 MB of named maps to 194 KB.
     - Sessions are encoded and decoded in parallel threads: 10 sessions × 12k lines take 0.25 s
       to write and 0.25 s to restore (release build).
-- **exec.** **[changed H2.7]** The image fd, `daemon.lock` and the PTY masters are not left
+- **exec.** The image fd, `daemon.lock` and the PTY masters are not left
   inheritable. They travel in a datagram socketpair by
   `SCM_RIGHTS`, in batches of 32, each batch carrying its old numbers
   (`ptyro_pty::handoff::carry`). Only the socketpair's receiving end is inheritable, named by
@@ -553,18 +549,17 @@ image is used to re-exec the *old* binary (kept at `state/daemon.prev`).
   - Recorders reopen at their position, and sidecars restart.
   - Each live session gets a SIGWINCH nudge. Its state is already exact; this is for programs
     that track their own damage.
-  - Runs (§15) in flight continue on the new image without re-sending prompts (`handed_off`).
 - **Rollback.** A new binary that refuses the image (unknown version, a decode error, or
   `PTYRO_TEST_REFUSE_HANDOFF` in tests) execs `state/daemon.prev` with the same fd and
   `PTYRO_HANDOFF_ROLLBACK=1`, and that image never refuses. `daemon status` then says
   `rolled_back`.
-- **Clients.** The TUI reconnects and gets keyframes. `wait`, `send --wait`, `run wait` and
+- **Clients.** The TUI reconnects and gets keyframes. `wait`, `send --wait` and
   `events --follow` reconnect and continue with what's left of their timeout.
   - A `send` whose `SendText` was cut off mid-wait is sent again only if the session's
     `last_prompt_ms` shows it wasn't typed, so nothing is typed twice.
   - A request on a connection that is already gone fails at once. It used to wait forever; the
     soak found that.
-- **Status.** `DaemonStatus` gains `generation` (upgrades since start), `upgraded_ms` and
+- **Status.** `DaemonStatus` has `generation` (upgrades since start), `upgraded_ms` and
   `rolled_back`.
 - **Limits.**
   - The first upgrade *to* M8 needs a restart, because older daemons don't know `Upgrade`.
@@ -573,9 +568,8 @@ image is used to re-exec the *old* binary (kept at `state/daemon.prev`).
   - Something typed while the old image is between its reply and the exec is lost with that
     connection; the client sees the error.
 
-~~**[built WIN9, 2026-11-05] On Windows.**~~ The live upgrade by handing pseudoconsoles to a new
-process (WIN0.5 d, WIN0.3) was removed 2026-11-18 with the native Windows build (§20.13 keeps
-what was verified).
+The native Windows build had its own way (handing pseudoconsoles to a new process), removed with it
+2026-11-18; §20.13 keeps what was verified.
 
 ---
 
@@ -585,14 +579,13 @@ what was verified).
 
 - Open with `pty-process` (`Pty::new()`, `pts()`, `Command::spawn(pts)`): child becomes session
   leader with the PTY as controlling terminal (`setsid` + `TIOCSCTTY`).
-- ~~**[built WIN5]** On Windows, a pseudoconsole and a Job Object per session; **[built WIN7]** its
-  probes~~ (`windows.rs`, `winproc.rs`) [removed 2026-11-18 with the native Windows build].
 - Each child gets its **own process group**; signals go to the group (`killpg`) so tool subprocesses
   (dev servers, test runners) die with the session. **[built H2.7]** The leader is left a zombie
   (seen with `waitid(WNOWAIT)`) until no other process is in its group, then reaped. Its pid, and
   so the group id, can't be given to a new process while a late `SIGKILL` to the group might
   still be sent. Stop sequence: `SIGHUP` → 3 s → `SIGTERM` → 2 s →
-  `SIGKILL` (configurable per agent; Claude prefers `SIGINT` to end a turn cleanly).
+  `SIGKILL`; a script gets `SIGTERM` → 5 s → `SIGKILL`. An agent is first asked to quit with its
+  adapter's own keys (§8.1, `stop`).
 - **Resize** via `TIOCSWINSZ` on the master; the kernel delivers SIGWINCH to the foreground group.
 - **Ctrl-Z** **[built]**: the child leads its own session, so its process group is orphaned and the
   kernel drops the SIGTSTP it gets (§20.5). A program that suspends itself (Claude) then waits for
@@ -601,18 +594,19 @@ what was verified).
   If the terminal drops to cooked mode, the daemon sends SIGCONT to the group and announces
   `SessionResumed`, and the TUI shows a toast. A program that stays raw (Ctrl-Z as undo) is left
   alone, and so is a job inside a shell session: it has its own group, and its shell can `fg` it.
-- **Inspection** (polled ≤ 1 Hz, only for visible or recently-active sessions):
-  - foreground process group: `tcgetpgrp(master)`; name via `/proc/<pid>/comm` (Linux) or
+- **Inspection**:
+  - foreground process group: `tcgetpgrp(master)`, libc's and not `rustix`'s (on macOS it
+    answers 0 once the PTY has no foreground group; rustix 1.1 makes a `Pid` of that, a panic in
+    debug builds and UB in release); name via `/proc/<pid>/comm` (Linux) or
     `proc_name` (macOS). **[built UX1.1]** A name that is a version number (`2.1.309`) gives way
     to argv[0]'s basename (`/proc/<pid>/cmdline`, macOS `KERN_PROCARGS2`), §20.5;
   - cwd: `/proc/<pid>/cwd` (Linux) / `proc_pidinfo(PROC_PIDVNODEPATHINFO)` (macOS), preferring
-    OSC 7 reports from the shell when present;
-  - listening TCP ports: no longer scanned (removed 2026-11-17, §10.7).
+    OSC 7 reports from the shell when present.
 - **Child environment** (§8.2 adds adapter-specific variables):
 
   | Variable | Value |
   |---|---|
-  | `TERM` | `xterm-256color` (configurable; we do not ship a terminfo entry initially) |
+  | `TERM` | `xterm-256color` (we ship no terminfo entry) |
   | `COLORTERM` | `truecolor` |
   | `TERM_PROGRAM` / `TERM_PROGRAM_VERSION` | `ptyro` / crate version |
   | `PTYRO` | `1` |
@@ -620,10 +614,10 @@ what was verified).
   | `PTYRO_PROFILE` | the session's profile name (§10.10) |
   | `PTYRO_SOCKET` | daemon socket path (for `ptyro hook` and nested `ptyro` CLI use) |
   | `PTYRO_PROJECT`, `PTYRO_WORKTREE_PATH`, `PTYRO_WORKTREE_NAME`, `PTYRO_BRANCH` | when in a worktree (§10.6) |
-  | removed | `TMUX`, `TMUX_PANE`, `STY`, `ZELLIJ*`, `WEZTERM_PANE`, `KITTY_WINDOW_ID`, `ITERM_SESSION_ID`, `TERM_SESSION_ID` — the child must see *ptyro* as its terminal, not the outer one |
-  | removed | `COLUMNS`, `LINES` (stale from the outer terminal), `WEZTERM_UNIX_SOCKET`, `KITTY_LISTEN_ON`, `GHOSTTY_BIN_DIR`, `WT_SESSION`, and an enclosing ptyro session's `PTYRO_SESSION_ID` (re-set for the new session) |
+  | removed | `TMUX`, `TMUX_PANE`, `STY`, `ZELLIJ`, `ZELLIJ_SESSION_NAME`, `ZELLIJ_PANE_ID`, `WEZTERM_PANE`, `WEZTERM_EXECUTABLE`, `KITTY_WINDOW_ID`, `KITTY_PID`, `ITERM_SESSION_ID`, `TERM_SESSION_ID`, `VTE_VERSION`, `TERMINAL_EMULATOR`, `GHOSTTY_RESOURCES_DIR` — the child must see *ptyro* as its terminal, not the outer one |
+  | removed | `COLUMNS`, `LINES` (stale from the outer terminal), `WEZTERM_UNIX_SOCKET`, `KITTY_LISTEN_ON`, `GHOSTTY_BIN_DIR`, `WT_SESSION`, and an enclosing ptyro session's own `PTYRO_*` (re-set for the new session) |
   | from the client | `SSH_AUTH_SOCK`, `SSH_CONNECTION`, `DISPLAY`, `WAYLAND_DISPLAY`, `XAUTHORITY`: the *spawning* client's values win over the daemon's, like tmux's `update-environment` |
-  | removed | markers of a *parent* Claude Code session: `CLAUDECODE`, `CLAUDE_CODE_CHILD_SESSION`, `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_EXECPATH`, `CLAUDE_CODE_MESSAGING_SOCKET`, `CLAUDE_CODE_MESSAGING_TOKEN`, `CLAUDE_CODE_SESSION_ATTENDED`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_EFFORT`, `CLAUDE_PID` (§20.1: inherited, they turn off the child's transcript saving and leak a messaging token) |
+  | removed | markers of a *parent* Claude Code session: `CLAUDECODE`, `CLAUDE_CODE_CHILD_SESSION`, `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_EXECPATH`, `CLAUDE_CODE_MESSAGING_SOCKET`, `CLAUDE_CODE_MESSAGING_TOKEN`, `CLAUDE_CODE_SESSION_ATTENDED`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_EFFORT`, `CLAUDE_PID`, and an editor's (`CLAUDE_CODE_SSE_PORT`, `ENABLE_IDE_INTEGRATION`, `CLAUDE_CODE_IDE_*`) (§20.1: inherited, they turn off the child's transcript saving and leak a messaging token) |
 
   Profile-managed variables and, for isolated profiles, inherited credentials are removed and
   re-applied per §10.10.
@@ -635,33 +629,41 @@ what was verified).
 
 ```rust
 pub trait Emulator: Send {
-    fn feed(&mut self, bytes: &[u8]);                 // parse child output
-    fn resize(&mut self, size: TermSize);             // reflows when the backend supports it
-    fn take_damage(&mut self) -> Damage;              // rows changed since last call
-    fn row(&self, line: Line) -> RowView<'_>;         // styled cells, wide/grapheme aware
-    fn cursor(&self) -> CursorState;                  // pos, shape, visible, blinking
-    fn modes(&self) -> TermModes;                     // app cursor/keypad, mouse modes+encoding,
-                                                      //   bracketed paste, focus events, kitty kbd flags,
-                                                      //   alt screen, sync-output pending
+    fn feed(&mut self, bytes: &[u8], out: &mut FeedOutput);   // parse child output
+    fn resize(&mut self, size: TermSize);                     // reflows
+    fn size(&self) -> TermSize;
+    fn take_damage(&mut self) -> Damage;                      // All, or the rows changed since last call
+    fn line(&self, line: i32, out: &mut Vec<CellData>);       // 0: the screen's top row; negative: history
+    fn line_wrapped(&self, line: i32) -> bool;                // (row / row_wrapped: the same by screen row)
+    fn cursor(&self) -> CursorState;                          // pos, shape, visible, blinking
+    fn modes(&self) -> TermModes;                             // app cursor/keypad, mouse, bracketed paste,
+                                                              //   focus events, kitty flags, alt screen
     fn title(&self) -> Option<&str>;
     fn scrollback_len(&self) -> usize;
-    fn drain_replies(&mut self) -> Vec<Vec<u8>>;      // DA/DSR/CPR/... answers to write back to the PTY
-    fn drain_events(&mut self) -> Vec<TermEvent>;     // Bell, ClipboardStore, Title, Hyperlink, ...
-    fn snapshot(&self) -> TermImage;                  // serializable full state (handoff, tests)
+    fn sync_deadline(&self) -> Option<Instant>;               // a synchronized update (2026) still open…
+    fn expire_sync(&mut self, out: &mut FeedOutput);          //   …is shown anyway at its deadline
+    fn set_default_colors(&mut self, fg: Option<[u8; 3]>, bg: Option<[u8; 3]>);
+}
+pub struct FeedOutput {
+    replies: Vec<u8>,          // DA/DSR/CPR/… answers to write back to the PTY
+    events: Vec<TermEvent>,    // Bell, Clipboard, Title, ProgramStatus, PromptMark, …
 }
 ```
 
-Backends:
+The one backend is **`AlacrittyEmulator`**: `alacritty_terminal::Term` + `vte::ansi::Processor`. It
+gives reflow on resize, scrollback, damage tracking, kitty keyboard mode flags, SGR mouse, focus
+(1004), bracketed paste, synchronized output (2026, buffered in the processor), OSC 8 hyperlinks
+per cell, OSC 52 as events, true colour, zero-width combining chars. Pinned with `=` because its
+API is tailored to Alacritty and breaks across minor versions. Its whole state is `EmuImage`, for
+the live upgrade (§4.5).
 
-1. **`AlacrittyEmulator`** (default) — `alacritty_terminal::Term` + `vte::ansi::Processor`. Gives
-   reflow on resize, scrollback, damage tracking, kitty keyboard mode flags, SGR mouse, focus
-   (1004), bracketed paste, synchronized output (2026, buffered in the processor), OSC 8 hyperlinks
-   per cell, OSC 52 as events, true colour, zero-width combining chars. Pinned with `=` because its
-   API is tailored to Alacritty and breaks across minor versions.
-2. **`GhosttyEmulator`** (future, feature-gated) — `libghostty-vt` bindings: higher fidelity
-   (graphemes, kitty graphics, OSC 133, built-in VT/HTML formatter) but needs Zig at build time and
-   its types are `!Send` (would run on a dedicated thread per session). Revisit when its API is stable.
-3. **`NullEmulator`** (tests) — records bytes only.
+Hostile output is bounded: at most 4,000,000 history cells a session whatever its width
+(`MAX_HISTORY_CELLS`), 16 combining characters a cell, 1 MiB of clipboard text, and capped OSC and
+DCS strings.
+
+**Later, maybe:** `libghostty-vt` bindings: higher fidelity (graphemes, kitty graphics, OSC 133,
+built-in VT/HTML formatter) but it needs Zig at build time and its types are `!Send` (one dedicated
+thread per session). Revisit when its API is stable.
 
 ### 5.3 Why not vt100 / tui-term **[decided]**
 
@@ -675,7 +677,7 @@ painting styled runs into a ratatui `Buffer` ourselves is ~100 lines and avoids 
 - The session keeps `seq: u64`, incremented once per *batch* of output processed (not per byte).
 - Each visible row `r` has `row_ver[r] = seq` of its last modification (from emulator damage).
 - Cursor, modes, title, size, and scroll position each carry their own version.
-- A client that has acknowledged `acked_seq` needs exactly the rows with `row_ver > acked_seq`, plus
+- A client last sent frame `seq` needs exactly the rows with a higher version, plus
   any changed scalar state. No per-client diff buffers, no history: O(rows) per frame.
 - A full-screen scroll marks every row dirty; optimization (a `Scroll{n}` op) is deferred until
   measured.
@@ -686,10 +688,9 @@ painting styled runs into a ratatui `Buffer` ourselves is ~100 lines and avoids 
   the previous row, but only the current row is marked. The row above each damaged row is
   therefore nominated too. Found by `ptyro-term/tests/props.rs`, which checks that incremental
   deltas always equal a fresh keyframe (20k random cases in `make proptest-deep`).
-- **Scrollback** is never pushed. **[built M2, design change]** Instead of paging ranges with a
-  `scrollback_epoch` (unworkable: once history is full, alacritty evicts lines without any counter,
-  so ranges drift under the reader), a client asks for a **frozen document**:
-  `ReadScrollback { addr, lines }` returns the last `lines` history lines plus the screen, as rows
+- **Scrollback** is never pushed, and not paged in ranges either: once history is full, alacritty
+  evicts lines without any counter, so ranges would drift under the reader. Instead a client asks for a **frozen document**:
+  `ReadScrollback { addr, lines, view }` returns the last `lines` history lines plus the screen, as rows
   with their own style table and cursor (`ScrollbackDoc`). Copy mode, mouse-wheel scrolling and
   `ptyro read --scrollback` work on that snapshot while the live screen keeps updating, just as
   tmux's copy mode freezes. 10 000 lines of 200 columns is about 1 MB of msgpack, built in a few
@@ -806,12 +807,11 @@ against the **child's current modes** (only the daemon knows them):
 - `Focus { gained }` → `CSI I` / `CSI O` iff mode 1004 is on. Focus is sent honestly: a session is
   focused when it is the focused pane of the *controlling* client and that client's outer terminal
   is focused. Codex uses focus to decide whether to notify (§20).
-- `RawBytes { bytes }` — escape hatch for `ptyro send --raw` and the `--raw` attach mode.
+- `Raw { bytes }` — escape hatch for `ptyro send --raw` and the `--raw` attach mode.
 
 The TUI asks the *outer* terminal for kitty keyboard enhancement
 (`PushKeyboardEnhancementFlags`) when supported, so it can distinguish `Ctrl-I`/`Tab`,
-`Shift-Enter`, etc., and therefore re-encode them faithfully for Claude Code. (WIN3's Windows
-console rule, §20.12, went with the native Windows build on 2026-11-18.)
+`Shift-Enter`, etc., and therefore re-encode them faithfully for Claude Code.
 
 ### 5.6 Query responder **[decided]**
 
@@ -827,8 +827,8 @@ The daemon answers, on behalf of the (possibly absent) outer terminal:
 | Kitty keyboard query `CSI ? u` | current flags |
 | OSC 10/11/12 colour queries | the attached controller's real colours if known (queried once from the outer terminal at client start), else theme defaults |
 | **OSC 7501 probe** `OSC 7501 ; ? ST` | `OSC 7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth ST` — no spaces (the spec's grammar has none; its prose example does) (§9.2) |
-| XTGETTCAP | minimal set (`TN`=ptyro, `Co`=256, `RGB`) |
-| Window ops (`CSI 14/16/18 t`) | pixel/cell sizes from the controller, else a sane default. alacritty answers 14 and 18 but **not 16** (cell size), which Claude Code asks for at startup → ours |
+| XTGETTCAP | `TN`/`name`=ptyro, `Co`/`colors`=256, `RGB`=8/8/8; a name that isn't hex is never echoed back |
+| Window ops (`CSI 14/16/18 t`) | pixel/cell sizes, a cell counted as 9×18. alacritty answers 14 and 18 but **not 16** (cell size), which Claude Code asks for at startup → ours |
 
 Ordering rule: the OSC 7501 probe is followed by `CSI c`; programs treat "DA arrives first" as
 "unsupported", so the 7501 reply must be written **before** the DA reply when both arrive in the same
@@ -837,7 +837,7 @@ read batch. **[verified M0 spike]** Implementation: the side-channel scanner see
 emulator's `PtyWrite` replies; Claude Code then sends 7501 reports.
 
 Who answers what in the alacritty backend **[verified 0.26.0]**: alacritty answers DA1 (as
-`CSI ? 6 c`, VT102 — ours should become `CSI ? 62 ; 22 c` in M1.4), DA2, DSR/CPR, DECRQM (2026 →
+`CSI ? 6 c`, VT102; ptyro rewrites it to `CSI ? 62 ; 22 c`), DA2, DSR/CPR, DECRQM (2026 →
 `2` "reset" = supported), kitty `CSI ? u` (only with `Config::kitty_keyboard = true`), OSC 10/11/12
 and OSC 4 via `ColorRequest`, `CSI 14/18 t` via `TextAreaSizeRequest`. ptyro must answer: OSC 7501,
 XTVERSION (`DCS > | ptyro <ver> ST`), `CSI 16 t`, XTGETTCAP.
@@ -848,13 +848,14 @@ XTVERSION (`DCS > | ptyro <ver> ST`), `CSI 16 t`, XTGETTCAP.
 |---|---|
 | OSC 7501 status reports | agent status (§9.2) |
 | OSC 9 / OSC 777 `notify` / OSC 99 (kitty) | notifications (§9.5) |
-| BEL | attention hint (configurable) |
+| BEL | a `bell` event for the clients; it never raises attention |
 | OSC 0/2 title | pane title |
 | OSC 7 cwd | session cwd without polling |
 | OSC 133 A/B/C/D (shell integration) | prompt marks → jump-to-prompt in scrollback, command exit status for shell sessions. **[built M2]** Marks are stored *inside the grid*: at 133;A the daemon splits the batch and injects an invisible OSC 8 hyperlink (`ptyro:prompt`) that it closes at B/C/D or at the next newline. alacritty keeps hyperlinks per cell through scrolling and reflow, so the mark travels with its line into history, where line numbers can't follow. Rows carry `prompt: true` in frames and scrollback documents. Caveat: a program's own hyperlink that is open at that moment ends there. **[built WIN1]** Shell sessions get the snippets with no setup (§8.7); they do nothing outside ptyro. (`ptyro shell-init`, hidden, is what the line `ptyro setup` adds to a shell's rc file runs, not a command to type.) |
 | OSC 9;*n* (ConEmu's numbered commands) | **[built WIN1]** OSC 9 is two things: `9;<text>` is a notification (iTerm2), and `9;<digits>[;…]` is one of ConEmu's commands. `9;4` is progress; `9;9;<path>` is the directory (Windows Terminal uses it too, so a prompt set up for Windows Terminal reports it in ptyro unchanged): a POSIX path as it is, and in WSL a Windows path mapped (`C:\src` → `/mnt/c/src` under `[automount] root` from `/etc/wsl.conf`, `\\wsl.localhost\<distro>\p` → `/p`); elsewhere a Windows path is ignored. `9;12` is a prompt start (clink, cmd.exe), like 133;A. Every other number (sleep, message box, run a program…) is dropped, never shown as a notification. Before WIN1, `9;9` raised a notification at every prompt. |
 | OSC 52 clipboard | forwarded to the controlling client if `clipboard.allow_write` (default on); writes over 1 MiB dropped by the emulator; reads always denied. The TUI writes it to its own terminal's clipboard only, never to its paste buffer (`]` pastes only your own yanks) |
-| OSC 8 hyperlinks | preserved per cell; clients render as links |
+| OSC 8 hyperlinks | kept per cell in the emulator, but not sent: frames carry no link, so no client shows one |
+| OSC 21337 | another tool's status report; read at low confidence (§9.2) |
 | OSC 9;4 progress (ConEmu) | progress bar in pane border (Claude `terminalProgressBarEnabled`) |
 
 ### 5.8 Sizing across multiple clients **[decided]**
