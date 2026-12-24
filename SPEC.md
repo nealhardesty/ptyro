@@ -7575,116 +7575,13 @@ held chats.
 
 ---
 
-## 23. Shells: a workspace's numbered terminals **[decided 2026-11-04 (owner, ROADMAP SH); built 2026-11-04 (SH.1–SH.8); SH.0's real-terminal check open]**
+## 23. Shells: a workspace's numbered terminals **[decided and built 2026-11-04 (owner, ROADMAP SH); windows 2026-11-06]**
 
-**As built (2026-11-04), and where it differs from the design below:**
-- **Daemon** (`crates/ptyro-daemon/src/shells.rs`): a loose session carries `Meta.shelf`
-  (`Shelf {slot, scratch, watch, lost}`), which crosses a live upgrade with the rest of `Meta`. Numbers
-  are handed out under a reservation (`RESERVED`), and a new session's shelf waits in `PENDING` until
-  `launch` puts it on the session, before `SessionCreated`. That way neither a client nor the
-  auto-register sweep ever sees it unplaced. A restart keeps the number (`carried`). `place_session(s,
-  None)` is where a session loses its place, and it now calls `shelve`. The sweep counts a loose
-  session as placed, so its new repository registers and it stays put.
-- **No new database columns** (§23.13 differs). What a restart offers back is a `kv` snapshot,
-  `shells:kept`, that the one-second tick rewrites when it changes: id, name, title, kind, argv, last
-  directory, workspace, profile, number, client env. One number per workspace is the daemon's rule
-  (the reservation), not a unique index. Nothing goes into `ptyro.db` but metadata, as before.
-- **Protocol 1.29**, not 1.28 (WIN6 took 1.28): `ShellMove`, `ShellPlace`, `ShellWatch`; `SessionInfo`
-  and `SpawnSpec` gain `loose`, `slot`, `scratch`, and `SessionInfo` also `watch` and `lost`. No
-  `ShellMoved` event: each moved session sends `SessionUpdated`. No `SlotTaken` error code: a taken
-  number is a `Conflict` that names the shell there.
-- **A loose spawn** whose directory doesn't exist on the daemon's machine (`~` from the web, a gone
-  directory, another machine's path) starts at home. `~/x` is expanded when it exists.
-- **Joining SHELLS** happens on a `ProjectRemove{release}`, at a spawn outside every project, and by
-  hand. A project dropped from a workspace (`ws remove-project`) keeps its sessions placed, and they are
-  listed unnumbered under SHELLS. So is any other session with no row (the old `other sessions`).
-  The note when one joins is in the log, not sent to clients.
-- **Put there, or landed there** (`Shelf.pinned`, the full suite's UX1.5 tests found it): a shell
-  asked for in SHELLS (`loose`, `--slot`, `--scratch`), one set loose by hand, and one offered back
-  after a restart are *pinned*: they never move, as §23.2 says. A session that only *landed* in
-  SHELLS (started outside every project, or its project let go) still moves into the repository it
-  `cd`s into once that is a project, and gives up its number. That keeps UX1.5's "the repository
-  you're in is a project" for a plain `ptyro new` in `/tmp`.
-- **The label** (`ptyro_core::session::shell_label`, shared by the TUI, the CLI and the web) is
-  the title, else an agent's or a command's *name* (`ptyro-claude-1`, `dev-server`), else for a
-  shell what runs in it and a short directory (`htop · ~/dl`, `…/tmp` outside home). §23.4's
-  directory-only label read badly for agents. A shell's pane header keeps the session's name
-  first, as every pane does, with the strip after it.
-- **Removal safety:** a live loose session whose directory is inside the worktree holds it
-  (`busy_in`). Like any of the worktree's own shells, it does so even at its prompt.
-- **Scratch shells** never ask: an empty directory goes with its shell, and one with files stays,
-  logged. `ptyro gc` doesn't list leftovers yet.
-- **Watches:** `output` fires when output arrives while nobody looks and nothing is pending (so it
-  doesn't repeat every second); `silence` once per quiet spell; `match` looks at the screen whenever
-  output changed, then clears.
-- **The TUI** (`crates/ptyro-tui/src/shells.rs`):
-  - Keys: `shells.go N` (`M-1…9`, `M-0`), `shells.new` (`C-q C-c`, `c` in the sidebar),
-    `shells.menu` (`C-q e`), `shells.command`, `shells.scratch`, `shells.move`, `shells.watch`,
-    `shells.loose`, `shells.adopt`.
-  - The shells menu is a hotkey picker: digits, `c`, `!` a command, `s`.
-  - `[shell] alt_digits` (default on) binds or frees the ten Alt digits. It is a setting in
-    Configuration → Shells rather than a switch in the Keys section, and the key list folds them
-    into one `M-1…9, M-0` row.
-  - The hints fall back to `C-q e 1…9` when `TERM_PROGRAM` is `Apple_Terminal` or `iTerm.app` and
-    the kitty protocol is off. The health badge doesn't offer the terminal setting yet.
-  - The header strip isn't clickable in the TUI yet. It is on the web.
-- **The web** (`web/src/shells.ts`): the SHELLS group above the cards, the strip with tap and swipe,
-  ⋯ items, and digits `1`–`9` on the list and on a shell's page while the terminal isn't focused. No
-  chord reaches the page through a focused terminal, so none is bound there.
-- **SH.0** checked what can be checked here. crossterm reports `ESC 1` and kitty's `CSI 49;3u` as
-  Alt+`1`, and that reaches `shells.go 1` (`keys.rs` test). `¡` doesn't. The real-terminal matrix is
-  `make verify-shells`, run by a person in each terminal. Its results are not recorded yet [U].
-- **After the code review (2026-11-04):**
-  - A bare `%N` from a command running inside a session (the CLI, an agent) means that
-    session's workspace: `handle_as` rewrites it to `s:<id>%N`, found by the caller's pid
-    (`session_of_pid`). Outside a session it is still the workspace the TUI shows.
-  - Only a shell *asked* for in SHELLS falls back to home for a missing directory. Any other
-    spawn there is refused (`not a directory`), as before. ptyro's own work in its data
-    directory never takes a number.
-  - The restart list keeps rows that were offered back but not yet started, and dormant loose
-    agents, whose numbers `restore_shells` gives back after `restore_dormant`.
-  - When a workspace goes, only its shells are renumbered: main's keep theirs.
-  - A move onto a number that a starting shell holds is refused.
-  - `--stop-sessions` (remove) also stops the loose shells standing in the worktree.
-  - A `match` watch's baseline (the lines that already match) is taken when it is set.
-  - `section = "never"` lists every session with no row under "other sessions", numbered ones
-    included.
-  - The web's digit keys act on one workspace (the one whose shell was opened last, else
-    `main`), and the group splits by workspace.
-- **The rest of SH (2026-11-04, SH.9–SH.12):**
-  - **The strip is clickable in the TUI** (`App.strip_hits`, filled as each header is drawn and
-    clipped to what shows): a number shows that shell (one lost in a restart starts again), and
-    `＋` starts one in that workspace.
-  - **Leftover scratch directories** (`Reply::Gc.scratch`, `ScratchLeftover {path, files, bytes,
-    modified_ms}`): a directory in `<data>/scratch/` that no session uses. "Uses" means its shelf's
-    scratch directory, where it started, or where it is now, so a scratch shell adopted into a
-    worktree still holds it. A directory still being made for a starting shell (`STARTING`) is
-    held too. An empty one is simply removed instead of listed. Sizes are measured at most every
-    half hour, for three seconds at most, counting files only. `ShellScratchRemove{path}`
-    (`full`) deletes one, only directly in `scratch/` and never one in use. They are shown by:
-    - `ptyro gc`, which lists them after the worktrees and asks `d` for each (`--json` is still
-      the worktrees; `--scratch [--json]` the leftovers alone);
-    - the TUI's `G` list, where ⏎ deletes one after a yes;
-    - the web's Clean up page ("Left behind by scratch shells", Delete asks);
-    - `ptyro doctor`, which notes how many (`shells scratch`).
-  - **Option-as-Meta:**
-    - Alt with a digit proves Alt reaches ptyro (`App.alt_seen`). Hints then say `M-1…9`, and
-      the finding goes. Any other Alt key proves nothing: Terminal.app sends Option-Left as
-      Alt-b even without Option as Meta.
-    - Option-digit arriving as `º¡™£¢∞§¶•ª` while Alt hasn't been seen is said once, as a toast
-      naming the terminal's setting. The character still goes to the program.
-    - The health badge's finding `shells alt keys` (Terminal.app and iTerm2 without the kitty
-      protocol) says where the setting lives, and ⏎ opens `shell.alt_digits` for anyone who'd
-      rather free the keys. ptyro never edits the terminal's own settings.
-    - `ptyro doctor`'s `terminal alt keys` says the same from a shell. It names the shells menu as
-      the keymap binds it, says nothing is wrong when `alt_digits` is off, and trusts the kitty
-      keyboard protocol.
-  - **The tour's sixth stop**, "keep a shell of your own", went with the tour on 2026-11-17.
-
-
-What tmux's windows give you, and ptyro hasn't: terminals that belong to no repository, made with
-one key and reached with one key and a number. Every workspace gets a **SHELLS** section. A shell there is an ordinary session (any command, not only a shell) with a **number**
-(its *slot*) that stays the same, so `Alt-3` is always the same shell. RESEARCH R-UX-40…42.
+What tmux's windows give you: terminals that belong to no repository, made with one key and reached
+with one key and a number. Every workspace has a **SHELLS** section. A shell there is an ordinary
+session (any command, not only a shell) with a **number** (its *slot*) that stays the same, so
+`Alt-3` is always the same shell. RESEARCH R-UX-40…42. The code: `crates/ptyro-daemon/src/shells.rs`,
+`crates/ptyro/src/shells.rs`, `crates/ptyro-tui/src/shells.rs` and `windows.rs`, `web/src/shells.ts`.
 
 ### 23.1 Decided by the owner (2026-11-04)
 
@@ -7716,6 +7613,11 @@ one key and reached with one key and a number. Every workspace gets a **SHELLS**
   - auto-registration (§10.1) may register the repository a loose shell `cd`s into, but never moves
     the shell into it;
   - only an explicit **adopt** (§23.8) moves it.
+- **Put there, or landed there** (`Shelf.pinned`). That holds for a shell *asked for* in SHELLS
+  (`loose`, `--slot`, `--scratch`), one set loose by hand, and one offered back after a restart. A
+  session that only *landed* there (started outside every project, or its project let go) still
+  moves into the repository it `cd`s into once that is a project, and gives up its number, unless it
+  is a pane of a window of several (§23.17).
 - **It is not the quick terminal.** The quick terminal is quiet, unnumbered, one per worktree, and
   stopped with its worktree. A loose shell raises attention like any session, has a number, and
   outlives every worktree.
@@ -7729,24 +7631,24 @@ one key and reached with one key and a number. Every workspace gets a **SHELLS**
   slot). When it is removed, its number becomes free. Nothing is renumbered when another shell
   goes: shell 3 stays shell 3 (tmux's `renumber-windows` is off by default, §20.14).
 - **Moving.** `shells.move` (CLI `shells move N M`) gives shell N the number M; when another shell
-  already has M, the two swap.
+  already has M, the two swap. A number that a starting shell holds is refused.
 - **Keys reach 1–10**: `Alt-1`…`Alt-9` are slots 1–9 and `Alt-0` is slot 10, as on a keyboard's
   number row. Higher numbers are reached by address (`%12`), the finder, the shells menu, a click
   and the web's strip.
-- **Sessions that lose their place join SHELLS.** This replaces the sidebar's unnumbered `other
-  sessions` group (`tree.rs`), which disappears. Such a session becomes loose, takes the lowest free
-  slot in its home workspace, and the daemon raises a note ("`make dev` moved to SHELLS as 4"):
+- **Sessions that lose their place join SHELLS**: loose, with the lowest free slot in their home
+  workspace (the daemon's log says so):
   - a session whose project is let go (`ProjectRemove{release}`);
-  - a session whose project leaves its workspace (`ws remove-project`);
-  - a session started outside every project (`ptyro new --cwd /tmp -- htop`);
-  - a session left running when its worktree goes: removal can't stop a busy one, and one set
-    loose by hand (§23.8) stays.
+  - a session started outside every project (`ptyro new --cwd /tmp -- htop`), except ptyro's own
+    work in its data directory and quick terminals, which never take a number;
+  - a session set loose by hand (§23.8).
 
-  The one exception: a session started inside a repository that auto-registration would add is
-  placed in it, as today. The daemon registers the repository during the spawn rather than
-  leaving it to the 2-second sweep, so `ptyro new -C ~/dev/newrepo` still lands in `newrepo`.
-- **A removed workspace's shells move to `main`**, each keeping its number
-  when that is free there, else taking the lowest free one.
+  A session started inside a repository that auto-registration would add is placed in it: the
+  daemon registers the repository during the spawn rather than leaving it to the 2-second sweep, so
+  `ptyro new -C ~/dev/newrepo` lands in `newrepo`. A session whose project only leaves its workspace
+  (`ws remove-project`) keeps its place and is listed under SHELLS without a number, as is any other
+  session with no row.
+- **A removed workspace's shells move to `main`**, each keeping its number when that is free there,
+  else taking the lowest free one. `main`'s own keep theirs.
 - **Exited rows keep their number.** With `[ui] shell_exit = "keep"` an exited loose session holds
   its slot until it is removed. With `close` (the default) it goes and its number becomes free.
   `C-r` on a kept one starts it again in the same slot.
@@ -7762,22 +7664,24 @@ one key and reached with one key and a number. Every workspace gets a **SHELLS**
      directory doesn't exist here (a loose shell is made on the machine that owns the workspace,
      §23.10).
 
-  The CLI uses its own working directory, or `-C DIR`. The web uses the directory of the session it
-  is showing, else `$HOME`. A directory that no longer exists falls back to `$HOME`, with a note
-  that says so.
+  The CLI uses its own working directory, or `-C DIR`. The web uses the daemon's home (`~`), unless
+  its form's Directory says otherwise. A shell asked for in SHELLS whose directory doesn't exist on
+  the daemon's machine starts at home; any other spawn there is refused (`not a directory`). `~/x`
+  is expanded.
 - **Command:** the configured shell (`[shell] command`, else `$SHELL -l`; §8.7), with shell
   integration as for any shell (§8.7, WIN1). Or the command given (`shells new -- htop`, the
   dialog's command line). Shell integration supplies the last command and its exit code, which
   the row shows and §23.9 uses.
 - **Name** (the address, §2.3): a friendly pair (`quiet-jackdaw`), as for any shell. The slot is
   the handy address (§23.5), so the name doesn't need to say anything.
-- **Label** (what the row shows, not an address): the title if one is set (`,`, then `C-t`), else
-  the foreground program and the directory (`htop`, `vim · ~/dl`), else the directory (`~/dl`).
-  The label follows what runs, as tmux's `automatic-rename` does (on by default, §20.14), while
-  the name stays put. A shell itself at its prompt isn't "what runs": its program's name is compared the way the
-  process list names it (`session::program_name`, and `programName` in the web's `shellkit.ts`,
-  one table for both), so `/usr/bin/pwsh` at its prompt is `pwsh` and the label is its
-  directory. `$HOME` here is the platform's home.
+- **Label** (what the row shows, not an address; `ptyro_core::session::shell_label`, and `shellkit.ts`
+  in the web): the title if one is set (`,`, then `C-t`), else an agent's or a command's *name*
+  (`dev-server`), else for a shell what runs in it and a short directory (`htop · ~/dl`), else the
+  directory (`~/dl`, `…/tmp` outside home). The label follows what runs, as tmux's `automatic-rename`
+  does (on by default, §20.14), while the name stays put. A shell itself at its prompt isn't "what
+  runs": its program's name is compared the way the process list names it (`session::program_name`,
+  and `programName` in the web, one table for both), so `/usr/bin/pwsh` at its prompt is `pwsh`
+  and the label is its directory.
 
 ### 23.5 Addresses
 
@@ -7785,14 +7689,14 @@ one key and reached with one key and a number. Every workspace gets a **SHELLS**
 `ptyro send %3 'make test'`, `ptyro read %3`, `ptyro wait %2 --for idle`, `ptyro attach %1`.
 
 - The context workspace is `--workspace WS`, else the workspace of the session the command runs in
-  (`PTYRO_SESSION`), else the one the TUI showed last (as `project add` uses, §10.1).
+  (`PTYRO_SESSION_ID`, or the caller's pid: the daemon rewrites `%N` to `s:<id>%N`), else the one the
+  TUI showed last (as `project add` uses, §10.1), else `main`.
 - `work%3` names a workspace; `laptop2:work%3` a workspace on another machine (§16.4b).
 - `%` because a shell doesn't treat it specially in a word's first position (`#` would start a
   comment) and tmux uses it for pane ids. It never appears in a name (`[a-z0-9._-]`), so no name
   can be mistaken for it.
 - `%3.2` is pane 2 of shell 3's window (§23.17), and `%3` its first pane.
-- An empty slot is an error that names the way out: `no shell 4 in main: \`ptyro shells new --slot
-  4\` starts one`.
+- An empty slot is an error: `no shell 4 in main: start one there first`.
 
 ### 23.6 The TUI
 
@@ -7801,7 +7705,7 @@ one key and reached with one key and a number. Every workspace gets a **SHELLS**
 ```
 ▾ main
   ▾ ptyro …
-  ▾ SHELLS             M-1…9  ＋
+  ▾ SHELLS  ＋  M-1…9
     1  ~/dl                ✓ curl -O …      <- last command, its exit
     2  htop                ● running
     3  ssh prod            ◉ bell           <- wants you
@@ -7810,7 +7714,8 @@ one key and reached with one key and a number. Every workspace gets a **SHELLS**
 
 - The heading shows the jump key (`M-1…9`, or whatever is bound to `shells.go 1`) and `＋`, which a
   click turns into a new shell. A workspace with no shells shows one dim row, `＋ new shell`.
-  `[shell] section = "when-used"` hides the empty section, and `never` hides it always (§23.11).
+  `[shell] section = "when-used"` hides the empty section; `never` lists its shells, numbered or
+  not, under "other sessions" (§23.11).
 - `⏎` or Space on the heading folds it, and so do `h`/`l`. `Z` folds it with the rest. The fold
   key is `shells:<ws>`.
 - **Rows** are ordered by slot. Each shows its number, its label (§23.4), and then its state as a
@@ -7830,26 +7735,31 @@ showing it):
 |---|---|---|
 | `Alt-1` … `Alt-9`, `Alt-0` | `shells.go N` (global: no prefix) | show shell N of the context workspace, full sized as anything shown is (UX3.1); **an empty slot starts a new shell in it, here** (a note says "shell 7 started"), so a number is also a key that makes one |
 | `C-q C-c` (and `c` in the sidebar) | `shells.new` | a new shell in SHELLS, in the pane's directory, full sized: tmux's `C-b c` |
-| `C-q e` | `shells.menu` | the shells menu: every shell of the workspace with its number and label. A digit shows that shell, `j`/`k` ⏎ too; `c` makes a new one, `s` a scratch one (§23.8), `x` stops the selected one, `m` moves it to another number, `w` watches it (§23.9). Works without `Alt`: `C-q e 3` |
+| `C-q e` | `shells.menu` | the shells menu: every window of the workspace with its number and label. A digit shows that shell, `j`/`k` ⏎ too; `c` makes a new one, `!` asks for a command (`shells.command`, the form with every option), `s` a scratch one (`shells.scratch`, §23.8). Works without `Alt`: `C-q e 3` |
 | `!` with no worktree around | `shell.new` | **amends UX3.4**: in an empty pane, home, or with a loose shell or the SHELLS heading selected, `!` starts a shell in SHELLS instead of asking for a project. In a worktree `!` still starts a shell in the worktree |
 | `` ` `` | `session.last` | back and forth between the last two shown, as now (tmux's `last-window`) |
-| `,` `x` `X` `C-r` `.` `b` | as for any session | rename (C-t: title), stop, kill, restart, its menu (with Move to…, Watch…, Adopt into a worktree…), broadcast |
+| `,` `x` `X` `C-r` `.` `b` | as for any session | rename (C-t: title), stop, kill, restart, its menu (with `shells.move`, `shells.watch`, `shells.adopt`, `shells.break`, `shells.join`; `shells.loose` on a worktree's session), broadcast |
 
 - **The pane's header** for a loose session carries the strip, tmux's status line: `SHELLS  1 ~/dl
   [2 htop]  3 ssh ◉  4 make  ＋`. The shown one is in brackets, a shell that wants you has its
-  glyph, and a click on a number shows that shell (on `＋`, makes one). The strip is drawn only on
+  glyph, and a click on a number shows that shell (one lost in a restart starts again; on `＋`, makes
+  one). The strip is drawn only on
   a loose session's pane, so no other pane gets busier.
 - **Why `Alt` with no prefix**, and the cost. tmux's prefix-and-digit is two keys. Many tmux users [U]
   bind `M-1…9` themselves, and the point of SHELLS is one-key reach. `Alt`-digits then don't reach
   the program in the pane: readline's `digit-argument`, irssi and weechat's windows. Two fixes:
-  unbind them (`[keys] "global:M-1" = "none"`, or one switch in the settings panel's Keys section
-  that frees all ten), or press `C-q e N`, which always works. On macOS, Terminal.app and iTerm2
-  type `¡™£` for Option-digit unless Option is set to act as Meta (`docs/keys.md`). Ghostty, kitty,
-  WezTerm and Alacritty (with the kitty keyboard protocol) send `Alt`. When the TUI starts in a
-  terminal that will type characters instead (`TERM_PROGRAM` is `Apple_Terminal`, or iTerm2 without
-  the kitty protocol), the hints and the heading show `C-q e 1…9` instead, and the health badge
-  (`M`) offers the terminal setting that turns them on. SH.0 checks this in each terminal before
-  the default is fixed.
+  `[shell] alt_digits = false`, which frees all ten, or `C-q e N`, which always works.
+- **Option as Meta.** On macOS, Terminal.app and iTerm2 type `¡™£` for Option-digit unless Option is
+  set to act as Meta (`docs/keys.md`). Ghostty, kitty, WezTerm and Alacritty (with the kitty
+  keyboard protocol) send `Alt`. crossterm reports both `ESC 1` and kitty's `CSI 49;3u` as Alt+`1`.
+  - When `TERM_PROGRAM` is `Apple_Terminal` or `iTerm.app`, the kitty protocol is off and no Alt-digit
+    has arrived yet (`App.alt_seen`), the hints and the heading say `C-q e 1…9` instead. Any other Alt
+    key proves nothing: Terminal.app sends Option-Left as Alt-b even without Option as Meta.
+  - Then, too, the health badge's finding `shells alt keys` says where the terminal's setting lives
+    (⏎ opens `shell.alt_digits` for anyone who'd rather free the keys), and `ptyro doctor`'s
+    `terminal alt keys` says the same from a shell. ptyro never edits the terminal's own settings.
+  - Option-digit arriving as `º¡™£¢∞§¶•ª` before that is said once, as a toast naming the setting. The
+    character still goes to the program.
 
 ### 23.7 The CLI
 
@@ -7858,16 +7768,17 @@ showing it):
 
 ```text
 ptyro shells [ls] [--workspace WS] [--all] [--json]   # the workspace's shells, by number (--all: every workspace)
-ptyro shells new [-- CMD…] [-C DIR] [--slot N] [-n NAME] [--title T] [--scratch] [-w WS] [-d] [--json]
+ptyro shells new [-- CMD…] [-C DIR] [--slot N] [-n NAME] [--title T] [--scratch] [--private|--no-private] [-w WS] [-d] [--json]
 ptyro shells go N [--workspace WS]                    # attach with shell N shown (= ptyro attach %N)
 ptyro shells move N M [--workspace WS]                # renumber; swaps when M is taken
 ptyro shells loose <session>                          # set a worktree's session loose into SHELLS (§23.8)
 ptyro shells adopt <session> [WORKTREE]               # move a loose one into a worktree (default: where its directory is)
-ptyro shells watch <session> [--done|--activity|--silence DUR|--match RE|--off]   # §23.9
+ptyro shells split|break|join …                       # a window's panes (§23.17)
+ptyro shells watch <session> [--done|--activity|--silence DUR|--match RE|--off]   # §23.9 (plain: --done)
 ```
 
-- `ls --json` prints `[{slot, id, name, label, kind, state, cwd, live_cwd, command, last_exit,
-  watch, attention}]`. Text is one line a shell: `3  ssh prod  ◉ bell  ~`.
+- `ls --json` prints `[{slot, pane, id, name, label, kind, state, workspace, cwd, live_cwd, command,
+  last_exit, watch, attention, lost, scratch, private}]`. Text is one line a shell: `3  ssh prod  ◉ bell  ~`.
 - `new` attaches in a terminal unless `-d` (§12.1); detached it prints the slot and name
   (`4 quiet-jackdaw`), `--json` the session. A script (no terminal) never attaches, so
   `ptyro shells new --slot 9 -- htop` works there as it is.
@@ -7883,19 +7794,27 @@ tmux has `break-pane` and `join-pane`; SHELLS has these:
   worktree's variables, which it started with) and its profile. Use it for a dev server
   or a long job that should outlive the worktree.
   - **Removal safety (§10.8) still counts it.** Removing a worktree treats every
-    session whose live directory is inside that worktree as the worktree's own for the busy
-    check, loose or not. Removing the directory out from under a running command is what §10.8
-    exists to prevent.
+    live loose session whose directory is inside that worktree as the worktree's own (`busy_in`),
+    even at its prompt, and `--stop-sessions` stops it. Removing the directory out from under a
+    running command is what §10.8 exists to prevent.
 - **Adopt** (`shells adopt`, a loose row's menu: "Adopt into a worktree…"): a loose session joins a
   worktree, by default the one its live directory is in, and gives up its slot.
   - **Refused when the profiles differ.** A session's profile is fixed (§10.10), so the error
     offers a new shell in that worktree instead.
-  - It keeps the environment it started with. It gets no worktree variables, and the
-    menu says so before it moves.
+  - It keeps the environment it started with: it gets no worktree variables. A scratch shell's
+    directory stays.
 - **Scratch shells** (`shells new --scratch`, `s` in the shells menu, the web's ＋ menu; R-UX-03):
   a shell in a new, empty directory `<data>/scratch/<id>/` (0700). Its row shows `◌`. When it is
-  removed the directory goes with it. A directory that still holds files asks first ("keep
-  `scratch/7f3k` (3 files)?"), and `ptyro gc` lists the ones left behind.
+  removed an empty directory goes with it; one with files in it stays, logged. Nothing asks.
+  - **What is left behind** (`Reply::Gc.scratch`, `ScratchLeftover {path, files, bytes,
+    modified_ms}`): a directory in `<data>/scratch/` that no session uses, starting ones included. In
+    use means its shelf's scratch directory, where it started, or where it is now, so a scratch shell
+    adopted into a worktree still holds it. An empty one is removed instead of listed. Sizes are
+    measured at most every half hour, for three seconds at most.
+  - `ShellScratchRemove{path}` (`full`) deletes one, only directly in `scratch/` and never one in
+    use. `ptyro gc` lists them after the worktrees and asks for each (`--json` is the worktrees,
+    `--scratch [--json]` the leftovers alone); so do the TUI's `G` list and the web's Clean up page,
+    and `ptyro doctor` notes how many (`shells scratch`).
 
 ### 23.9 Watching a shell, and long commands
 
@@ -7908,31 +7827,35 @@ Two additions, built on the OSC 133 marks shell integration already supplies:
   attention (§9.5: mutes, quiet hours). `off` turns it off. This is what tmux users get
   from `monitor-activity` and `monitor-silence` (both off by default, §20.14), told by the exit
   code instead of guessed from output.
-- **Watch** (per shell; `w` in the shells menu, the row menu, `shells watch`, the web's ⋯): one of
+- **Watch** (per shell; the row menu, `shells watch`, the web's ⋯): one of
   - `done`: when the running command ends, however short it was;
-  - `output`: when new output arrives while it isn't shown (tmux's `monitor-activity`);
+  - `output`: when new output arrives while it isn't shown and nothing of it is pending (tmux's
+    `monitor-activity`);
   - `silence DUR`: when it has printed nothing for DUR (tmux's `monitor-silence`), such as a
-    build that hung;
-  - `match RE`: when a line matches, such as `ERROR|listening on`.
+    build that hung; once per quiet spell;
+  - `match RE`: when a line on its screen matches, such as `ERROR|listening on`. The lines that
+    already match when it is set don't count.
 
   A watch fires once and then clears (`done`, `match`), or stays until it is turned off (`output`,
-  `silence`). The row shows `◎` while one is set. It is kept with the session, and lost with it.
+  `silence`). It clears *before* the attention is raised, so no client sees a fired one still set.
+  The row shows `◎` while one is set. It crosses a live upgrade, and is gone after a restart.
 
 ### 23.10 Daemon restarts, upgrades and other machines
 
 - **A live upgrade** (§4.5) keeps loose sessions running,
-  as it keeps every PTY. Slots, watches and labels cross over with the session.
+  as it keeps every PTY. Slots, watches and labels cross over with the session (§23.13).
 - **A daemon restart or a reboot** ends the processes. tmux loses its windows too, and its users
   install tmux-resurrect. `[shell] restore` decides what comes back (default `offer`):
   - `offer`: each loose session comes back as a **lost** row in its slot, with its name, title,
-    last directory (`live_cwd`) and command, and its last screen from the recorder (§7.6) when one
+    last directory (`live_cwd`; home when it is gone) and command, and its last screen from the recorder (§7.6) when one
     was kept. `⏎`, `C-r` or `Alt-N` starts it again there, in that directory, with that command.
   - `start`: loose *shells* start again by themselves in their last directory. Loose *commands*
     (`ssh`, a dev server) are still only offered, since running them again unasked might do
     something.
   - `forget`: they're gone, as before.
 
-  A lost row's screen is the recorder's file, never a database (§14.2).
+  Scratch shells don't come back. A lost row's screen is the recorder's file, never a database
+  (§14.2).
 - **Other machines** (§16.4b): a linked machine's workspace shows its own SHELLS, and its shells
   run there. `＋`, `Alt-N` and `%N` act on the context workspace's machine, so `Alt-2` on a
   `laptop2` workspace shows `laptop2`'s shell 2. Starting one needs `full` scope on a paired device,
@@ -7947,49 +7870,53 @@ and with `ptyro config set`:
 | Key | Kind | Default | Help |
 |---|---|---|---|
 | `shell.section` | pick `always` / `when-used` / `never` | `always` | Show each workspace's SHELLS section in the sidebar: always (with `＋ new shell` when it is empty), only once it has a shell, or never (the keys still work). |
+| `shell.alt_digits` | bool | `true` | Alt-1…9 and Alt-0 show shell 1–10 with no prefix (an empty number starts one). Off leaves them to the program in the pane; `C-q e` then a digit still works. |
 | `shell.notify_after` | duration or `off` | `30s` | A command in a SHELLS shell that ran at least this long tells you when it ends, if you weren't looking: done ✓ or error ✗ with its exit code. |
 | `shell.restore` | pick `offer` / `start` / `forget` | `offer` | After ptyro restarts (not an upgrade), what happens to SHELLS: each comes back as a row that ⏎ starts again in its last directory, shells start again by themselves, or they're gone. |
 
 Keys are `[keys]` entries like every other: `"global:M-1" = "shells.go 1"` … `"global:M-0" =
-"shells.go 10"`, `"C-c" = "shells.new"`, `"e" = "shells.menu"`, `"nav:c" = "shells.new"`. The Keys
-section gets one more switch, **Alt-digits jump to shells**, which binds or frees all ten at once.
+"shells.go 10"`, `"C-c" = "shells.new"`, `"e" = "shells.menu"`, `"nav:c" = "shells.new"`. The key
+list shows the ten Alt digits as one row.
 
-### 23.12 Protocol (additive; built as 1.29)
+### 23.12 Protocol (1.29; windows 1.30)
 
-- `SessionInfo`: `loose: bool`, `slot: Option<u32>`, `watch: Option<Watch>`, `scratch: bool`
-  (all `serde(default)`, skipped when empty).
-- `SpawnSpec`: `loose: bool`, `slot: Option<u32>`, `scratch: bool`. A loose spawn needs `workspace`
-  (else the client's last one); with `slot` taken it is refused (`SlotTaken{slot, session}`), and
-  the TUI then shows that shell instead.
-- `ShellMove{session, slot}` → `Session` (swaps when taken).
-- `ShellPlace{session, loose: true}` (set loose) | `ShellPlace{session, loose: false, worktree?}`
-  (adopt) → `Session`. Refused with the reason (`profile differs`, `not loose`).
-- `ShellWatch{session, watch: Option<Watch>}` → `Session`. `Watch = Done | Output | Silence{ms} |
-  Match{re}`.
-- `Resolve` learns `%N`, `ws%N` and `machine:ws%N` (§23.5). It takes the client's context workspace.
-- Events: the usual `SessionChanged`, plus `ShellMoved{workspace, from, to}` so clients can redraw
-  the strip without a full session list.
-- Scope: `ls`/`read` are `read`; new, move, place and watch are `full`, as spawns are.
+- `SessionInfo`: `loose`, `slot`, `watch`, `scratch`, `lost` (all `serde(default)`, skipped when
+  empty), and `pane` and `layout` (§23.17).
+- `SpawnSpec`: `loose`, `slot`, `scratch`. Without `workspace` it is the one the TUI showed last,
+  else `main`. A taken `slot` is a `Conflict` that names the shell there.
+- `ShellMove{addr, slot}` → `Session` (swaps when taken).
+- `ShellPlace{addr, loose: true}` (set loose) | `ShellPlace{addr, loose: false, worktree?}`
+  (adopt) → `Session`. Refused with the reason (another profile, not in SHELLS).
+- `ShellWatch{addr, watch?}` → `Session`. `Watch = Done | Output | Silence{ms} | Match{re}`.
+- `ShellScratchRemove{path}` → `Removed` (§23.8).
+- `Resolve` takes `%N`, `ws%N` and `machine:ws%N` (§23.5).
+- Events: each session that moved sends `SessionUpdated`.
+- Scope: `ls`/`read` are `read`; the rest are `full`, as spawns are.
 
 ### 23.13 Storage
 
-One migration of `ptyro.db` (metadata only; §14.2): `session.loose INTEGER NOT NULL DEFAULT 0`,
-`session.slot INTEGER`, `session.watch TEXT` (JSON), `session.scratch TEXT` (its directory), and a
-unique index `(workspace, slot) WHERE loose AND ended_at IS NULL`. The index makes "one shell per
-number" the database's rule, not only the daemon's. The handoff image (§4.5) carries the same
-fields (`Place.loose`, `Place.slot`, `serde(default)`).
+No columns of `ptyro.db`. A loose session carries `Meta.shelf` (`Shelf {slot, scratch, watch, lost,
+pinned, seen, pane, layout}`), which crosses a live upgrade with the rest of `Meta` (§4.5). What a
+restart offers back is a `kv` value, `shells:kept`, that the one-second tick rewrites when it changes:
+each shell's id, name, title, kind, argv, last directory, workspace, profile, number, client
+environment, `pinned`, pane, layout, `private` and `unrecorded`. Metadata only (§14.2).
+
+One shell per number is the daemon's rule: a number is handed out under a reservation (`RESERVED`),
+and a new session's shelf waits in `PENDING` until `launch` puts it on the session, before
+`SessionCreated`, so neither a client nor the auto-register sweep ever sees it unplaced. A shell
+restarted keeps its number.
 
 ### 23.14 The web
 
-The web has no splits, and `Cmd`-digit switches the browser's tabs. It gets the same things, shaped
-for a page and a phone:
+The web shows one pane at a time, and `Cmd`-digit switches the browser's tabs. The same things,
+shaped for a page and a phone:
 
-- **The session list** gets a SHELLS group. It holds numbered cards with
+- **The session list** has a SHELLS group above the cards, split by workspace. It holds numbered cards with
   their label and state, a `＋` with a menu (new shell, scratch shell, a command), and the empty
   `＋ new shell`.
 - **A shell's page** has the strip at the top (§23.6): `1 2 [3] 4 ＋`, which you tap to switch, and
   swipe left and right on a phone. Its ⋯ menu has rename, move to number…, watch…, adopt…, stop.
-- **Keys on a desktop browser** ([built 2026-11-19, WEB2]): **`Alt+1`…`Alt+9`, `Alt+0`** show shell
+- **Keys on a desktop browser**: **`Alt+1`…`Alt+9`, `Alt+0`** show shell
   1–10 from any page, and while typing in a terminal too, as the TUI's global `M-1`… do: taken
   before the terminal's own keydown (a capture listener on the window), so the program never sees
   them, and the next key goes to the new shell's terminal (`goShell` draws the page at once, not at
@@ -8004,41 +7931,20 @@ for a page and a phone:
   the TUI's does, 2026-11-24), not under a dialog. `[shell] alt_digits = false` (read
   from the daemon's `status.alt_digits`, 1.52, which every device may read whatever its scope, on
   connecting and on opening a session's page; from an older daemon with `settings.view` where this
-  device may read the config) leaves them to the program, as in the TUI. The workspace is the TUI's `shells_ws`: the page's session's (a shell's, its
-  worktree's project's), else the list's. `shellDigit` in `keys.ts` (tested in
+  device may read the config) leaves them to the program, as in the TUI. The workspace is the page's
+  session's (a shell's, its worktree's project's), else the one whose shell was opened last, else
+  `main`. `shellDigit` in `keys.ts` (tested in
   `web/test/typing.mjs`), e2e `altDigits`. The plain `1`…`9` still open a shell on the session list
   and on a shell's page this device only watches; where it may type, plain digits are the
   terminal's.
-- `ACTIONS` gains `shells`, `shells.new`, `shells.go`, `shells.move`, `shells.watch`,
-  `shells.place`, `shells.scratch`, each in its `docs/parity.md` row.
+- `ACTIONS`: `shells`, `shells.new`, `shells.go`, `shells.scratch`, `shells.move`, `shells.watch`,
+  `shells.loose`, `shells.adopt`, `shells.split`, `shells.pane`, `shells.break`, `shells.join`, each in
+  its `docs/parity.md` row.
 
 ### 23.15 Testing
 
-- Daemon (`tests/shells.rs`):
-  - lowest-free slots, `--slot` taken, swap on move;
-  - removal frees a number and nothing renumbers;
-  - a loose spawn inside a worktree isn't placed;
-  - auto-registration doesn't move a loose shell that `cd`s into a new repository;
-  - `release`, `ws remove-project` and a session started outside every project join SHELLS with a note;
-  - worktree removal still refuses a busy loose shell whose directory is inside it;
-  - adopt refuses another profile;
-  - `restore = offer|start|forget` across a daemon restart;
-  - a live upgrade keeps slots and watches;
-  - `notify_after` fires once for a long command and not for a short one;
-  - each watch kind;
-  - `%N` resolution with and without `--workspace`;
-  - a scratch directory goes, or asks.
-- TUI (`tree.rs` unit tests and the `m9`-style screen tests):
-  - the section, its fold and the empty row;
-  - the numbering split from the sidebar's;
-  - `Alt-N` on a full slot and on an empty one;
-  - `C-q e N`;
-  - `!` with no worktree;
-  - the strip, and the fallback hints when Alt can't be sent.
-- Web: in Chrome against a sandbox (the WEB1 recipe): the group, the strip, ＋, the ⋯ actions.
-  `make parity` covers every new command.
-- `make verify-shells` (SH.0's script): sends `Alt-1` from each installed terminal through the
-  TUI's input decoder and records what arrived.
+`crates/ptyro/tests/shells.rs`; `make verify-shells`, run by a person in a real terminal, shows
+whether it sends `Alt`-digits.
 
 ### 23.16 Not here, and open
 
@@ -8047,24 +7953,15 @@ for a page and a phone:
   - shells shared between workspaces;
   - tmux's session groups;
   - `ptyro import tmux` (R-UX-15, still its own idea);
-  - a **tmux key preset** (`[keys] preset = "tmux"`: `c`, `0–9`, `n`/`p`, `&`, `,`, `w`). It is
-    R-UX-42, `new`, and not part of SH: ptyro's defaults already use `n`, `p` and `w`, and a second
-    keymap is a second thing to document and test.
-- **Open, settled in SH.0 before SH.2:**
-  - which terminals deliver `Alt`-digits by default, and the exact detection for the fallback
-    hints;
-  - whether Windows Terminal leaves `Alt`-digits alone (it binds `Ctrl+Alt+digit` to tabs [U]);
-  - the web chord, if any;
-  - whether `C-q e` is the right key for the shells menu. `e` is free after the prefix today, and
-    `W` (tmux's `w`, choose-window) is the other candidate.
+  - a **tmux key preset** (`[keys] preset = "tmux"`, R-UX-42): ptyro's defaults already use `n`, `p`
+    and `w`, and a second keymap is a second thing to document and test.
+- **Open:** which terminals deliver `Alt`-digits by default. `make verify-shells`' results are not
+  recorded yet, Windows Terminal's among them (it binds `Ctrl+Alt+digit` to tabs) [U].
 
 ### 23.17 Windows: a number's panes **[decided 2026-11-06 (owner); built 2026-11-06 (SH.13)]**
 
-tmux's window holds panes, and so does a number in SHELLS. The owner asked for it after a split
-of a SHELLS shell opened a session in a worktree. The cause: `split_clone` sent a plain spawn in the
-shell's directory, so the daemon placed it under the innermost worktree there (§7.2). The owner's
-choices (2026-11-06): the layout lives in the daemon, the web shows one pane at a time with a pane
-strip, and a split is always a shell.
+tmux's window holds panes, and so does a number in SHELLS. The owner's choices: the layout lives in
+the daemon, the web shows one pane at a time with a pane strip, and a split is always a shell.
 
 - **A split is a copy.** `v`/`s` on a shell of SHELLS (CLI `shells split`, the web's ⋯ → Split
   beside/below) asks the daemon for `ShellSplit{addr, dir}`. The daemon starts a shell, whatever
