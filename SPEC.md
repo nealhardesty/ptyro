@@ -4370,81 +4370,26 @@ executables for agents (prevents a cloned repo from silently running arbitrary b
 Config is validated on load with precise errors (`ptyro config check`); the daemon hot-reloads on
 change (debounced) and emits `ConfigReloaded`.
 
-**[built M2]** The schema has `[ui]`, `[daemon]` and `[keys]` (`[themes.*]` was retired on
-2026-11-17, §13.8).
-- Unknown keys inside them are errors with line and column (`deny_unknown_fields`).
-- Sections for later milestones (`[agents]`, `[profiles]`, `[worktrees]`,
-  `[discover]`, `[notifications]`, `[attention]`, `[recorder]`, `[editors]`, `[remote]`) are
-  accepted and reported as "not used until Mn", so a config written from this SPEC never breaks.
+- Unknown keys are errors with line and column (`deny_unknown_fields`); keys a removed feature had
+  are accepted, ignored and reported (§13.8). Unknown notification channels and kinds from those
+  days (`inbox`; `gate`, `run`) load too.
 - The daemon watches the config *directory* with `notify` (debounced 200 ms), so atomic-rename
-  saves and a file created later both count.
+  saves and a file created later both count. It reloads only when the file's *bytes* changed:
+  inotify reports opens, so the daemon reading the file, and every TUI re-reading it on
+  `ConfigReloaded`, would otherwise ping-pong reloads forever.
 - On a change it re-reads the file and broadcasts `ConfigReloaded { error }`. On error it keeps
-  the old config.
+  the old config. A broken config never stops the daemon: it starts on defaults and logs the error.
 - TUIs re-read the file and apply key bindings and theme live. New sessions use the new
-  `scrollback_lines`, new subscriptions the new `frame_interval_ms`. `daemon.log_level` is
-  accepted but not read yet; set the daemon's log level with `PTYRO_LOG` (env-filter syntax).
-- A broken config never stops the daemon: it starts on defaults and logs the error.
-
-**[built M3]**
-- **Typed sections now:** `[profiles.*]`, `[worktrees]`, `[discover]`, `[editors]` and
-  `[compat]`, plus `ui.tint_borders`. (`[ports]` and `ui.show_ports` were retired 2026-11-17.)
-- **`[agents.<name>]`** reads `command`, `args` and `default` now; the rest is still reserved for
-  M4, as are `[notifications]`, `[attention]`, `[recorder]` and `[remote]`.
+  `scrollback_lines`, new subscriptions the new `frame_interval_ms`. What else applies when: §13.7.
 - **Project config** (`ptyro_core::project`): `.ptyro.toml` with `[project]`, `[worktree]`,
   `[scripts]` and `[prompts]`, deep-merged with the local files. `[agents]`, `[profiles]`, `[ui]`,
-  `[daemon]` and `[keys]` in a repository are errors naming the rule.
-- **Reload loop fix:** the daemon's config watch reloads only when the file's *bytes* changed.
-  inotify reports opens, so the daemon reading the file, and every TUI re-reading it on
-  `ConfigReloaded`, would otherwise ping-pong reloads forever (found in M3 testing; latent since
-  M2).
-
-**[built M4]**
-- `[agents.<name>]` is fully typed: `adapter`, `command`, `args`, `env` (wins over the
-  profile's), `default`, `hibernate_after`, `dangerous`, `trust_worktrees`, `hooks` (default
-  true), `usage` (`after_turn` retired 2026-11-17).
-- `[attention]`: `scope`, `breakthrough`, `stale_after`, `min_work`, `resume_on_focus`.
-- `[notifications]`:
-  - `channels` (default `osc, bell`; `inbox`, a channel until 2026-11-17, is accepted and
-    ignored);
-  - `on` (default `blocked, errored, done, idle`; `gate` and `run`, kinds runs had until
-    2026-11-17, are accepted and ignored);
-  - `quiet_hours = "22:00-07:00"`, `coalesce`, `desktop_command`;
-  - `[[notifications.sinks]]` with `type = ntfy|pushover|slack|discord|telegram|command` and a
-    per-sink `on`;
-  - `[notifications.callback] listen/public_url/link_ttl/insecure`.
-- `[daemon] restore_on_start` and `[prompts]` snippets. (`[worktrees] auto_rename_branch` was
-  retired 2026-11-17.)
-- Only `[recorder]` (M8) and `[remote]` (M9) remain reserved.
-  **[built M8]** `[recorder]` is typed now (`enabled = true`, `max_bytes = "16MiB"`, at least
-  256 KiB), and agents take `record = false`. Only `[remote]` is still reserved. The default
-  `[daemon] scrollback_lines` is 5000 (§7.6).
-  **[built M9]** `[remote]` is typed: `access = "localhost"` (`tailscale`, `open`; ACC1, §16.3),
-  `port = 7091`, `public_url`, `serve = false`, `approval_wait = "10m"`, `push = true`,
-  `push_hosts = []` (push services a device may subscribe with besides the browsers': FCM,
-  Mozilla, Apple, Windows), `tls_cert`/`tls_key`. (`listen`, `tailscale`, `local`, `insecure`
-  and `trusted_proxy` were replaced by `access` and `port`.) No section is
-  reserved any more.
-  `[clipboard] allow_write = true` (OSC 52 writes from programs reach the TUI's terminal;
-  read by the TUI, so it follows that machine's config).
-  **[built M10, retired 2026-12-08]** `[agents.x] protocol` (`stream-json`, `app-server`, `acp`,
-  `opencode`) was the protocol a chat with that agent spoke; it is a retired key (§13.8).
-
-**[built M5]** `.ptyro.toml [project] import = false` turns off other tools' config (§10.5).
-`ptyro setup` (at a terminal) writes `ui.prefix`, `worktrees.location`, `notifications.channels`,
-`discover.roots` and `[profiles.*]`, and only when they're absent.
-
-**[built M6, removed 2026-11-17]** `[github]` (poll, draft, merge_method, watch,
-escalate_after, log_lines) and `[review]` (max_unreviewed, digest) are retired keys (§13.8).
-
-**[built M7]**
-- **`[orchestration]`:** `checkpoints = true` (a checkpoint per agent turn that changed its
-  worktree; the settings panel shows it under "Checkpoints"). Its `lease_ttl`, `radar` and
-  `message_ttl` are retired (§13.8). The `gate` and `run` notification kinds and recipes (your
-  own in `~/.config/ptyro/recipes/`, a repository's in `.ptyro/recipes/`) went with
-  orchestration on 2026-11-17; recipe files left on disk are ignored.
-- **`.ptyro.toml [verify]`:** removed 2026-11-17 with verified-done; a retired key (§13.8).
+  `[daemon]` and `[keys]` in a repository are errors naming the rule. `[project] import = false`
+  turns off other tools' config (§10.5).
 
 ### 13.2 User config (example, all keys optional)
+
+Not every key: `ptyro config list` and the settings panel have them all, from the schema (§13.7),
+and [`docs/config.md`](docs/config.md) covers the ones people change most.
 
 ```toml
 [ui]
@@ -4474,7 +4419,7 @@ enabled = true
 max_bytes = "16MiB"
 
 [notifications]
-channels = ["osc", "bell"]               # + "desktop", later "push"
+channels = ["osc", "bell"]               # + "desktop", "sinks" (the services below)
 on = ["blocked", "errored", "done", "idle"]
 quiet_hours = "22:00-07:00"
 
@@ -4536,7 +4481,24 @@ zed = { command = ["zed", "{path}"] }
 
 [remote]
 serve = false                              # the web app is on: what `ptyro web on|off` switches
+access = "localhost"                       # localhost | tailscale | open (§16.3)
+port = 7091
+
+[clipboard]
+allow_write = true                         # OSC 52 from programs reaches the TUI's terminal
+                                           # (read by the TUI, so it follows that machine's config)
+
+[orchestration]                            # the old name; the panel says "Checkpoints" (§15.6.6)
+checkpoints = true
 ```
+
+- `agents.<name>.env` wins over the profile's. `record = false` keeps an agent out of the recorder
+  (§7.6), `hooks = false` starts it without ptyro's hooks (§8).
+- `recorder.max_bytes` is at least 256 KiB.
+- `[[notifications.sinks]]`: `type = ntfy|pushover|slack|discord|telegram|command`, each with its
+  own `on`; `[notifications.callback]` is the server for answer links (§16.6).
+- `remote.push_hosts`: push services a device may subscribe with besides the browsers' own (FCM,
+  Mozilla, Apple, Windows).
 
 **Open in** (`wt open`, `worktree.open`). Only what is installed is offered, checked where it
 runs (the TUI's and CLI's computer, or the daemon's for the web): a configured editor when its
@@ -4585,7 +4547,7 @@ default = true
 command = "pnpm test"
 
 [prompts]
-# snippets offered in the new-session wizard and `ptyro new --prompt @name`
+# snippets for `ptyro new --prompt @name`
 review = "Review the diff against origin/main and list risks."
 ```
 
@@ -4679,29 +4641,22 @@ repository's file, `data: {retired, project, shared}`) say "KEY is no longer use
 why): remove it, `ptyro config unset KEY`" (`-p SLUG [--shared]` for a repository). `config
 unset` takes a retired key out (the rest of the file as it was); the TUI's health list runs that
 command on ⏎, and the web's Health page offers "Remove KEY", which is `settings.apply` with that
-unset. Change sets had no settings; orchestration's (2026-11-17) are `orchestration.lease_ttl`,
-`orchestration.radar` and `orchestration.message_ttl` (`orchestration.checkpoints` stays). Pull
-requests, review and verified-done (2026-11-17) retire whole tables, so an empty header left
-behind loads too: `github`, `review`, and a repository's `verify`; and `worktrees.archive_on_merge`,
-which only acted when a pull request merged. The scratchpad (2026-11-17) retires `scratchpad`,
-the whole table; its editor setting is gone too (`[editors]` stays, for worktrees), and a
-`notifications.channels` that still names `inbox` loads and ignores it. The worktree and project
-extras (2026-11-17) retire `worktrees.archive_purge_days`, `worktrees.auto_rename_branch`,
-`ports` (the whole table), `ui.show_ports`, `scripts.after_turn`, `scripts.archive`
-and `agents.*.after_turn` (`project.default_agent` was retired with quick new and is back with it,
-2026-11-18). The chat trims
-(2026-11-17) retired `chat.preset`, `chat.import` and `chat.tools` (the whole table of tool
-presets). Removing chats and structured sessions (2026-12-08, §22) retires `chat`, the whole
-table (with `chat.meaning`, the old switch for meaning search: it is `[kb] meaning` alone now, and
-`chat.history_scope`, the old name of `[kb] scope`), and `agents.*.protocol`. Removing Gemini CLI
-and Antigravity (2026-11-17, §8.6d) retires `profiles.*.gemini`: its directory stays where it is,
-and an agent of your own sets its variables with `[agents.NAME] env`. Themes of your own
-(2026-11-17, §11.2) retire `themes`, the whole table; a `ui.theme` that still names one loads (the
-TUI shows `ptyro-dark`), `ptyro config check` refuses it with the fix, and `ptyro doctor` warns
-(`ptyro`, `theme`, `data: {set: "ui.theme", value: "ptyro-dark"}`) with
-`ptyro config set ui.theme ptyro-dark`, which the TUI's health list runs and the web's Health page
-makes. A `[keys]` line bound to `theme.next` or `remote.serve` is a stale binding (§11.2,
-`ptyro config unset keys…`). A `*` in a retired
+unset. `RETIRED` has the list and each one's reason. Less obvious ones:
+
+- Whole tables (`github`, `review`, `verify`, `ports`, `scratchpad`, `themes`, `chat`, …) are retired
+  as tables, so an empty header left behind loads too.
+- `chat` takes `chat.meaning` (the old switch for meaning search: it is `[kb] meaning` alone now) and
+  `chat.history_scope` (the old name of `[kb] scope`) with it.
+- `profiles.*.gemini`: its directory stays where it is, and an agent of your own sets its variables
+  with `[agents.NAME] env`.
+- `ui.theme` isn't retired, but one that still names a theme of your own loads (the TUI shows
+  `ptyro-dark`), `ptyro config check` refuses it with the fix, and `ptyro doctor` warns (`ptyro`,
+  `theme`, `data: {set: "ui.theme", value: "ptyro-dark"}`) with `ptyro config set ui.theme
+  ptyro-dark`, which the TUI's health list runs and the web's Health page makes.
+- A `[keys]` line bound to an action that went is a stale binding (§12.2), not a retired key.
+- `project.default_agent` was retired and is back (2026-11-18): only `RETIRED` says what is.
+
+A `*` in a retired
 key stands for any one name (`agents.*.after_turn` matches `agents.claude.after_turn`). The tests retire a key of their own (`PTYRO_TEST_RETIRED`, read only by a debug build).
 
 **A doctor's fix copies the file aside first** (owner, 2026-11-18). A fix that changes a config
@@ -4723,10 +4678,8 @@ it makes); a change you make yourself, with `ptyro config` or either settings pa
 
 ### 13.6 The scratchpad **[built NOTE1, removed 2026-11-17]**
 
-Removed on 2026-11-17 (the pare-down): one notes file for everything was wide, not deep, and
-your own editor and notes app already do it. Your `scratchpad.md` and its saved copies stay where
-they were, untouched; `ptyro doctor` says so, and `[scratchpad]` in a config is a retired key
-(§13.8).
+One notes file for everything was wide, not deep; your own editor and notes app do it. Your
+`scratchpad.md` and its saved copies stay where they were; `ptyro doctor` says so.
 
 ## 14. Storage: files, directories, database
 
@@ -4736,12 +4689,9 @@ they were, untouched; `ptyro doctor` says so, and `[scratchpad]` in a config is 
 | Kind | Path | Contents |
 |---|---|---|
 | config | `~/.config/ptyro/` | `config.toml` |
-| data | `~/.local/share/ptyro/` | `ptyro.db`, `worktrees/`, `sessions/<id>/pty.log`, `kb.db` (§25.4), `kb/notes/` (§25.4, proposed: KB2), `integrations/`, `profiles/<name>/<agent>/` (managed profile dirs, `0700`) |
+| data | `~/.local/share/ptyro/` | `ptyro.db`, `worktrees/`, `sessions/<id>/pty.log`, `kb.db` and `kb/notes/` (§25.4), `integrations/`, `profiles/<name>/<agent>/` (managed profile dirs, `0700`) |
 | state | `~/.local/state/ptyro/` | `daemon.lock`, `daemon.log*`, `daemon.prev` |
 | runtime | Linux `$XDG_RUNTIME_DIR/ptyro/`; macOS `$TMPDIR/ptyro-<uid>/`; `PTYRO_HOME/run/` | `ptyro.sock` |
-
-(Windows' own places, `%APPDATA%\ptyro\` and `%LOCALAPPDATA%\ptyro\`, and the named pipe, WIN3
-to WIN5, went with the native Windows build on 2026-11-18; inside WSL the table above holds.)
 
 **A `--remote` client's config** holds its own settings (`client.default_remote`, the TUI's look
 and keys); the daemon's is on the daemon's computer. Which is whose is `settings::read_by_client` (the client reads `ui.*`
@@ -4753,145 +4703,100 @@ file and names the command that changes it there. Tool sessions (`config.edit`, 
 from the TUI) run the daemon's computer's `ptyro` (`PTYRO_REMOTE_BIN`, else on its `PATH`), never
 this client's path.
 
-**[built M1]** If the socket path would exceed 100 bytes (macOS `sun_path` is 104; deep test
+If the socket path would exceed 100 bytes (macOS `sun_path` is 104; deep test
 dirs), it falls back to `/tmp/ptyro-<uid>-<fnv32 of the original path>/ptyro.sock`, which is
 deterministic, so every client finds it. The daemon refuses a socket directory owned by another
 uid and tightens it to `0700` (a shared `/tmp` could otherwise be pre-seeded). `PTYRO_SOCKET`
 overrides the socket path alone.
 
-**[fixed 2026-11-09]** Under a `PTYRO_HOME`, `PTYRO_SOCKET` counts only when it is that home's:
-inside the home, or the home's own fallback socket.
-Otherwise it is ignored. Every session's environment carries its daemon's `PTYRO_SOCKET`, so an
-agent that sandboxed itself with `PTYRO_HOME=<scratch>` and ran `ptyro daemon stop --force` stopped
-the daemon it was running in, and every session with it.
+Under a `PTYRO_HOME`, `PTYRO_SOCKET` counts only when it is that home's: inside the home, or the
+home's own fallback socket. Otherwise it is ignored. Every session's environment carries its
+daemon's `PTYRO_SOCKET`, so an agent that sandboxed itself with `PTYRO_HOME=<scratch>` and ran
+`ptyro daemon stop --force` stopped the daemon it was running in, and every session with it
+(2026-11-09).
 
-**[fixed 2026-10-23]** A daemon replaces an existing socket file only when connecting to it is
+A daemon replaces an existing socket file only when connecting to it is
 *refused* (nobody listens); any other failure leaves it alone and the daemon refuses to start,
 saying why. On the way out it removes the socket only if the file is still the one it bound
-(same device and inode). Before, any failed connection counted as stale. A daemon started
-under a sandbox that forbids connecting (and with an outer session's `PTYRO_SOCKET`) deleted a
-running daemon's socket, so new clients could no longer reach it.
+(same device and inode). When any failed connection counted as stale, a daemon started under a
+sandbox that forbids connecting (and with an outer session's `PTYRO_SOCKET`) deleted a running
+daemon's socket, so new clients could no longer reach it (2026-10-23).
 
 ### 14.2 Database
 
 SQLite (bundled), WAL, `foreign_keys=ON`, migrations embedded and counted by `user_version` (`ptyro-store`'s `migrate`: pending ones run in one transaction; a newer schema is refused untouched).
-Only metadata — never terminal contents. (Chat text, the first exception, lived in its own file,
-`chat.db`, until chats were removed on 2026-12-08, §22.) **One exception, decided 2026-11-19:**
+Only metadata — never terminal contents. **One exception, decided 2026-11-19:**
 the knowledge base's text (agent sessions' transcripts, documents, comments,
 notes' index, shell commands) lives in `kb.db` (§25.4), never in `ptyro.db`. Terminal contents never
 go into it, except a shell command's output when `kb.shell = "output"` is switched on (§25.6.5).
 
+The schema now (every migration applied; `crates/ptyro-store/src/lib.rs`):
+
 ```sql
-CREATE TABLE workspace (id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL, view JSON,
+CREATE TABLE workspace (id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL,
                         profile TEXT NOT NULL DEFAULT 'default',   -- name in user config
                         notify TEXT NOT NULL DEFAULT 'all',        -- all|badge|mute (§9.6)
-                        quiet_hours TEXT, created_at INTEGER, updated_at INTEGER);
+                        quiet_hours TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE project (id TEXT PRIMARY KEY, slug TEXT UNIQUE NOT NULL, root_path TEXT UNIQUE NOT NULL,
                       default_branch TEXT, remote_url TEXT, profile TEXT,   -- pin (§10.10), nullable
-                      created_at INTEGER, last_used_at INTEGER);
-CREATE TABLE workspace_project (workspace_id TEXT REFERENCES workspace ON DELETE CASCADE,
-                                project_id TEXT REFERENCES project ON DELETE CASCADE, position INTEGER,
-                                PRIMARY KEY (workspace_id, project_id));
-CREATE TABLE worktree (id TEXT PRIMARY KEY, project_id TEXT REFERENCES project, name TEXT NOT NULL,
-                       path TEXT NOT NULL, branch TEXT, base TEXT, is_root INTEGER NOT NULL DEFAULT 0,
+                      created_at INTEGER NOT NULL, last_used_at INTEGER);
+CREATE TABLE workspace_project (workspace_id TEXT NOT NULL REFERENCES workspace(id) ON DELETE CASCADE,
+                                project_id TEXT NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+                                position INTEGER NOT NULL, PRIMARY KEY (workspace_id, project_id));
+CREATE TABLE worktree (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+                       name TEXT NOT NULL, path TEXT NOT NULL, branch TEXT, base TEXT,
+                       is_root INTEGER NOT NULL DEFAULT 0,
                        profile TEXT,                     -- fixed at creation; NULL for @root
                        state TEXT NOT NULL,              -- creating|ready|missing|removed|failed
-                       created_at INTEGER, removed_at INTEGER,
-                       UNIQUE (project_id, name));
-CREATE TABLE session (id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, agent TEXT,
-                      worktree_id TEXT REFERENCES worktree, cwd TEXT NOT NULL,
-                      profile TEXT NOT NULL, workspace_id TEXT REFERENCES workspace,  -- §10.10, §9.6
-                      launch JSON NOT NULL,                -- resolved LaunchPlan (argv, env diff; secrets as <secret:NAME>)
-                      conversation_id TEXT, process_state TEXT NOT NULL, exit_code INTEGER,
-                      pid INTEGER, run_id TEXT REFERENCES run, tags JSON,
-                      created_at INTEGER, started_at INTEGER, ended_at INTEGER);
-CREATE TABLE session_event (id INTEGER PRIMARY KEY, session_id TEXT REFERENCES session ON DELETE CASCADE,
-                            at INTEGER NOT NULL, kind TEXT NOT NULL,   -- status|process|hook|attention
-                            status TEXT, confidence TEXT, source TEXT, detail JSON);
+                       created_at INTEGER NOT NULL, removed_at INTEGER,
+                       last_used_at INTEGER,             -- feeds gc
+                       title TEXT);
+-- Removed worktrees stay as history, so names are unique among the others only.
+CREATE UNIQUE INDEX worktree_live_name ON worktree(project_id, name) WHERE state != 'removed';
+CREATE TABLE trust (project_id TEXT NOT NULL REFERENCES project(id) ON DELETE CASCADE, scope TEXT NOT NULL,
+                    fingerprint TEXT NOT NULL, approved_at INTEGER NOT NULL, PRIMARY KEY (project_id, scope));
+CREATE TABLE session (id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, argv JSON NOT NULL,
+                      cwd TEXT NOT NULL, state JSON NOT NULL,            -- a ProcessState
+                      pid INTEGER, daemon_run TEXT NOT NULL,             -- which run of the daemon
+                      created_at INTEGER NOT NULL, ended_at INTEGER,
+                      profile TEXT NOT NULL DEFAULT 'default', worktree_id TEXT, project_id TEXT,
+                      workspace TEXT, agent TEXT, script TEXT,
+                      launch JSON,                       -- argv and env diff; secrets as <secret:NAME>
+                      conversation_id TEXT, title TEXT,
+                      private INTEGER NOT NULL DEFAULT 0);   -- §25.7a: a flag, never contents
+CREATE INDEX session_by_created ON session(created_at);
+CREATE TABLE session_event (id INTEGER PRIMARY KEY,
+                            session_id TEXT NOT NULL REFERENCES session(id) ON DELETE CASCADE,
+                            at INTEGER NOT NULL, kind TEXT NOT NULL,   -- process|status|rename|restart
+                            detail JSON);
 CREATE INDEX session_event_by_session ON session_event(session_id, at);
-CREATE TABLE trust (project_id TEXT REFERENCES project ON DELETE CASCADE, scope TEXT NOT NULL,
-                    fingerprint TEXT NOT NULL, approved_at INTEGER, PRIMARY KEY (project_id, scope));
-CREATE TABLE kv (key TEXT PRIMARY KEY, value JSON);
+CREATE TABLE kv (key TEXT PRIMARY KEY, value JSON NOT NULL, updated_at INTEGER NOT NULL);  -- views, mutes, …
 ```
 
-Retention: `session_event` pruned after 90 days.
-
-**[built M2] Store v1** (`ptyro-store`) ships the subset M2 needs, as migration 1 of `ptyro.db`:
-- `session (id, name, kind, argv, cwd, state, pid, daemon_run, created_at, ended_at)`;
-- `session_event (session_id, at, kind, detail)` for `process`, `status`, `rename` and `restart`;
-- `kv (key, value, updated_at)`, holding `view:<name>`.
-
-Each daemon run has an id. At start the daemon marks sessions left open by earlier runs as
-`failed: daemon stopped`, because they really ended (resume is M4), and prunes: events after 90
-days, ended sessions after 30. Writes are fire-and-forget on the store thread; reads await it. If
-the database can't be opened, the daemon runs without history and saved views (it logs why), and
-views fall back to memory. Later milestones add tables with new migrations; the full schema above
-is the target.
-
-**[built M3] Store v2** (migration 2) adds:
-- `workspace`;
-- `project` (`profile` = the pin);
-- `workspace_project` (ordered membership);
-- `worktree`: removed worktrees stay as history, so name uniqueness is a partial index `WHERE
-  state != 'removed'`, and a `last_used_at` column feeds gc;
-- `trust`;
-- on `session`: `profile`, `worktree_id`, `project_id`, `workspace`, `agent`, `script` and
-  `launch`. (Later: `title`, UX1.24; **`private`**, KB1.14, §25.7a: `INTEGER NOT NULL DEFAULT 0`,
-  a flag and never contents.)
-
-The daemon keeps a `Registry` in memory and writes through, so the store stays optional. At
-start it creates `main`, reconciles every project with `git worktree list --porcelain`
-(re-adopting marked worktrees the store forgot), and starts the watchers.
-
-**[built M4] Store v3** (migration 3) adds `session.conversation_id`, plus `inbox` (id, session,
-workspace, kind, title, body, at, read), pruned to the newest 1000 entries. `close_orphans` now
-makes resumable agents `dormant` (§7.5), and mutes persist in `kv`.
-
-**[built M7] Store v4** (migration 4):
-- `run` (id, kind, name, `recipe_src` + `recipe_sha` pinned, status, `state` = the JSON
-  projection with the policy, project, lead, `forked_from`/`fork_step`, times);
-- `run_event` (run, seq, at, kind, step, payload = a `RunEvent`), appended **in the same
-  transaction** that updates `run.state`: the log is the truth, the projection a cache
-  (`RunState::replay` rebuilds it);
-- `run_message`, the mail ledger: one row per recipient with `queued`/`delivered`/`seen`/`acked`
-  times, `hop`, `priority` and `expires_at`;
-- `lease` (holder, pattern, project, exclusive, reason, expiry).
-
-All four were dropped by migration 7 (2026-11-17, below).
-
-No `changeset_*` tables: a change set (M11) was a run (kind `changeset`). Change sets were removed on
-2026-11-17 (§15.5), and a migration deletes those runs' rows.
-
-**[built UX1.24] Store v5** (migration 5): `session.title` and `worktree.title`. A session's
-upsert also rewrites its `worktree_id` and `project_id`, since a session can now move into a
-project registered after it started (§10.1).
-
-**[built 2026-11-17] Store v6 and v7** (migrations 6 and 7, the pare-down): v6 deletes change-set
-runs, their events and mail, and hub templates' trust. v7 drops `run`, `run_event`,
-`run_message` and `lease` (orchestration, §15), deletes `recipe:*` trust and the inbox's `gate`
-and `run` entries. Step sessions stay the sessions they are. Worktrees, `refs/ptyro/runs/*` and
-run folders under the data directory aren't ptyro's database, so they are left. `ptyro.db` is
-copied aside before migrating, as always.
-
-**[built 2026-11-17] Store v8** (migration 8, pull requests and review removed): deletes the
-`kv` rows `pr_watches`, `review_comments`, `reviewed` and `worktrees:integrated`. Pair mode's
-`pairs` stays. Branches, commits and worktrees are left as they are.
-
-**[built 2026-11-17] Store v9** (migration 9, the inbox removed): drops `inbox`. The scratchpad
-kept nothing in the database; its file is left as it is.
-
-**[built 2026-11-17] Store v10** (migration 10, the worktree and project extras removed): drops
-`worktree.port_base` and `worktree.port_count` (ports, §10.7) and deletes the `kv` row
-`last_agent` (quick new; quick new came back on 2026-11-18 and starts that memory afresh). kv `archive:list` and `pairs` stay, for `ptyro doctor` to say what was
-left behind (§10.8, §12.2); the archive refs and `data/archive-extras/` are left as they are.
+- **Each daemon run has an id.** At start the daemon marks sessions left open by earlier runs as
+  `failed: daemon stopped`, because they really ended, or `dormant` when they are agents that can
+  resume (`close_orphans`, §7.5). It prunes: events after 90 days, ended sessions after 30.
+- **The store is optional.** Writes are fire-and-forget on the store thread; reads await it. If the
+  database can't be opened, the daemon runs without history and saved views (it logs why), and
+  views fall back to memory. The daemon keeps a `Registry` in memory and writes through; at start it
+  creates `main`, reconciles every project with `git worktree list --porcelain` (re-adopting marked
+  worktrees the store forgot), and starts the watchers.
+- **A session's upsert rewrites its `worktree_id` and `project_id`**: a session can move into a
+  project registered after it started (§10.1).
+- **Migrations are never edited once released**, only added (11 so far), and `ptyro.db` is copied
+  aside first (`ptyro.db.bak-v<N>`, two kept). Migrations 4, 6 to 9 and part of 3 and 10 made and
+  then dropped what the pare-down removed (runs, mail, leases, the inbox, ports, pull requests'
+  `kv` rows), so a fresh database passes through them too. What isn't ptyro's database was left as it
+  was: branches, worktrees, `refs/ptyro/runs/*`, the archive refs and `archive-extras/`. The
+  `kv` rows `archive:list` and `pairs` stay, for `ptyro doctor` to say what was left behind (§10.8,
+  §12.2).
 
 ---
 
 ### 14.5 Uninstall **[built H2.3]**
 
-`ptyro backup` and `uninstall --backup` were removed on 2026-11-17 (the pare-down): a backup
-with no restore was half a feature, and `ptyro about` says where the config and data are, to copy
-while the daemon is stopped. The copy of `ptyro.db` set aside before a migration (§14) is not a
+There is no `ptyro backup` (removed 2026-11-17): a backup with no restore was half a feature, and
+`ptyro about` says where the config and data are, to copy while the daemon is stopped. The copy of `ptyro.db` set aside before a migration (§14) is not a
 backup and stays. `ptyro uninstall` plans first (`--dry-run` stops
 there; read-only, never starts a daemon): the running sessions, every directory it keeps (from
 `Paths`, so `PTYRO_HOME` and `PTYRO_CONFIG` are honoured), worktrees with uncommitted changes
@@ -4900,11 +4805,9 @@ the shell-rc lines `ptyro setup` and the mend list wrote (only those exact lines
 when a worktree has uncommitted work (`--yes` never skips it; `--delete-work` does); without a
 terminal it refuses without `--yes`; inside a ptyro session it refuses (`PTYRO_HOME` set means
 a sandbox). Order: login service, stop the daemon and wait for its lock,
-worktrees (through `git worktree remove`), directories, rc lines, the binary last. **[built WIN3]**
+worktrees (through `git worktree remove`), directories, rc lines, the binary last.
 Uninstall is about this computer: it never follows `client.default_remote` or `PTYRO_REMOTE` (it
-would stop that daemon and its sessions), and refuses `--remote`, naming where to run it. (Its
-Windows side, removing `ptyro.exe` and its logon task, went with the native Windows build on
-2026-11-18.) Kept: the
+would stop that daemon and its sessions), and refuses `--remote`, naming where to run it. Kept: the
 user's repositories, branches, `.ptyro.toml`, `.ptyro.local.toml`, `.git/info/exclude` lines and
 `refs/ptyro/*` snapshots (`--purge-refs` deletes the last), and the knowledge base's notes
 folder, `<data>/kb/notes/` (your writing: the rest of the data directory goes around it;
@@ -4913,16 +4816,15 @@ folder, `<data>/kb/notes/` (your writing: the rest of the data directory goes ar
 place the user put it (`~/.local/bin`, `/usr/local/bin`); `~/.cargo/bin` goes through `cargo
 uninstall`; Homebrew and system paths get the package manager's command; a path under
 `/target/` is never removed. In a sandbox (`PTYRO_HOME`) only that home is touched. Web:
-the `uninstall.plan` host operation (full scope; `backup.create` went on 2026-11-17); the page shows the plan and
+the `uninstall.plan` host operation (full scope); the page shows the plan and
 the command, because removing ptyro ends the server the page is served by. `make reset` is a
 wrapper over it. Details: `docs/uninstall.md`.
 
 ## 15. Orchestration
 
-Orchestration was ptyro driving several agents for you: runs, recipes, gates, fan-out and
-compare, mail between agents, file leases, the collision radar and lead agents (M7). **[removed
-2026-11-17]** All of it went in the pare-down (deep, not wide): the owner never used it. What
-stays is the primitives below and checkpoints (§15.6); verified-done went the same day.
+Runs, recipes, gates, fan-out and compare, mail between agents, file leases, the collision radar and
+lead agents (M7) were **[removed 2026-11-17]** in the pare-down (deep, not wide): the owner never
+used them. What stays is the primitives below and checkpoints (§15.6.6).
 
 ### 15.1 Level 1 — primitives (M5/M7)
 
@@ -4935,50 +4837,43 @@ ptyro wait "$s" --for idle --timeout 30m && ptyro checkpoint ls "$s"
 
 ### 15.2 Level 2 — fan-out and compare **[removed 2026-11-17]**
 
-Removed in the pare-down: the owner never used it.
+One task to several agents, their results compared.
 
 ### 15.3 Level 2b — recipes **[removed 2026-11-17]**
 
-Removed in the pare-down (with runs and gates): the owner never used them.
+Multi-step runs from a TOML file, with gates between steps.
 
 ### 15.4 Level 3 — agents orchestrating agents **[removed 2026-11-17]**
 
-Lead agents and their `ptyro mcp` tools were removed in the pare-down: the owner never used
-them. `ptyro mcp` then served only the chat history tools (removed with chats 2026-12-08); since
-KB1.10 it serves the knowledge base's `recall`, `recall_read` and `remember` (§25.9).
+Lead agents and their `ptyro mcp` tools. `ptyro mcp` now serves the knowledge base's tools (§25.9).
 
 ### 15.5 Change sets **[removed 2026-11-17]**
 
-Change sets (one change across several repos, M11) were removed on 2026-11-17 in the pare-down:
-the owner never used them.
+One change across several repositories (M11).
 
 ### 15.6 What M7 built **[built M7]**
 
-What remains of M7 is checkpoints (§15.6.6), in the daemon's `checkpoints.rs`.
+Checkpoints (§15.6.6), in the daemon's `checkpoints.rs`, are what remains.
 
 #### 15.6.1 Runs, events and durability **[removed 2026-11-17]**
 
-Removed with recipes, fan-out and leads (§15.2–15.4). A store migration dropped the `run`,
-`run_event`, `run_message` and `lease` tables; `refs/ptyro/runs/*` and run folders in users'
-data are left alone.
+The run log and its tables (§14.2 says what the migration dropped and left).
 
 #### 15.6.2 Recipe schema v1 **[removed 2026-11-17]**
 
-Removed with recipes (§15.3), guards (`deny_paths`, `deny_cmds`) included.
+Went with recipes (§15.3), guards (`deny_paths`, `deny_cmds`) included.
 
 #### 15.6.3 Gates **[removed 2026-11-17]**
 
-Removed with runs (§15.3). Signed links for permission prompts stay (§16.6).
+Went with runs. Signed links for permission prompts stay (§16.6).
 
 #### 15.6.4 Fan-out, compare and evidence **[removed 2026-11-17]**
 
-Removed with fan-out (§15.2), the judge included.
+Went with fan-out (§15.2), the judge included.
 
 #### 15.6.5 Verified-done (M7.9) **[removed 2026-11-17]**
 
-A check an agent's turn had to pass (`--verify`, `ptyro verify`, `[verify]`, the Stop-hook
-bounce) was removed in the pare-down: it was little used and doubled what a test run does.
-`[verify]` in a `.ptyro.toml` is a retired key (§13.8).
+A check an agent's turn had to pass: little used, and it doubled what a test run does.
 
 #### 15.6.6 Checkpoints (M7.11)
 
@@ -4993,7 +4888,7 @@ After every agent turn that changed its worktree, the turn is checkpointed:
 `checkpoint ls/diff/restore` (with `--turn T`):
 - **ls** lists a session's checkpoints, or a worktree's (every session in it).
 - **diff** prints what changed from checkpoint N (to M, or to now), coloured on a terminal
-  (`--stat`: files and counts). The TUI's `checkpoint.diff` runs it in a split, the web's
+  (`--stat`: files and counts). The TUI's `checkpoint.diff` runs it full sized, the web's
   checkpoint menu shows it as text.
 - **restore** refuses while an agent works there. It first checkpoints the present as
   `…/before-restore-<ms>`, then:
@@ -5006,20 +4901,19 @@ settings panel shows it under "Checkpoints").
 
 #### 15.6.7 Mailbox, leases and the collision radar **[removed 2026-11-17]**
 
-Removed in the pare-down: the owner never used them. What stays from here: **typing** into a
-session is serialized, so a prompt (text, pause, Enter) never interleaves with another typist.
-**[H2.7]** `send --raw` (`SendBytes`) waits its turn too. Stop keys and approval answers don't
+What stays: **typing** into a session is serialized, so a prompt (text, pause, Enter) never
+interleaves with another typist. `send --raw` (`SendBytes`) waits its turn too. Stop keys and approval answers don't
 wait, and neither do keys typed live.
 
 #### 15.6.8 Leads and `ptyro mcp` **[removed 2026-11-17]**
 
-Removed with lead agents (§15.4). What stays: a request is attributed to the session whose
+What stays: a request is attributed to the session whose
 process tree it comes from (§6.4, peer pid), and any agent session is refused `answer`, device
 pairing, trust, and typing into a session that waits on a person (§17).
 
 ### 15.7 What M11 built **[removed 2026-11-17]**
 
-Removed with change sets (§15.5).
+Change sets (§15.5).
 
 ## 16. Remote access **[built M9, except §16.5]**
 
