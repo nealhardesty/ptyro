@@ -1,4 +1,4 @@
-//! Checkpoints from the shell (SPEC §15.3): `ptyro checkpoint` lists, diffs and restores the
+//! Checkpoints from the shell (SPEC §15.6.6): `ptyro checkpoint` lists, diffs and restores the
 //! per-turn checkpoints of a session's worktree.
 
 use std::io::IsTerminal;

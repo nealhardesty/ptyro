@@ -444,7 +444,7 @@ async fn serve(
     daemon.serve_child.kill();
     daemon.wsl_hold.kill();
     listener.close();
-    // SIGTERM means `stop --hibernate` (SPEC §4.4); until hibernation exists (M4), stop gracefully.
+    // SIGTERM means `stop --hibernate` (SPEC §4.4); agents that can resume hibernate.
     daemon.stop_all().await;
     if let Some(store) = &daemon.store {
         let _ = store.flush().await;
