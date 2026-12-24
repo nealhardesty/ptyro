@@ -7697,7 +7697,8 @@ session (any command, not only a shell) with a **number** (its *slot*) that stay
   comment) and tmux uses it for pane ids. It never appears in a name (`[a-z0-9._-]`), so no name
   can be mistaken for it.
 - `%3.2` is pane 2 of shell 3's window (§23.17), and `%3` its first pane.
-- An empty slot is an error: `no shell 4 in main: start one there first`.
+- An empty slot is an error that names the way out: `no shell 4 in main: \`ptyro shells new --slot
+  4\` starts one`. (Not yet: today it says `no shell 4 in main: start one there first`.)
 
 ### 23.6 The TUI
 
