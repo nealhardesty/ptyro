@@ -1269,52 +1269,47 @@ project trust` `` and the like).
 | `shell` | `$SHELL -l` (or configured) in a worktree/cwd. |
 | `command` | Arbitrary command (`nvim`, `lazygit`, `htop`, a dev server). |
 | `script` | ptyro-managed lifecycle script (setup/run) — read-only by default. |
-| `structured` | **[built M10, removed 2026-12-08]** see below. |
 
-**[built M10, removed 2026-12-08] Structured sessions.** An agent driven over its structured
-protocol (Claude's stream-json, Codex's `app-server`, ACP, OpenCode's server) by the `ptyro-drive`
-crate, with a transcript instead of the agent's terminal UI. Starting or converting a session of
-your own that way went on 2026-11-17 (protocol 1.46); after that only chats' engines ran on it, so
-it went with chats on 2026-12-08 (§22, protocol 1.65), with the `ptyro-drive` crate and `[agents.X]
-protocol` (a retired key, §13.8). A dormant session someone started structured long ago resumes in
-its agent's own terminal UI, in the same conversation, as it has since 1.46. Codex's usage limits
-through a side `codex app-server` (`[agents.codex] usage`) never used structured sessions and stay.
+**Structured sessions** (a fifth kind: an agent driven over its structured protocol, with a
+transcript instead of its terminal UI) were built in M10 and removed on 2026-12-08 with chats, the
+last thing that ran on them (§22). A dormant session someone started structured long ago resumes in
+its agent's own terminal UI, in the same conversation.
 
-**[built M3]** `agent` sessions start `[agents.<name>] command` (a string or argv) plus `args`,
-else the built-in CLI of that name (`claude`, `codex`, `opencode`). `script` sessions
+`agent` sessions start `[agents.<name>] command` (a string or argv) plus `args`,
+else the built-in CLI of that name (`claude`, `codex`, `agy`, `opencode`). `script` sessions
 are read-only: the daemon drops input to them. They stop with SIGTERM, then SIGKILL after 5 s.
 
 ### 7.2 SpawnSpec
 
 ```rust
-struct SpawnSpec {
-    kind: SessionKind,
-    agent: Option<String>,            // adapter id or user-defined agent name
-    target: SpawnTarget,              // Worktree(addr) | NewWorktree(WorktreeSpec) | ProjectRoot(p) | Cwd(path)
-    name: Option<String>,
-    command: Option<Vec<String>>,     // for kind=command; agents use config
-    args: Vec<String>,                // extra args appended to the agent's configured args
-    env: BTreeMap<String, String>,
+struct SpawnSpec {                    // every field but `cwd` may be left out
+    argv: Vec<String>,                // a command; empty with no agent: the user's shell
+    command: Option<String>,          // a command line as typed: the daemon runs it through its own shell
+    agent: Option<String>,            // an agent by name, optionally with a profile: `claude@work`
+    cwd: PathBuf,
+    worktree: Option<String>,         // an address; it wins over `cwd`
     profile: Option<String>,          // None → resolution order of §10.10
-    workspace: Option<WorkspaceAddr>, // home workspace (§9.6)
-    prompt: Option<String>,           // initial prompt (delivered per §8.4)
-    size: Option<TermSize>,           // default: requesting client's pane size, else 120x40
-    tags: Vec<String>,
-    run: Option<RunId>,
-    attach: bool,                     // TUI convenience
+    workspace: Option<String>,        // home workspace (§9.6)
+    override_pin: bool, confirmed: bool, // the user agreed to cross a pin, a profile guard
+    prompt: Option<String>,           // initial prompt (delivered per §8.2)
+    draft: bool,                      // …typed and not sent
+    name: Option<String>, title: Option<String>,
+    env: BTreeMap<String, String>,    // from the requesting client (§5.1)
+    size: Option<TermSize>,           // default 120x40; kept within 2x1 … 1000x500
+    quick: bool,                      // the quick terminal of where it starts (§11.2h)
+    again: bool,                      // quick new: what this worktree last started (§11.2)
+    tool: bool,                       // a client's tool: not remembered for `again`
+    loose: bool, slot: Option<u32>, scratch: bool, // SHELLS (§23): a loose one is never placed
+                                      //   under the worktree that holds its directory
+    unrecorded: bool,                 // §7.6
+    private: Option<bool>,            // §25.7a; None: as `kb.private` says
 }
 ```
 
-**[built UX3.2]** The real struct also has `tool` (§6.4, protocol 1.19; `again` was removed
-2026-11-17, protocol 1.45).
-**[proposed SH, §23.12]** `loose`, `slot` and `scratch`: a loose spawn starts in the directory given but is never placed under the worktree that holds it.
-
-**[built]** Where it starts: a worktree given by address (`Worktree`) starts at its root. A
-directory (`Cwd`) starts exactly there, even inside a registered worktree; the innermost
-worktree that contains it only places the session (project, profile, sidebar). Before
-2026-10-23 a `Cwd` inside any worktree was moved to that worktree's root, and UX1.5's
-auto-registration made every directory in a repository hit it (`ptyro new -C repo/sub` ran in
-`repo`).
+Where it starts: a `worktree` given by address starts at its root. A `cwd` starts exactly there,
+even inside a registered worktree; the innermost worktree that contains it only places the session
+(project, profile, sidebar). Never move it to that worktree's root: with auto-registration every
+directory in a repository would hit it (`ptyro new -C repo/sub` ran in `repo`).
 
 ### 7.3 Process lifecycle state machine **[decided]**
 
@@ -1336,8 +1331,8 @@ auto-registration made every directory in a repository hit it (`ptyro new -C rep
     process group gets HUP, TERM and KILL. It does not wait for the turn to finish. The session
     stays listed, `Exited`.
   - **kill** (`ptyro kill`, `X`, Kill; `Kill{signal: Some(9)}`): SIGKILL at once, no chance to
-    clean up. The session stays listed. `ptyro kill -s N` sends signal N instead. (Until
-    2026-11-09 `ptyro kill` was a stop followed by a remove; `--keep` is now a hidden no-op.)
+    clean up. The session stays listed. `ptyro kill -s N` sends signal N instead. (`--keep` is a
+    hidden no-op, from when `kill` also removed.)
   - **rm** (`ptyro rm`, `session.remove`, Remove; `Remove{stop: false}`): forget an ended
     session. A running one is refused ("NAME is still running: stop it first"); `rm --stop`,
     the TUI's and the web's Stop and remove (`Remove{stop: true}`, protocol 1.38) stop it, then
@@ -1369,23 +1364,15 @@ auto-registration made every directory in a repository hit it (`ptyro new -C rep
 
 ### 7.4 Hibernation **[decided]**
 
-Long-idle agents cost memory and sometimes subscription slots. Optional per agent
-(`hibernate_after = "2h"`, default off):
+Long-idle agents cost memory and sometimes subscription slots. Hibernating stops one and keeps it
+resumable, with the **same ptyro session id, name, worktree and conversation id**.
 
-1. Only when status is `idle` (turn finished, no pending permission) and the session is not visible
-   on any client and has no running tool subprocesses in its process group.
-2. Adapter-specific graceful stop (Claude: `SIGINT` then wait for exit; Codex: send `/quit`?
-   **[spike]**; generic: `SIGHUP`).
-3. State → `Dormant`. Focusing it (or `ptyro resume`) relaunches with the adapter's resume command
-   and the **same ptyro session id, name, worktree and conversation id**.
-
-**[built M4]**
-- `[agents.<name>] hibernate_after = "2h"`. A tick every 2 s hibernates an agent that has been
+- `[agents.<name>] hibernate_after = "2h"` (default off). A tick every 2 s hibernates an agent that has been
   `Idle` that long, has no viewers, has a known conversation id, and whose PTY's foreground
   process is still the agent itself (so a running tool or a shell escape keeps it alive).
-- Stops follow the adapter's `stop()` steps (§8.1). Claude: Esc if working, then Ctrl-U `/exit`
-  and wait 5 s. Codex: Esc, then `/quit`. Everything else: SIGHUP. Then the process group is
-  killed.
+- Stops follow the adapter's `stop()` steps (§8.1). Claude: Esc if working and 0.8 s, then Ctrl-U
+  `/exit` and wait 5 s. Codex: the same with `/quit`. Then, and at once for a generic agent, the
+  signals of §5.1.
 - `ptyro hibernate S…` and the palette's `session.hibernate` do the same on demand.
   `ptyro daemon stop` hibernates every resumable agent first, so a restart or upgrade loses no
   conversation.
@@ -1398,43 +1385,39 @@ Long-idle agents cost memory and sometimes subscription slots. Optional per agen
 
 - On start, every session that was `Starting`/`Running` in the DB but has no live process (daemon
   crashed or machine rebooted) becomes:
-  - `Dormant` if its adapter can resume and a conversation id is known;
-  - `Exited{lost}` otherwise.
+  - `Dormant` if it is an agent whose conversation id is known;
+  - `Failed` ("daemon stopped") otherwise.
 - `restore_on_start = "dormant" | "resume" | "none"` (default `dormant`): with `resume`, ptyro
-  relaunches all resumable sessions automatically (staggered, max 3 concurrent).
+  relaunches all resumable sessions automatically, three at a time.
 - Worktrees are reconciled against `git worktree list --porcelain`: missing directories are marked
   `missing` (never auto-pruned); unknown ptyro-marked worktrees are re-adopted.
 
-**[built M4]** `restore_on_start` is implemented as specified. At start, `close_orphans` turns
-orphaned agent sessions whose adapter can resume and whose conversation id is known into
-`Dormant` (others become `Exited{lost}`). Dormant sessions come back in the session list with
-their name (deduplicated), place and conversation; `resume` relaunches them three at a time.
-Without a recorder (M8) a dormant pane shows a "☾ dormant: ⏎ resumes" card, not the last screen.
-**[built M8]** With one, the dormant pane shows the agent's last screen, dimmed, with the "⏎ resume" bar.
+Dormant sessions come back in the session list with their name (deduplicated), place and
+conversation. With a recording (§7.6) the dormant pane shows the agent's last screen, dimmed, with
+the "⏎ resume" bar; without one, a "☾ dormant: ⏎ resumes" card.
 
 ### 7.6 Recorder **[built M8]**
 
-- Raw PTY output is appended to `data/sessions/<id>/pty.log` in a simple framed format
-  (`[u32 len][u64 µs-since-start][bytes]`), ring-truncated at `recorder.max_bytes` (default 16 MiB).
+- Raw PTY output is appended to `data/sessions/<id>/pty.log`, a ring of `recorder.max_bytes`
+  (default 16 MiB).
 - Uses: (1) scrollback for `Exited`/`Dormant` sessions after daemon restart, and beyond memory;
   (2) debugging emulator bugs from real-world byte streams (attach the log to an issue; `ptyro-headless
   --from-recording DIR --record F` turns one into a `.ptylog` fixture, docs/fixtures.md).
-  `ptyro replay` and `ptyro export` (playback, asciicast and text) were removed 2026-11-17: the
-  recorder stays as internal storage.
+  It is internal storage: `ptyro replay` and `ptyro export` were removed 2026-11-17.
 - Per-agent opt-out (`record = false`) and global `recorder.enabled`. Logs may contain secrets that
-  scrolled through the terminal: files are `0600`, and `ptyro gc` prunes logs of removed sessions.
+  scrolled through the terminal: files are `0600`, and the logs of removed sessions are deleted (below).
 - Per session, `SpawnSpec.unrecorded` (protocol 1.33, BOOT4): never recorded. Logins use it
   (`profile login`, the web's Log in, §24.4), so a code the sign-in prints or the person pastes
   never reaches disk. It is kept across `restart`, but not in the store: a login session
   restarted after the daemon itself restarted is recorded as usual.
 
-**[built M8]** The format grew resize and keyframe records:
+The format (`ptyro-term/src/record.rs`):
 - **Header and records.** The file starts `PTYROREC\x01`. Each record is
   `[kind u8][len u32 BE][at_µs u64 BE][payload]`. Kinds:
   - 0: output bytes;
   - 1: resize (`cols`, `rows` as u16);
   - 2: keyframe, the whole screen as escape sequences;
-  - 3: start (`cols`, `rows`, unix ms).
+  - 3: start (`cols`, `rows`, unix ms; the `at_µs` of later records count from it).
 - **The ring.** It's `pty.log` plus `pty.log.1`, each up to `max_bytes / 2`. Every file starts
   with a start record and a keyframe, so either half replays on its own. Files are `0600` and
   directories `0700`. Readers skip a torn last record. The `record` fuzz target checks they
@@ -1445,10 +1428,10 @@ Without a recorder (M8) a dormant pane shows a "☾ dormant: ⏎ resumes" card, 
     at the top asks for 1M lines and extends the document in place.
   - A dormant agent restored at daemon start shows its last screen, rebuilt from its
     recording.
-- **Memory.** The in-memory scrollback default dropped to **5000 lines**: a full 10k-line,
+- **Memory.** The in-memory scrollback default is **5000 lines**: a full 10k-line,
   80-column session measured ≈ 19.5 MB RSS, over §18.3's 15 MB, and the recording now serves
   everything older.
-- **Pruning.** At daemon start, the recordings of sessions the store no longer knows (removed
+- **Pruning.** At daemon start and once a day, the recordings of sessions the store no longer knows (removed
   with `rm`, or aged out of the history) are deleted.
 
 ---
@@ -1458,55 +1441,50 @@ Without a recorder (M8) a dormant pane shows a "☾ dormant: ⏎ resumes" card, 
 ### 8.1 Adapter trait (`ptyro-agents`) **[decided]**
 
 ```rust
-#[async_trait]
 pub trait Adapter: Send + Sync {
-    fn id(&self) -> &'static str;                          // "claude"
-    fn capabilities(&self) -> Capabilities;
-    fn detect(&self) -> Detection;                         // installed? version? auth hints?
-    /// Build the launch: command, args, env, integration files to materialize.
-    fn launch(&self, ctx: &LaunchCtx) -> Result<LaunchPlan>;
-    /// Build a resume launch for a dormant session.
-    fn resume(&self, ctx: &LaunchCtx, conversation: &str) -> Result<LaunchPlan>;
-    /// Translate a hook payload into normalized signals.
-    fn on_hook(&self, event: &str, payload: &serde_json::Value) -> Vec<Signal>;
-    /// Translate side-channel sequences (OSC 7501, titles, OSC 9) into signals.
-    fn on_side_channel(&self, ev: &SideChannelEvent) -> Vec<Signal>;
-    /// How to deliver a prompt into the running TUI.
-    fn prompt_delivery(&self) -> PromptDelivery;            // BracketedPasteThenEnter | Keys | Arg
-    fn graceful_stop(&self) -> StopPlan;
+    fn id(&self) -> &'static str;                            // "claude"
+    fn caps(&self) -> Caps;                                  // resume, hooks, turn_end_signal, answer
+    // launching
+    fn launch(&self, ctx: &LaunchCtx<'_>) -> Result<LaunchPlan, String>;
+    fn resume(&self, ctx: &LaunchCtx<'_>, conversation: &str) -> Result<LaunchPlan, String>;
+    fn stop(&self) -> Vec<StopStep>;                         // InterruptKeys | Keys | Wait
+    // status
+    fn on_hook(&self, event: &str, payload: &Value) -> Vec<Signal>;
+    fn on_title(&self, title: &str) -> Option<Signal>;
+    fn on_screen(&self, screen: &str) -> Option<Signal>;     // dialogs that come before any hook
+    fn screen_status(&self, screen: &str) -> Option<Signal>; // started by hand in a shell (§8.7)
+    fn done_means_idle(&self) -> bool;                       // OSC 7501 `done` is a turn's end
+    // prompts and answers (§8.2)
+    fn ready(&self, screen: &str) -> bool;                   // the input box is showing
+    fn ready_needs_screen(&self) -> bool;
+    fn pending_input(&self, screen: &str) -> Option<String>;
+    fn drops_enter(&self) -> bool;
+    fn answer(&self, d: Decision) -> Option<Vec<u8>>;        // allow | always | deny → keys
+    fn answer_screen(&self, screen: &str, d: Decision) -> Option<Vec<u8>>;
+    // its transcript, for the knowledge base (§25.6.1), copy mode (§5.4a) and prompts (§25.9):
+    // transcript, hook_transcript, read_transcript, transcripts, transcript_title,
+    // conversation_cwd, history, hook_prompt, hook_context
 }
-
-bitflags! { pub struct Capabilities: u32 {
-    const PRESET_CONVERSATION_ID = 1;  // we choose the id at launch
-    const LEARN_CONVERSATION_ID  = 1<<1;  // we learn it from hooks/events
-    const RESUME                 = 1<<2;
-    const HOOKS                  = 1<<3;
-    const OSC_STATUS             = 1<<4;  // OSC 7501
-    const TITLE_STATUS           = 1<<5;  // status encoded in OSC 0/2
-    const PERMISSION_SIGNAL      = 1<<6;  // reliable "blocked on permission"
-    const TURN_END_SIGNAL        = 1<<7;
-    const ERROR_SIGNAL           = 1<<8;
-    const REMOTE_APPROVAL        = 1<<10; // hook can return a decision (§16.6)
-}}
 ```
+
+Everything but the first four has a default that says "nothing", so an adapter implements only what
+its agent can do.
 
 Integration files (hook configs, plugin dirs) are materialized under
 `data/integrations/<adapter>/<hash>/` and **never** written into the user's global agent config or
-into the worktree, unless the user explicitly opts in. **[decided]**
+into the worktree, unless the user explicitly opts in. **[decided]** The one exception is `agy`,
+which has no per-launch way in (§8.6b).
 
-**[built M4]** The trait is synchronous and pure: the daemon does all the I/O. `launch`/`resume`
+The trait is synchronous and pure: the daemon does all the I/O. `launch`/`resume`
 return a `LaunchPlan { argv, env, files, conversation, sidecar }`. `files` are integration files
 written under `data/integrations/<agent>/<content hash>/`, so identical content is shared and
 never rewritten. `sidecar` is a side channel the daemon runs (OpenCode's server).
-- Then `on_hook`, `on_title`, `on_screen` (dialogs that appear before any hook; medium
-  confidence, consulted only while no hook or 7501 has spoken) and `ready(screen)` (the input
-  box is showing). These are followed by `answer(Decision) → keys`, `stop() → [StopStep]` and
-  `done_means_idle`.
+- `on_screen` is medium confidence, and consulted only while no hook or 7501 has spoken.
 - `[agents.<name>] adapter = "…"` picks the adapter (default: the name, if it's a known one,
   else `generic`), so `claude-work` or a wrapper script still gets Claude's integration.
 - Built-ins: `claude`, `codex`, `agy` (Antigravity; `antigravity` is its other name, §8.6b),
   `opencode`, `generic`; plus the `shell` session kind. (`gemini` was removed on 2026-11-17,
-  §8.5, §8.6d; Antigravity too, and it is back since 2026-12-08.)
+  §8.5, §8.6d.)
 - Args that skip permission prompts (`--dangerously-skip-permissions`, `--yolo`,
   `--dangerously-bypass-approvals-and-sandbox`, …) are refused unless the agent sets
   `dangerous = true`. Those sessions carry a ⚠ badge everywhere. The check
@@ -1522,20 +1500,25 @@ never rewritten. `sidecar` is a side channel the daemon runs (OpenCode's server)
 
 Verified against Claude Code **2.1.304** (§20).
 
-- **Launch:** `claude --session-id <uuid> -n <ptyro-name> [configured args] [--settings <json> | --plugin-dir <dir>]`.
-  - `--session-id` lets ptyro **pre-assign** the conversation id (a UUIDv4 generated per session).
+- **Launch:** `claude --session-id <uuid> -n <ptyro-name> --plugin-dir <dir> --settings
+  '{"statusLine":{"type":"command","command":"<ptyro> statusline-relay"}}' [configured args]`, plus
+  `--mcp-config` and `--allowedTools` for the knowledge base's tools (§25.9). `--settings` is left
+  out with `[agents.claude] usage = false`.
+  - `--session-id` lets ptyro **pre-assign** the conversation id (a UUIDv4 generated per session). Not
+    when the user's own args name a conversation (`--resume`, `--continue`, `--session-id`).
   - `-n/--name` sets the display name (prompt box, `/resume` picker, terminal title).
 - **Hooks injection** **[decided 2026-10-20, verified M0.3]**: `--plugin-dir
   data/integrations/claude/<hash>/` containing `.claude-plugin/plugin.json` and `hooks/hooks.json`.
   In one run, hooks from `--plugin-dir`, from inline `--settings '<json>'` *and* from the project's
   `.claude/settings.json` **all fired** for every event, so both mechanisms add to the user's hooks.
   The plugin wins on tidiness: a stable directory instead of a large argv, and nothing that looks
-  like a settings override. `--settings` is the fallback.
-- **Hooked events** → `ptyro hook claude <Event>` (command hook, async where allowed):
-  `SessionStart`, `UserPromptSubmit`, `PreToolUse` (sampled, for "current tool" display),
-  `PermissionRequest`, `Notification`, `Stop`, `StopFailure`, `SubagentStart/Stop`, `SessionEnd`,
-  `PreCompact`, `CwdChanged`, `WorktreeCreate`/`WorktreeRemove` (observe only).
-  **[verified M0.3]** observed semantics (fixtures in `crates/ptyro-agents/tests/fixtures/claude-2.1.304/hooks/`):
+  like a settings override.
+- **Hooked events** → `ptyro hook claude <Event>` (a command hook, 5 s; `PermissionRequest` up to an
+  hour, §16.6): `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`,
+  `PostToolUseFailure`, `PermissionRequest`, `PermissionDenied`, `Notification`, `Stop`,
+  `StopFailure`, `SubagentStart`, `SubagentStop`, `TeammateIdle`, `TaskCompleted`, `PreCompact`,
+  `SessionEnd`.
+  **[verified M0.3]** Observed semantics (fixtures in `crates/ptyro-agents/tests/fixtures/claude-2.1.304/hooks/`):
   - `SessionStart.source` = `startup` / `resume`; `SessionEnd.reason` = `prompt_input_exit` on `/exit`.
   - `PermissionRequest` fires ~0.1 s after `PreToolUse` and is the authoritative *blocked* signal.
   - `Notification(permission_prompt)` fires **only when the terminal is unfocused** (`CSI O` sent
@@ -1548,7 +1531,7 @@ Verified against Claude Code **2.1.304** (§20).
 - **OSC 7501**: Claude probes on start; ptyro replies (§5.6) and then receives
   `state=working|blocked|done|idle|error` with optional `kind=permission|question|auth`,
   `progress`, `title` (base64), `msg` (base64). Lowest-latency signal; hooks remain authoritative.
-  Disabled if `CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1` or `--bg`.
+  Claude turns it off under `CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1` or `--bg`.
   **[verified M0.6, 2.1.304]** observed lifecycle, always with `app=claude-code`:
   - `idle` once the prompt is ready (~0.6 s after spawn, or after the trust dialog is accepted);
   - `working` ~0.1–0.2 s after the prompt is submitted, repeated with `msg` = the activity
@@ -1568,41 +1551,37 @@ Verified against Claude Code **2.1.304** (§20).
   same `session_id`, and shows the `-n` name on the prompt-box border. On exit Claude prints
   `Resume this session with: claude --resume <uuid>`, a last-resort way to learn the id.
 - **Transcript:** `$CLAUDE_CONFIG_DIR/projects/<cwd with non-alphanumerics → '-'>/<uuid>.jsonl` (default `~/.claude`) (format is
-  internal; ptyro only reads it opportunistically for "last message" previews, never depends on it).
-- **Prompt delivery:** bracketed paste of the prompt text, then `\r`, only once status is `idle`
-  (after `SessionStart` + first OSC 7501 `idle`, or 1.5 s quiet as fallback).
-- **Graceful stop:** if `working`, `SIGINT` (ends the turn), then `/exit` + `\r` once idle,
-  then process-group SIGHUP after timeout.
+  internal and may change: ptyro reads it for the knowledge base (§25.6.1), copy mode (§5.4a) and the
+  model's name (§8.6c), and works without it).
+- **Graceful stop:** Esc if working (it ends the turn), 0.8 s, then Ctrl-U `/exit` Enter and 5 s,
+  then the signals of §5.1.
 - **Accounts:** via the session's profile (§10.10), which sets `CLAUDE_CONFIG_DIR`. ptyro's hook
   injection is per-launch (`--plugin-dir`/`--settings`), so it works with any config dir.
-- **Remote approval** (later): `PermissionRequest` hook can *return* an allow/deny decision; ptyro's
-  hook relay may block (bounded) waiting for a decision from a phone/web client (§16.6).
+- **Remote approval** (§16.6): the relay holds `PermissionRequest` open, up to `[remote]
+  approval_wait`, and returns the decision a phone or web client makes; answering in the terminal
+  releases it.
 
-**[built M4, verified against 2.1.304 with `make verify-claude`]**
-- **Launch:** `claude --session-id <uuid> -n <name> --plugin-dir <integration dir> --settings
-  '{"statusLine":{"type":"command","command":"<ptyro> statusline-relay"}}' [args]`. The plugin
-  hooks `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PermissionRequest`, `Notification`,
-  `Stop`, `StopFailure`, `SubagentStart/Stop` and `SessionEnd`.
 - **Hook mapping:**
   - `UserPromptSubmit` → working;
   - `PreToolUse` → working with the tool summary (`Bash: cargo test`);
   - `PermissionRequest` → blocked(permission) with the tool;
-  - `Stop` → idle;
+  - `Stop` → idle, `PermissionDenied` → idle;
   - `StopFailure` → errored with its kind, plus a profile-wide "rate-limited until" for
     `rate_limit`;
   - `SubagentStart/Stop` → child rows;
-  - `Notification` → a status only for `permission_prompt` (blocked, *no detail*: the message is
-    the generic "Claude needs your permission", which would overwrite the real tool) and
-    `idle_prompt`. Other notifications raise a `notification` attention (§9.5).
+  - `TodoWrite`, `TaskCreate` and `TaskUpdate` calls → the session's steps;
+  - `Notification` → `permission_prompt`: blocked, *no detail* (the message is the generic "Claude
+    needs your permission", which would overwrite the real tool); `elicitation_dialog` and
+    `agent_needs_input`: blocked(question); `agent_completed`: a turn's end; `idle_prompt`:
+    nothing. Others raise a `notification` attention (§9.5).
 - **Statusline relay:** `ptyro statusline-relay` forwards Claude's statusline JSON to the daemon
-  (usage meters, §9.7) and runs the user's own `statusLine` command from the profile's
-  `settings.json`, printing its output, so the user's statusline is unchanged. It runs that
-  command where Claude would: `sh -c` (Windows' Git Bash rules, WIN8, went with the native
-  Windows build on 2026-11-18).
-- **Prompt delivery (changed from the proposal):**
+  (usage meters, §9.7) and runs the user's own `statusLine` command (the project's
+  `.claude/settings.local.json`, then its `.claude/settings.json`, then the profile's
+  `settings.json`) with `sh -c`, printing its output, so the user's statusline is unchanged.
+- **Prompt delivery:**
   - Wait for a reliable `Idle` (hook or 7501), or for `ready(screen)` (the `❯` input box with
-    no dialog on screen). Never type while `Blocked`; give up after 120 s with a "couldn't
-    deliver your prompt" attention.
+    no dialog on screen). Never type while `Blocked`; give up after 120 s of neither
+    with a "never got ready for its first prompt; type it yourself" attention.
   - Then paste the text, wait 60 ms, and send Enter as an **encoded key event**. Claude speaks
     the kitty keyboard protocol and ignores a bare `\r` written straight after the text: a burst
     ending in `\r` reads as pasted (§20.1).
@@ -1695,12 +1674,12 @@ Verified against Claude Code **2.1.304** (§20).
   again for this), Esc (no). On the folder-trust question the keys are Down, Enter (yes) and Esc
   (no): the adapter picks them from what is on screen (`answer_screen`, M11.0).
 - **Roster cross-check:** every 15 s, for Claude sessions whose hooks have been quiet for a
-  while, `claude agents --json` (per profile) gives a medium-confidence status by `sessionId`.
+  minute, `claude agents --json` (per profile) gives a medium-confidence status by `sessionId`.
 
 ### 8.3 The hook relay: `ptyro hook <adapter> <event>` **[decided]**
 
 - Reads the JSON payload on stdin, reads `PTYRO_SESSION_ID` and `PTYRO_SOCKET` from env (inherited
-  through the agent from its PTY environment), sends `HookEvent` over the socket, exits.
+  through the agent from its PTY environment), sends `Hook` over the socket, exits.
 - **Must never hurt the agent:** total budget 500 ms (except remote-approval mode); on any error
   (daemon down, unknown session) it exits `0` silently with no stdout. Unknown hook events are
   forwarded verbatim (the adapter decides).
@@ -1708,20 +1687,16 @@ Verified against Claude Code **2.1.304** (§20).
 - If `PTYRO_SESSION_ID` is missing (the user ran the agent outside ptyro but our integration leaked
   into its config), it is a no-op.
 
-**[built M4]** `ptyro hook <adapter> <event> [args…]` (hidden), blocking `UnixStream`, 500 ms
-budget, always exit 0 with no stdout. The payload is stdin, or the last argument for Codex's
-`notify`. `--chain <argv…>` runs the user's original notify program with the same payload, after
+The payload is stdin (at most 4 MiB), or the last argument for Codex's `notify`. `--chain <argv…>` runs the user's original notify program with the same payload, after
 the relay and never blocked by it.
 
 **[built M7]** The daemon can answer a hook for the agent (`HookOutput`), and the relay prints
 that on stdout (nothing otherwise):
-- **Stop** (Claude): nothing since 2026-11-17 (it bounced a turn whose verified-done check
-  failed; removed). Its hook timeout is back to 5 s, like every hook but `PermissionRequest`.
-- **PreToolUse / BeforeTool**: nothing since 2026-11-17 (it denied a tool call over a file lease
-  or a recipe guard, both removed with orchestration).
+- **PermissionRequest** (Claude): the decision made on a phone or the web (§16.6).
 - **UserPromptSubmit** (Claude and Codex) **[built KB5, 2026-11-20]**: with `kb.inject` on,
   up to three pointers into the knowledge base as `hookSpecificOutput.additionalContext`
-  (§25.9), found within 150 ms or not offered. Nothing otherwise, which is the usual case.
+  (§25.9), found within 150 ms or not offered. Nothing otherwise, which is the usual case. agy's
+  comes with its first `PreInvocation` (§8.6b).
 
 The relay also forwards `CLAUDE_CODE_MESSAGING_TOKEN` with the socket path.
 
@@ -1762,13 +1737,14 @@ The relay also forwards `CLAUDE_CODE_MESSAGING_TOKEN` with the socket path.
 - **Directory trust for worktrees:** each new worktree is a new directory, so Codex would show its
   trust dialog every time. `-c 'projects={"<worktree>"={trust_level="trusted"}}'` skips it
   **[verified]**. ptyro passes this only when the user has trusted that project in Codex already
-  (main checkout `trust_level = "trusted"` in the profile's config) or set
-  `agents.codex.trust_worktrees = true`. Trusting loads the repo's `.codex/` config and hooks, so it
+  (main checkout `trust_level = "trusted"` in the profile's config) **and** set
+  `agents.codex.trust_worktrees = true` (off by default). Trusting loads the repo's `.codex/` config and hooks, so it
   stays the user's decision.
 - **Startup interstitials:** the update prompt ("Update available! … 1. Update now / 2. Skip")
   appears before the trust dialog and swallows early keystrokes. Prompt delivery must wait for the
   real input box (`› ` prompt line) or a `SessionStart` hook, never a fixed delay.
-  `check_for_update_on_startup = false` via `-c` is the likely fix **[unverified]**.
+  (Codex's own setting `check_for_update_on_startup = false` may turn it off **[unverified]**;
+  ptyro doesn't pass it.)
 - **Conversation id:** cannot be pre-assigned; learned from `SessionStart.session_id` **[verified:
   present, UUIDv7-style, plus `transcript_path`]**, `notify` `thread-id`, or `thread.started` in exec
   mode. Fixtures: `crates/ptyro-agents/tests/fixtures/codex-0.143.0/hooks/`, and
@@ -1789,19 +1765,19 @@ The relay also forwards `CLAUDE_CODE_MESSAGING_TOKEN` with the socket path.
   runs a side one only for usage limits (§9.7). Structured sessions, which drove it, were removed
   2026-12-08.
 
-**[built M4]** As designed. One `-c hooks.<Event>` per event in `SessionStart`,
+**[built M4]** One `-c hooks.<Event>` per event in `SessionStart`,
 `UserPromptSubmit`, `PreToolUse`, `PermissionRequest`, `PostToolUse`, `Stop`, `Interrupt` and
 `SubagentStart/Stop`, plus a matching `hooks.state` with trust hashes golden-tested against the
-0.143.0 and 0.164.0 fixtures, and a `notify` that chains the user's own. **[fixed 2026-10-23]**
-Before, `Interrupt` was hashed with 600 s; 0.164 resolves it to 1 s, so every Codex session
-stopped on "hooks need review" and, skipped, ran no hooks: no task, no reply, status from the
-title alone.
-- `projects={…trusted}` is passed for a worktree only when the project's main checkout is trusted
-  in that Codex home, or `trust_worktrees = true`.
+0.143.0 and 0.164.0 fixtures, and a `notify` that chains the user's own. A wrong hash is costly:
+hashing `Interrupt` with 600 s, which 0.164 resolves to 1 s, stopped every Codex session on "hooks
+need review" and, skipped, ran no hooks: no task, no reply, status from the title alone.
+- `SessionStart` and `Interrupt` → idle; `update_plan` calls → the session's steps. The knowledge
+  base's tools come through `-c mcp_servers.ptyro.…` (§25.9).
 - `on_title` reads the braille spinner (working). `on_screen` recognises the update prompt, the
   trust dialog and "hooks need review" (which also logs a doctor warning). `ready()` is the `›`
   input line.
-- Answers: `y` / `a` / Esc. Stop: Esc, then `/quit`. The conversation id is learned from
+- Answers: `y`, `a` (0.166 has `p` for "don't ask again" instead: read off the screen), Esc; the
+  trust question takes Enter and Esc. Stop: Esc if working, then `/quit`. The conversation id is learned from
   `SessionStart`.
 - **[unverified]** `PermissionRequest`'s payload is still uncaptured, so its mapping follows the
   docs and the fake agent. `Stop` and `notify` are captured (0.164.0, and 0.167.1 by `make
@@ -1810,9 +1786,7 @@ title alone.
 
 ### 8.5 Gemini CLI **[built M4, removed 2026-11-17]**
 
-Removed on 2026-11-17 (the pare-down): ptyro keeps the agents in use, Claude Code, Codex and
-OpenCode, and a fourth built-in (its extension, `GEMINI_CLI_HOME`, its ACP flags and chat policy)
-was much to carry for none. An `[agents.gemini]` with its own `command` still runs, as a generic agent (§8.7); one
+Removed on 2026-11-17: ptyro keeps the agents in use, and this one was much to carry for none. An `[agents.gemini]` with its own `command` still runs, as a generic agent (§8.7); one
 that names the built-in still loads, and starting it, or `ptyro doctor`, says it was removed and
 how to fix it (§8.6d). What was learned about Gemini CLI stays in §20.3 and §20.8.
 
@@ -1824,8 +1798,6 @@ how to fix it (§8.6d). What was learned about Gemini CLI stays in §20.3 and §
   `session.error`.
 - **Conversation id:** server-assigned (`ses_…`), learned from events.
 - **Resume:** `opencode --session <id>` (or `-c`).
-- **Server:** `opencode serve` + HTTP API (`POST /session/:id/prompt_async`,
-  `/permissions/:id`); structured sessions drove it until they were removed on 2026-12-08.
 
 **[built M4, not run against a real OpenCode yet]** Launch adds `--port <free
 port> --hostname 127.0.0.1` and `OPENCODE_SERVER_PASSWORD=<random>`. The daemon follows `GET
@@ -1833,7 +1805,8 @@ port> --hostname 127.0.0.1` and `OPENCODE_SERVER_PASSWORD=<random>`. The daemon 
 - `session.status` busy/retry/idle → working/working/idle;
 - `permission.asked`/`updated` → blocked, remembering the permission id;
 - `permission.replied` → working;
-- `session.error` → errored.
+- `session.error` → errored;
+- `session.idle` → idle and the turn's end.
 
 `ptyro answer` posts `once`/`always`/`reject` to `/session/:id/permissions/:permissionID`. The
 fake agent's `--as opencode` serves this API for the tests.
@@ -1940,7 +1913,6 @@ has the raw `model`); the web shows it in a session's card, its header pill and 
 A default agent (`[agents] default`) or `[agents.X] adapter` that names `gemini`
 still loads. Starting it fails with "Gemini CLI (gemini) is no longer built into
 ptyro (removed 2026-11-17): use claude, codex, agy or opencode, or give [agents.gemini] a command …".
-(`antigravity` was one too until 2026-12-08: it is `agy` again, §8.6b.)
 `ptyro doctor` reports each with its fix (`ptyro config set agents.default <a kept agent>`,
 `ptyro config rm agents gemini --yes`, `ptyro config unset
 agents.X.adapter`; a `chat.agent` goes with the retired `[chat]`, §13.8), which the TUI's health view runs on ⏎ and the web's Health page applies.
@@ -2014,13 +1986,13 @@ runs), so a restart integrates afresh:
 - `generic`: any user-defined agent command. Status from OSC 7501 (if the program speaks it),
   OSC 9 notifications, BEL, and the activity heuristic (§9.3).
 
-**[built M4]** `shell` sessions get working/idle from OSC 133 (C → working; D → idle with the exit code). OSC 133 A also ends any 7501 working/blocked records. For
+`shell` sessions get working/idle from OSC 133 (C → working; D → idle with the exit code). OSC 133 A also ends any 7501 working/blocked records. For
 `generic`, OSC 7501 from any program is trusted like any other emitter. 7501 `done` maps to
 `Done` (task complete), not `Idle`, because `done_means_idle` is false for generic tools.
 
 **[built UX1.4] An agent started by hand in a shell session.** Once a second, a live `shell`
 session's foreground process is matched against the agents (a configured agent's command, else
-a built-in's program: `claude`, `codex`, `opencode`). While one is in the foreground:
+a built-in's program: `claude`, `codex`, `agy`, `opencode`). While one is in the foreground:
 - `SessionInfo.inner_agent` names its adapter, and the TUI reads `zsh › claude ◌`, with a detail
   line `claude by hand, status off its screen`; the session isn't renamed.
 - What the shell said no longer holds (OSC 133 `C` was one long "working"): the engine forgets
@@ -2033,8 +2005,8 @@ a built-in's program: `claude`, `codex`, `opencode`). While one is in the foregr
   OSC 7501) still wins.
 - Once it exits, the engine forgets again, and the shell's own marks take over.
 
-**Adopt** (`ptyro adopt`, the TUI's `A`) was removed 2026-11-17: the owner declined a shell
-wrapper that would manage a hand-started agent, so it keeps its screen-read status.
+A hand-started agent is never taken over: the owner declined a shell wrapper that would manage one
+(`ptyro adopt` was removed 2026-11-17), so it keeps its screen-read status.
 
 ---
 
@@ -2044,16 +2016,21 @@ wrapper that would manage a hand-started agent, so it keeps its screen-read stat
 
 ```rust
 enum AgentStatus {
-    Unknown,                         // no signal yet / adapter has none
-    Starting,                        // spawned, not yet ready for input
-    Working { activity: Option<String> },        // "Bash: cargo test", "Editing src/x.rs"
-    Blocked { kind: BlockKind, detail: Option<String> }, // permission | question | auth | error-prompt
-    Idle,                            // turn finished, waiting for the next prompt
-    Done,                            // task reported complete (OSC 7501 done from a non-agent)
-    Errored { reason: ErrorReason, detail: Option<String> }, // rate_limit, auth, overloaded, ...
+    Unknown,   // no signal yet / adapter has none
+    Starting,  // spawned, not yet ready for input
+    Working,
+    Blocked,   // waiting on you
+    Idle,      // turn finished, waiting for the next prompt
+    Done,      // task reported complete (OSC 7501 done from a non-agent)
+    Errored,
 }
-struct StatusRecord { status: AgentStatus, confidence: Confidence /* high|medium|low */,
-                      source: SignalSource, since: Timestamp, progress: Option<u8> }
+struct StatusRecord {
+    status: AgentStatus,
+    kind: Option<String>,     // blocked: permission | question | auth; errored: rate_limit, overloaded, …
+    detail: Option<String>,   // "Bash: cargo test"
+    confidence: Confidence,   // high | medium | low
+    source: SignalSource, since_ms: u64, progress: Option<u8>,
+}
 ```
 
 Process state (§7.3) dominates: when the process exits, status is cleared.
@@ -2066,7 +2043,7 @@ Process state (§7.3) dominates: when the process exits, status is cleared.
 | 2 | Hooks (authoritative, carry conversation id) | high | Claude `PermissionRequest`, `Stop`, `StopFailure`; Codex `PermissionRequest`, `Stop`; OpenCode SSE |
 | 3 | OSC 7501 | high | Claude `state=blocked:kind=permission` |
 | 4 | Title parsing | medium | Codex spinner title |
-| 5 | Notifications (OSC 9/777/BEL) | low→medium | "waiting for input" |
+| 5 | Notifications (OSC 9/777/99) | low | "waiting for input" |
 | 6 | Activity heuristic | low | output in last 2 s ⇒ "active?"; quiet for 30 s after activity ⇒ "quiet" |
 
 Fusion rules:
@@ -2078,21 +2055,21 @@ Fusion rules:
 - Lower-confidence sources (4–6) only apply when no high-confidence source has spoken for
   `stale_after` (default 5 min), so a missed hook can't freeze the state forever.
 - `UserPromptSubmit`/`working` clears `Blocked` and `Idle`.
-- Every transition is persisted (`session_events`, §14.2) — powers timelines, metrics, and debugging
+- Every transition is persisted (`session_event`, §14.2) — powers timelines, metrics, and debugging
   of adapters ("why did it say blocked?" → `ptyro status --explain`).
 - Heuristic-only sessions show their status with a visible low-confidence marker (e.g. `◌`), never
   pretend certainty. **[decided]**
 
 ### 9.3 Activity heuristic (fallback only)
 
-Counts bytes written to the PTY by the child per 250 ms bucket, ignoring cursor-blink-only and
-spinner-only redraws (rows whose text didn't change). Derives `active` / `quiet`; never `blocked`.
+Once a second: output in the last 2 s reads as working, 30 s of quiet after a working it guessed
+itself as idle; never `blocked`. Only a read of 64 bytes or more that changed the screen counts as
+output, so a blinking cursor or a spinner's frame doesn't.
 
 ### 9.3b Turns **[built 2026-10-23]**
 
 A turn is what the agent did between a prompt and its answer. Its end runs the turn-end work:
-`turns` + 1 and the checkpoint (§15.6). (The `after_turn` script and the summary were removed
-2026-11-17.)
+`turns` + 1 and the checkpoint (§15.6).
 - **Agents with a turn-end signal** (every built-in adapter whose hooks are on): the turn ends at
   the agent's own end, `Signal::TurnEnd` (Claude's and Codex's `Stop`, Codex's `notify`,
   OpenCode's `session.idle`, OSC 7501 `done`). It counts once, and only if the session has worked since the
@@ -2100,19 +2077,18 @@ A turn is what the agent did between a prompt and its answer. Its end runs the t
   `done`) is one turn. Start-up noise is none: the output heuristic, or an agent's own
   "working" while it loads, followed by `SessionStart`'s idle. An end that arrives while the
   status still says working (OSC 7501 `done` before Claude's Stop hook has decided) counts when
-  the status moves to idle, so a Stop hook that bounces the turn keeps it open. A turn you
+  the status moves to idle, so a Stop hook of the user's own that bounces the turn keeps it open. A turn you
   interrupt has no end and runs on into the next one.
 - **Everything else** (a generic program, a shell, an agent with `hooks = false`): every
   working → idle or done is a turn, as before.
 
-Before this rule, every working → idle counted. A Codex 0.164 session counted three turns for
-its first prompt.
+Counting every working → idle instead gave a Codex 0.164 session three turns for its first prompt.
 
 ### 9.4 Attention
 
 - A session gains **attention** when it transitions to `Blocked`, `Idle` (after `Working` for
   ≥ `min_work` = 10 s), `Errored`, `Done`, or `Exited`, **unless** it is currently displayed in the
-  focused pane of any controller client.
+  focused pane of a client whose terminal has focus.
 - Cleared when the session is focused, or via `ClearAttention`.
 - Ordering for "jump to next attention": `Blocked` > `Errored` > `Done` > `Idle` > `Exited`, oldest
   first within a class.
@@ -2121,12 +2097,12 @@ its first prompt.
 
 - Every attention-raising transition and every OSC 9/777/99 message from a child sets the
   session's **attention** (§9.4), which its row shows until you look, and goes to the notifier.
-  Nothing keeps a history of them: the inbox (a list of what wanted you) was removed on
-  2026-11-17, because "needs you" lives on session rows and in notifications.
-- Delivery channels (per category, configurable, with per-project and per-session mute and quiet
-  hours): bell, OSC 9 / OSC 777 to the controlling client's outer terminal
-  (wrapped in tmux DCS passthrough when the client runs inside tmux), native desktop notification
-  (`notify-rust`, optional feature), and later push to paired phones (§16).
+  Nothing keeps a history of them (the inbox was removed on 2026-11-17): "needs you" lives on
+  session rows and in notifications.
+- Delivery channels (configurable, with quiet hours and a mute per session, project or
+  workspace): bell, OSC 9 / OSC 777 to the controlling client's outer terminal
+  (wrapped in tmux DCS passthrough when the client runs inside tmux), native desktop notification,
+  sinks (ntfy, Slack, …; §9.7), and push to paired phones (§16).
 - Messages carry real context: `brisk-rook (myrepo) wants permission: Bash(npm install)` rather than
   "waiting for input".
 - Rate limit: coalesce per session per 10 s.
@@ -2134,11 +2110,10 @@ its first prompt.
 
 ### 9.6 Workspace-scoped attention **[decided]**
 
-Every session has a **home workspace**: the one it was created from in the TUI. For CLI spawns it is
-`--workspace`, else the only workspace containing its project, else the controlling TUI's current
-workspace, else `main`.
+Every session has a **home workspace**: the one asked for (the TUI and the web say the one shown,
+the CLI `--workspace`), else the first workspace listing its project, else `main`.
 
-- Per workspace, `notify = "all" | "badge" | "mute"`, plus optional `quiet_hours`:
+- Per workspace, `notify = "all" | "badge" | "mute"`:
   - `all`: the channels of §9.5;
   - `badge`: the row and a status-bar counter only; no bell, OSC, desktop or push,
     except kinds listed in `breakthrough` (default `["blocked"]`, since a blocked agent is wasting
@@ -2187,21 +2162,19 @@ conformance`):
 - **Effective status** is the most urgent record (blocked > error > working > done > idle; the
   newest among equals). Child records become `+N` child rows.
 - OSC 21337 (iTerm2's foreign status) is accepted at low confidence. `AgentStatus::parse`
-  also maps tuios's and herdr's state names (`needs_input`, `errored`, `busy`, …). (`ptyro
-  report`, which took them from a program in a session, was removed 2026-11-17: a program speaks
-  OSC 7501.)
+  also maps tuios's and herdr's state names (`needs_input`, `errored`, `busy`, …).
 
-**Attention** (§9.4) as specified, plus:
+**Attention** (§9.4), in detail:
 - A session is *watched* only in a focused pane of a client whose outer terminal has focus.
   Switching away from the terminal lets a blocked agent notify.
 - `Idle` raises attention only after a *reliable* `Working` (confidence above low) that lasted
   `min_work`, so a heuristic blip never pings.
 - Attention clears on focus, on `Working`,
   and on `ptyro answer`. `Working` clears only what is about the agent's own state (blocked,
-  errored, done, idle, exited); a notification (a reviewer's question) stays until you look [fixed 2026-11-01: typing a review comment into the agent used to wipe
-  the question raised in the same poll].
+  errored, done, idle, exited); a notification (a reviewer's question) stays until you look: typing something else into the agent mustn't wipe a question raised in the
+  same moment.
 - A new attention less urgent than one still pending leaves the session's attention as it is, but
-  still goes to the notifier [fixed 2026-11-01: it used to be dropped].
+  still goes to the notifier.
 - Prompt delivery that gave up raises a `notification` attention.
 
 **Notifier** (`notifier.rs`):
@@ -2232,16 +2205,13 @@ conformance`):
   the cost.
 - **Codex:** opt-in (`[agents.codex] usage = true`). A side `codex app-server` per Codex home
   answers `account/rateLimits/read` and pushes `account/rateLimits/updated`.
+- **Antigravity:** `agy usage --json`, on unless `[agents.agy] usage = false` (§8.6b).
 - A `StopFailure(rate_limit)` marks the profile rate-limited until the window resets.
 - Shown per profile in the sidebar title, the status bar and `ptyro usage`; `ptyro usage` adds
   `ccusage` daily totals when it's installed.
 
-**`after_turn`:** removed 2026-11-17 (the pare-down); an agent's own hooks can run a step after
-each turn. `[scripts] after_turn` and `[agents.<name>] after_turn` are retired keys
-(§13.8).
-
-**Workspace scope** (§9.6) is implemented: `notify`, `breakthrough`, the `attention.scope`
-modes and other-workspace badges.
+ptyro runs no step of its own after a turn (`after_turn` is a retired key, §13.8): an agent's own
+hooks can.
 
 ---
 
