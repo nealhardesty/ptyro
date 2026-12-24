@@ -3,24 +3,13 @@
 
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::process::{Child, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use ptyro_testkit::TempDaemon;
 
-const BIN: &str = env!("CARGO_BIN_EXE_ptyro");
-
-struct Serve {
-    child: Child,
-    port: u16,
-}
-
-impl Drop for Serve {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
+mod common;
+use common::{BIN, Serve};
 
 fn serve(d: &TempDaemon, env: &[(&str, &str)]) -> Serve {
     // Held until the instant before `serve` wants it.

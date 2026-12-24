@@ -4,7 +4,6 @@
 //! leaks in.
 
 use std::path::{Path, PathBuf};
-use std::process::Output;
 use std::time::{Duration, Instant};
 
 use ptyro_client::Client;
@@ -14,15 +13,12 @@ use ptyro_core::model::{RemoveOpts, WorktreeInfo, WorktreeSpec, WorktreeState};
 use ptyro_core::session::{SessionInfo, SpawnSpec};
 use ptyro_protocol::{Reply, Request};
 use ptyro_testkit::TempDaemon;
-use ptyro_testkit::headless::{Report, Script};
+use ptyro_testkit::headless::Script;
 
-const BIN: &str = env!("CARGO_BIN_EXE_ptyro");
+mod common;
+use common::{BIN, Drive, World, run};
+
 const WAIT: Duration = Duration::from_secs(15);
-
-struct World {
-    home: tempfile::TempDir,
-    d: TempDaemon,
-}
 
 impl World {
     fn new(config: &str) -> Self {
@@ -47,24 +43,6 @@ impl World {
         Self { home, d }
     }
 
-    fn home(&self) -> PathBuf {
-        ptyro_core::os::canonicalize(self.home.path()).unwrap()
-    }
-
-    fn git(&self, dir: &Path, args: &[&str]) -> String {
-        let out = std::process::Command::new("git")
-            .arg("-C")
-            .arg(dir)
-            .args(args)
-            .env("HOME", self.home())
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env_remove("GIT_DIR")
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
-        String::from_utf8_lossy(&out.stdout).into_owned()
-    }
-
     /// A repo cloned from a bare "remote", with one pushed commit.
     fn repo(&self, name: &str, files: &[(&str, &str)]) -> PathBuf {
         let h = self.home();
@@ -82,10 +60,6 @@ impl World {
         self.git(&root, &["push", "-q", "origin", "main"]);
         self.git(&root, &["remote", "set-head", "origin", "main"]);
         root
-    }
-
-    fn cli(&self, args: &[&str]) -> Output {
-        self.d.cmd().args(args).env("HOME", self.home()).current_dir(self.home()).output().unwrap()
     }
 
     /// The TUI, inside the headless emulator.
@@ -832,10 +806,6 @@ async fn removals_ask_first_and_project_rm_can_let_sessions_go() {
     };
     assert!(info.state.is_live() && info.project.is_none(), "it runs on, outside: {info:?}");
     assert_eq!(info.name, free);
-}
-
-async fn run(s: Script) -> Report {
-    ptyro_testkit::headless::run(s).await.expect("headless run")
 }
 
 #[tokio::test]

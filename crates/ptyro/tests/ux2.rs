@@ -2,20 +2,15 @@
 //! follows its work to done: uncommitted, committed and not pushed, pushed (a quiet `✓ pushed`),
 //! and an unpushed commit on top of an upstream. Real daemon, real git, a bare "remote".
 
-use std::path::{Path, PathBuf};
-use std::process::Output;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use ptyro_testkit::TempDaemon;
 use ptyro_testkit::headless::Script;
 use serde_json::Value;
 
-const BIN: &str = env!("CARGO_BIN_EXE_ptyro");
-
-struct World {
-    home: tempfile::TempDir,
-    d: TempDaemon,
-}
+mod common;
+use common::{BIN, Drive, World};
 
 impl World {
     fn new(config: &str) -> Self {
@@ -32,24 +27,6 @@ impl World {
         Self { home, d }
     }
 
-    fn home(&self) -> PathBuf {
-        ptyro_core::os::canonicalize(self.home.path()).unwrap()
-    }
-
-    fn git(&self, dir: &Path, args: &[&str]) -> String {
-        let out = std::process::Command::new("git")
-            .arg("-C")
-            .arg(dir)
-            .args(args)
-            .env("HOME", self.home())
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env_remove("GIT_DIR")
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
-        String::from_utf8_lossy(&out.stdout).into_owned()
-    }
-
     fn repo(&self, name: &str) -> PathBuf {
         let h = self.home();
         self.git(&h, &["init", "-q", "--bare", &format!("{name}.git")]);
@@ -61,10 +38,6 @@ impl World {
         self.git(&root, &["push", "-q", "origin", "main"]);
         self.git(&root, &["remote", "set-head", "origin", "main"]);
         root
-    }
-
-    fn cli(&self, args: &[&str]) -> Output {
-        self.d.cmd().args(args).env("HOME", self.home()).current_dir(self.home()).output().unwrap()
     }
 
     fn ok(&self, args: &[&str]) -> String {

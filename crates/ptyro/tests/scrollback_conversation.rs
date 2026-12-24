@@ -11,7 +11,7 @@
 
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use ptyro_client::Client;
@@ -21,6 +21,8 @@ use ptyro_core::screen::{ScrollbackDoc, ScrollbackSource, ScrollbackView};
 use ptyro_core::session::SpawnSpec;
 use ptyro_protocol::{Reply, Request};
 
+mod common;
+use common::Serve;
 mod kbkit;
 use kbkit::*;
 
@@ -265,18 +267,6 @@ async fn the_cli_reads_the_conversation_and_says_its_source() {
 }
 
 // ── A paired device ─────────────────────────────────────────────────────────────────────────
-
-struct Serve {
-    child: Child,
-    port: u16,
-}
-
-impl Drop for Serve {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
 
 fn http(port: u16, req: &str) -> String {
     let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();

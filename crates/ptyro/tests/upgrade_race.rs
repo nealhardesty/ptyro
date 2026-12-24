@@ -2,20 +2,16 @@
 //! take seconds): the upgrade waits for the launch, the new session is in the new daemon, and no
 //! second daemon is left behind. And a rolled-back upgrade does not stop the next one.
 
-use std::path::PathBuf;
-use std::process::{Output, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use ptyro_testkit::TempDaemon;
 use serde_json::Value;
 
-const BIN: &str = env!("CARGO_BIN_EXE_ptyro");
-const WAIT: Duration = Duration::from_secs(30);
+mod common;
+use common::{BIN, World};
 
-struct World {
-    home: tempfile::TempDir,
-    d: TempDaemon,
-}
+const WAIT: Duration = Duration::from_secs(30);
 
 impl World {
     fn new(extra: &str, daemon_env: &[(&str, &str)]) -> Self {
@@ -25,14 +21,6 @@ impl World {
         env.extend_from_slice(daemon_env);
         let d = TempDaemon::start_with(BIN, &env, Some(extra)).unwrap();
         Self { home, d }
-    }
-
-    fn home(&self) -> PathBuf {
-        ptyro_core::os::canonicalize(self.home.path()).unwrap()
-    }
-
-    fn cli(&self, args: &[&str]) -> Output {
-        self.d.cmd().args(args).env("HOME", self.home()).current_dir(self.home()).output().unwrap()
     }
 
     fn json(&self, args: &[&str]) -> Value {

@@ -4,7 +4,7 @@
 //! daemon's `SetupPlan` / `SetupRun` (for the web) run the same engine. The plan's own logic is
 //! unit-tested in `ptyro_agents::setup`.
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
@@ -13,12 +13,8 @@ use ptyro_protocol::{ClientMsg, DomainEvent, Reply, Request, ServerMsg};
 use ptyro_testkit::TempDaemon;
 use serde_json::{Value, json};
 
-const BIN: &str = env!("CARGO_BIN_EXE_ptyro");
-
-/// A fake machine: a ptyro home, a `$HOME`, and the fake's directory with its `world.json`.
-struct Machine {
-    dir: tempfile::TempDir,
-}
+mod common;
+use common::{BIN, Machine, fed, text};
 
 impl Machine {
     fn new(world: Value) -> Self {
@@ -28,10 +24,6 @@ impl Machine {
         }
         std::fs::write(dir.path().join("fake/world.json"), world.to_string()).unwrap();
         Self { dir }
-    }
-
-    fn fake(&self) -> PathBuf {
-        self.dir.path().join("fake")
     }
 
     fn home(&self) -> PathBuf {
@@ -55,15 +47,7 @@ impl Machine {
 
     /// Run with `input` on stdin.
     fn run(&self, args: &[&str], input: &str) -> Output {
-        let mut child = self
-            .cmd(args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
-        child.wait_with_output().unwrap()
+        fed(self.cmd(args), input)
     }
 
     fn calls(&self) -> Vec<String> {
@@ -77,10 +61,6 @@ impl Machine {
     fn installed(&self, id: &str) -> Option<String> {
         std::fs::read_to_string(self.fake().join("installed").join(id)).ok()
     }
-}
-
-fn text(o: &Output) -> String {
-    format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr))
 }
 
 /// A fresh Linux machine with apt and sudo (no password asked: `ready`).

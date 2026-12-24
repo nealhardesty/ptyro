@@ -7,7 +7,7 @@
 //! reaches the network or installs anything real.
 
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
@@ -16,11 +16,8 @@ use ptyro_protocol::{ClientMsg, DomainEvent, Reply, Request, ServerMsg};
 use ptyro_testkit::TempDaemon;
 use serde_json::{Value, json};
 
-const BIN: &str = env!("CARGO_BIN_EXE_ptyro");
-
-struct Machine {
-    dir: tempfile::TempDir,
-}
+mod common;
+use common::{BIN, Machine, text};
 
 impl Machine {
     /// Linux with Codex 0.162.1 installed through npm, logged in already; a move's new copy
@@ -43,10 +40,6 @@ impl Machine {
         }
         std::fs::write(dir.path().join("fake/world.json"), world.to_string()).unwrap();
         Self { dir }
-    }
-
-    fn fake(&self) -> PathBuf {
-        self.dir.path().join("fake")
     }
 
     fn paths(&self) -> ptyro_core::paths::Paths {
@@ -114,10 +107,6 @@ impl Machine {
 
 fn lines(file: &Path) -> Vec<String> {
     std::fs::read_to_string(file).unwrap_or_default().lines().map(str::to_owned).collect()
-}
-
-fn text(o: &Output) -> String {
-    format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr))
 }
 
 const INSTALL: &str = "install codex via vendor admin=false";
