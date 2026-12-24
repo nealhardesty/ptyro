@@ -5528,7 +5528,7 @@ CI runs on GitHub Actions (below) and only ever calls make targets.
   (with Node installed and `PTYRO_REQUIRE_NODE=1`, so the web app's logic tests can't be skipped),
   `wsl`, `msrv` (the oldest compiler `rust-version` claims), `fuzz-smoke`, `web` (`make web-check
   web-test`, then `make web-e2e`), `deny` (`make tools deny`: licences, advisories, bans, sources)
-  and `installer`. `make ci` runs it all here. `make check` is `fmt-check lint doc lock-check
+  and `installer`. `make ci` runs them here, all but `wsl` and `brew-check`. `make check` is `fmt-check lint doc lock-check
   ratchet test smoke`: rustdoc warnings and an out-of-date `Cargo.lock` fail, and so does a crate
   gaining `unwrap()`/`expect()` in non-test code beyond `scripts/unwrap-baseline.txt` (`make
   ratchet`; the count only goes down).
