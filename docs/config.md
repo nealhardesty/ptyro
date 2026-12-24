@@ -125,7 +125,7 @@ hibernate_after = "2h"                    # stop when idle and unwatched this lo
 # default = true                          # the older way to pick the default agent; `[agents] default` wins
 
 [agents.codex]
-# trust_worktrees = true                  # Codex: trust new worktrees of projects you trusted (default false)
+# trust_worktrees = true                  # Codex and Antigravity: trust new worktrees of projects you trusted (default false)
 
 [agents.claude-work]
 adapter = "claude"                        # any name, any wrapper: still gets Claude's integration
