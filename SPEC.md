@@ -11345,84 +11345,160 @@ Chats were never copied into `kb.db`: search read `chat.db` beside it (§22).
   may see.
 - **Not read:** web pages, PDFs, Office files, images (§25.18).
 
-#### 25.6.4 Notes (KB2; built 2026-11-20: what differs is in §25's "As built" list)
+#### 25.6.4 Notes
 
 A note is a small Markdown file about one thing: a decision, a fact, a how-to, a gotcha. Notes
 are the only part of the knowledge base that someone *writes*, so they rank first (§25.8).
+(`ptyro_core::kb::note`, `crates/ptyro-daemon/src/kb/notes.rs`.)
 
 - **Who writes them.** You: `ptyro kb note`, `n` in the Library, the web's New note, or any
   editor in the folder. An agent: the `remember` tool (§25.9), from its terminal session.
-- **The file.** Plain Markdown. The title is its first heading, else its first line. An optional
-  header between `---` lines carries what ptyro adds when it writes one: `by` (you, or
-  `claude@work`), `session` (the session that wrote it, as an address), `tags`,
-  `sources` (addresses it rests on), `created`, `updated`, `replaces`. A file with no header is
-  as good as any other. The folder gives the profile and the project (§25.4).
-- **Watched.** The daemon watches the notes folder (`notify`, as it watches config) and indexes
-  a changed file within a second or two; `kb sync` reads them all. *As built*: one pass
-  (`kb_notes_sync`) for the watcher, the start and `kb sync`; a moved or deleted folder is
-  found by it too.
-- **Replacing, not editing in place, for agents.** `remember` with `replaces` writes the new
-  note and marks the old one `superseded` (kept on disk, in `_old/`, out of search). An agent
-  never deletes or overwrites a note. You edit and delete freely.
-- **Limits.** A note an agent writes is at most 8 KiB, and a session writes at most 20 a day
-  (a runaway loop then gets an error that says so). `kb.remember = false` takes the tool away
-  (and the daemon refuses a note from an agent whatever it was given).
+- **The file.** Plain Markdown. The title is its first heading, else its first line (80
+  characters). An optional header between `---` lines carries what ptyro adds when it writes one:
+  `by` (you, or `claude@work`), `session` (the session that wrote it; a private one is `a private
+  session`), `tags`, `created`, `replaces` (the old note's URI). `sources` and `updated` are read
+  and never written (a file's own time is when it changed). A file with no header is as good as
+  any other. The header is not text: it is taken off before the note is cut; the title is the
+  name every piece's heading path starts with, and the tags are a last line of the text (`tags:
+  a, b`), so they are found. A note's file name, and so its address, is made from its title *as
+  stored* (redacted).
+- **The folder says whose it is and what it is about** (§25.4). A note you write without naming a
+  profile belongs to every profile: its item's `profile` is NULL and it lives under `_all/`, as
+  its URI does (`note://_all/_global/x`; a profile can't be told from it only if it is itself
+  called `_all`). A folder named for a profile that isn't in the config is not read, and `ptyro
+  kb` says why.
+- **The files are the truth, and one function makes the index agree with them**
+  (`Daemon::kb_notes_sync`): every note whose time or size is not what its item's cursor says is
+  read through the one way in, and an item whose file is gone is deleted. It runs at the
+  daemon's start, when the folder changes (watched with `notify`, 500 ms of quiet), when the
+  settings change, and on `kb sync`. A file ptyro writes is indexed at once, in the request. The
+  watcher goes by an event's kind, not by what its path is: a folder moved in whole is one event,
+  of a folder, and its notes are read; an open (which reading the folder is, where opens are
+  reported) never counts.
+- **Who wrote a note read from a file is what its header says** (`by`: absent or `you` is you,
+  anything else an agent of that name), since after a rebuild of `kb.db` there is nothing else to
+  ask. When ptyro *writes* a note the header is the daemon's word, from the caller's process
+  (§17): a request from inside an agent's session is that agent's, whether it came through
+  `remember` or the agent ran `ptyro kb note`. The folder is trusted as you are: a program that
+  can write files there can write `by: you`, as it could edit `kb.db`.
+- **An agent's words are redacted before they are a file** (header, title, tags and text), and a
+  note with more than 25 hits is refused. A note you write is your file as you wrote it; its
+  *index* is redacted like everything else, and a file with more than 25 hits is not indexed
+  (named in `ptyro kb`; what the index held of it before goes, so nothing stale is found). **The
+  never list is not asked about a note**: `credentials-rotation.md` is a note like any other.
+  `kb.max_file` is.
+- **Replacing, not editing in place, for agents.** `remember` with `replaces` writes the new note
+  first, then moves the old file to `_old/` beside it (kept, never read: only files directly in a
+  project's folder are notes) and deletes its item. An agent may replace any note it can see, one
+  of no profile too: nothing is lost, the file is aside. It never deletes or overwrites a note.
+  You edit and delete freely.
+- **A note edited from a copy is not written over what changed meanwhile.** `KbNoteText.version`
+  names the text that was read; `KbNote{addr, base}` is refused with `conflict` when the file is
+  no longer that text (or is gone). `kb show REF --open` then keeps what you wrote in a file and
+  says where; the web's editor follows the file while nothing was typed, and with edits says the
+  note changed and lets you load it or keep yours.
+- **Limits**, held by the daemon by the caller's session, for `remember` and for `ptyro kb note`
+  run by an agent alike: 8 KiB of text, and 20 notes a session a UTC day (a runaway loop then
+  gets an error that says so; counted in memory, so a daemon restart forgets the count).
+  `kb.remember = false` takes the tool away and refuses a note from an agent.
+- **A note's `item.session` is the session that wrote it**, and a note is the one thing a session
+  is shown of itself: the wall hides a session's own *session item* from it, not the notes it
+  wrote there. **A workspace is not in the file**, so under `kb.scope = "workspace"` an agent's
+  note is seen in the workspace it was written in for as long as `kb.db` is not rebuilt; a note
+  you write has none and is hidden there, as every item of no workspace is (§25.9).
+- **Not built**: notes on a linked machine are searched and read there, but written, listed,
+  edited and synced only on the machine asked; a note's hit opens the editor at its top, not at
+  the piece. **Unverified**: the real Claude Code and Codex calling `remember` (`make verify-kb
+  ARGS=--built` checks that they are given the tool, and never calls it).
 - **Not the scratchpad** (NOTE1, removed 2026-11-17): that was one file you typed into, opened
-  by a key. Notes are many, mostly written by agents, and found by search.
-- This supersedes R-ORC-20's `decisions` log and R-CHAT-16's per-workspace memory.
+  by a key. Notes are many, mostly written by agents, and found by search. This supersedes
+  R-ORC-20's `decisions` log and R-CHAT-16's per-workspace memory.
 
-#### 25.6.5 Shells **[built 2026-11-20, KB4]**
+#### 25.6.5 Shells
 
 The debatable source (owner, 2026-11-19), so the one that keeps least and whose every switch
 is in plain sight. Only shell sessions (the quick terminal, SHELLS, a `shell` session): a
-command an *agent* runs is in its transcript's tool titles.
+command an *agent* runs is in its transcript's tool titles. (`ptyro_core::kb::shell`,
+`ptyro_term::capture`, `crates/ptyro-daemon/src/kb/shells.rs`.)
 
 - **Commands** (`kb.shell = "commands"`, as it comes): when a command ends in a shell session
   (OSC 133 `D`, from ptyro's shell integration, §8.7) its session hands the daemon the line
-  the `C` mark carried (as typed, at most 4 KiB), the folder the shell was in, when it started
-  and ended, and its exit code (`Feed::Ran`, `Daemon::kb_shell_ran`). It becomes a `command`
-  chunk of that shell's item for the **local** day, `shell://<session id>/<YYYY-MM-DD>`: `$
-  <line>`, under a heading that says where and how it ran, with `cwd`, `exit`, `ms` and
-  `count` in `meta`. The item is the user's (`writer = user`), stamped with the shell's
-  profile, project, workspace, worktree and session, titled `<the shell's name> ·
-  <day>`. A command with no line (a shell with no integration, a `C` mark without `cmdline`)
-  is not kept.
+  the `C` mark carried, the folder the shell was in, when it started and ended, and its exit
+  code (`Feed::Ran`, `Daemon::kb_shell_ran`). It becomes a `command` chunk of that shell's item
+  for the **local** day, `shell://<session id>/<YYYY-MM-DD>`: `$ <line>`, under a heading that
+  says where and how it ran (`in /repo · exit 2 · took 12s · 3 times`: every reader shows a
+  heading, and the folder's words find the command), with `cwd`, `exit`, `ms` and `count` in
+  `meta`. The item is the user's (`writer = user`), stamped with the shell's profile, project,
+  workspace, worktree and session, titled `<the shell's name> · <day>`.
+  - **The line comes from the `C` mark itself** (`Meta.command_line`, at most 4 KiB; ptyro's
+    snippets send 2,000 characters), not from `SessionInfo.command`, which is cut to 200 for a
+    list. A space before it survives: that space is how a command is kept out. A command with no
+    line (a shell with no integration, a `C` mark without `cmdline`) is not kept.
+  - **bash says which commands its history skipped.** Its snippet reads the line from `history
+    1`; a command that `HISTCONTROL` kept out (`ignorespace`, `ignoredups`) leaves the *previous*
+    line there, which would be taken for it. So the snippet remembers the history's last line at
+    each prompt and sends an unchanged one with a space before it: never kept. The cost: under
+    `ignoredups` a repeated command is not counted in bash.
   - **Never kept** (`kb::shell::left_out`), and not named in `ptyro kb status` either: one
-    that starts with a space; the trivial ones by their first word (`kb.shell_skip`: `ls cd
-    pwd clear exit ll la fg bg history`); one that names a path on the never list (§25.7,
-    `kb.exclude`), or that **ran in a folder on it** (`cd ~/.ssh; cat config`: the list is
-    asked of the shell's folder, and of each word as a path from there;
-    `kb::shell::left_out`).
+    that starts with a space; the trivial ones by their first word (`kb.shell_skip`); one that
+    names a path on the never list (§25.7, `kb.exclude`), or that **ran in a folder on it** (`cd
+    ~/.ssh; cat config`). The list is asked of the shell's folder, and of any word of the line
+    (split at blanks, quotes and shell punctuation) as a path from there: `cat .env` and `scp
+    host:.netrc .` keep neither the line nor its output.
   - **The same line in the same folder on the same day is one chunk with a count**, so a
-    hundred `make test` are one row.
-  - **Its own secrets are taken out first** (`kb::shell::hide`, "As built"), then §25.7's
-    rules like everything else.
+    hundred `make test` are one row. The chunk's anchor is a hash of the folder and the
+    *redacted* line, so it says nothing of a secret, and the same request with another token is
+    the same row. A repeat's output replaces the one before it; a repeat that printed nothing
+    leaves none.
+  - **A command line has secrets in shapes §25.7's rules don't know**, so it has rules of its
+    own, applied before them (`kb::shell::hide`): the value of a variable or a flag whose name
+    has a part ending in `password`, `passwd`, `passphrase`, `pass`, `pw`, `secret`, `token`,
+    `key`, `apikey`, `auth` or `credential(s)` (`export FOO_KEY=…`, `--api-key=…`, `--password
+    …`); `-p…` written against `mysql`, `mysqldump`, `mysqladmin`, `mariadb`, `mariadb-dump`;
+    `-p …` of `sshpass`, `docker`, `podman`, `helm`, `mongosh`, `mongo`, `smbclient`; `redis-cli
+    -a`; the password after `curl -u user:` (and `wget`'s). What stands for a value (`$TOKEN`,
+    `$(…)`) stays.
 - **Output** (`kb.shell = "output"`, **off unless chosen**, owner 2026-11-19): what the
-  command printed between its `C` and its `D`, as plain text (`ptyro_term::capture`).
-  - Kept: the first 2 KiB and the last 6 KiB, whole lines, with `… N lines left out …`
-    between; a line is at most 1 KiB.
+  command printed between its `C` and its `D`, as plain text.
+  - **Collected from the stream, not read back from the grid**: `C`, the output and `D` often
+    arrive in one read, the grid's marks are the prompt's, and scrollback is finite.
+    `ptyro_term::capture::Capture` takes the bytes as the emulator is fed them, drops the escape
+    sequences, and lets a line that writes itself over (`\r`) end as its last state. Kept: the
+    first 2 KiB and the last 6 KiB, whole lines, with `… N lines left out …` between; a line is
+    at most 1 KiB. It is switched on in a shell's emulator only while the setting is `output`,
+    the knowledge base is on, and the shell is neither private nor unrecorded
+    (`IoControl.kb_output`, `Daemon::kb_output_switch`); otherwise nothing is collected at all.
   - Never: a command that used the alternate screen or sent the cursor to a place on the
-    screen (an editor, a pager, `htop`); **a command that was typed into while it ran** (a
-    password prompt, a REPL, `ssh`, an installer's questions: what it shows holds what was
-    typed, echoed or not; `Meta.command_no_output`, set by any input but Ctrl-C, Ctrl-D,
-    Ctrl-Z and Ctrl-\, so an interrupted build keeps what it printed; the command's `C`
-    mark resets it, so input that went on past an Enter in the same write, which reaches the
-    shell before that mark, is carried over it, `Meta.command_typed_ahead`. An answer typed
-    by hand as its own write in the instant between the Enter and the mark is not seen
-    [open]); an agent started by
-    hand; a private or an unrecorded shell; a command the rules above keep out. What is
-    typed where nothing is echoed was never printed, so it is in no output by itself; the
-    rule above is for what *is* echoed.
-  - Stored as `output` chunks beside its command (the same anchor), redacted like everything
-    else, searched by words only, ranked last, and deleted after `kb.shell_output_days` (30;
-    0: as long as its command) in the daily pass (`Daemon::kb_shell_output_pass`).
-  - It is collected only while the setting is on. This is the one place terminal contents
-    reach a database, which is why it is its own word of the setting, says so in its help,
-    and is asked about before the web switches it on.
+    screen (`CSI H`, `CSI f`: an editor, a pager, `htop`, `watch`, `clear`); **a command that was
+    typed into while it ran** (a password prompt, a REPL, `ssh`, an installer's questions: what
+    it shows holds what was typed, echoed or not; `Meta.command_no_output`, set by any input but
+    Ctrl-C, Ctrl-D, Ctrl-Z and Ctrl-\, so an interrupted build keeps what it printed). The
+    command's `C` mark resets it, so input that went on past an Enter in the same write (`sudo
+    x⏎password⏎`, pasted), which reaches the shell before that mark, is carried over it
+    (`Meta.command_typed_ahead`). An answer typed by hand as its own write in the instant between
+    the Enter and the mark is not seen [open]. Type-ahead for the next command counts too, which
+    errs on the side of keeping less. Never either: an agent started by hand (`claude`, `codex`:
+    by the command's first word, and by the foreground process the daemon already watches); a
+    private or an unrecorded shell; a command the rules above keep out.
+  - Stored as `output` chunks beside its command (the same anchor; its heading is the command),
+    redacted like everything else, searched by words only, ranked last, and deleted after
+    `kb.shell_output_days` (30; 0: as long as its command) in the daily pass
+    (`Daemon::kb_shell_output_pass`).
+  - This is the one place terminal contents reach a database, which is why it is its own word of
+    the setting, says so in its help, and is asked about before the Library or the web's settings
+    switch it on.
 - **`off`** keeps neither, and the gate refuses what still arrives (`Skip::ShellsOff`). What
   was kept stays until it is forgotten.
+- **Forgetting**: a day's item is forgotten like any item (its URI's tombstone keeps the rest of
+  that day out; the next day is kept again). `kb forget --session` on a shell forgets every day
+  and makes it private.
+- **Not built**: a per-shell capture option or a per-project one of its own (a shell's switch is
+  Private; a project's `[knowledge] enabled = false` keeps its shells' commands out with
+  everything else of it); the output of a command that spans a live upgrade (its line is kept).
+  **[verified 2026-11-20, macOS: bash 3.2.57, zsh 5.9; fish, pwsh and bash ≥ 4.4's `PS0` path
+  unverified]**.
 
-#### 25.6.6 GitHub accounts **[built 2026-12-14, KB6.2; protocol 1.69]**
+#### 25.6.6 GitHub accounts **[KB6.2; protocol 1.69]**
 
 A GitHub user's or organization's repositories, read without cloning them by hand (R-KB-15,
 from orch's repository sources).
@@ -11498,15 +11574,12 @@ from orch's repository sources).
 
 Redaction runs inside the ingest function, before chunking, so no source can skip it.
 
-- **Rules** (`ptyro_core::kb::redact`, grown from the title redactor,
-  `crates/ptyro-daemon/src/redact.rs`):
-  - the **exact values of the profile's secrets**, replaced by `<secret:NAME>`, as titles do;
-  - known credential shapes: token prefixes (`sk-`, `ghp_`, `gho_`, `github_pat_`, `xox?-`,
-    `AKIA`, `AIza`, `glpat-`, …), a JWT, a PEM block (the whole block), the word after `Bearer`,
-    the value in `password=`, `token=`, `secret=`, `api_key=` and their `:` and JSON forms, and
-    the password in a URL (`https://user:…@`);
-  - your own patterns, `kb.redact` (regexes).
-- **The rules as built** (KB1.3; one expression walked once, then your patterns):
+- **The rules** (`ptyro_core::kb::redact`; one expression walked once, then your own patterns,
+  `kb.redact`, regexes):
+  - **The exact values of the profile's secrets** (of four characters or more;
+    `crates/ptyro-daemon/src/redact.rs`), replaced by `<secret:NAME>`, the longest first (one
+    that holds another is replaced whole). A source of no profile is redacted with every
+    profile's values (§25.5).
   - **Token shapes**: `sk-`, `sk_live_`, `rk_live_`, `ghp_`, `gho_`, `ghs_`, `ghu_`, `ghr_`,
     `github_pat_`, `glpat-`, `xox[abposr]-`, `AKIA`, `ASIA`, `AIza`, of 16 characters or more
     with a digit in them; a JWT (`eyJ….eyJ….…`); a PEM block of any kind, and one that is cut
@@ -11525,24 +11598,21 @@ Redaction runs inside the ingest function, before chunking, so no source can ski
     part of a path.
   - **Never touched**: `<secret:NAME>`, `<redacted>`, and what stands for a value (`$TOKEN`,
     `${{ secrets.X }}`, `<your token>`, `{token}`, `%s`). Redacting twice changes nothing.
-  - **The strict rules** (`Redactor::strict`, the same code; a chat's titler's until chats were
-    removed, 2026-12-08) are stricter: any long mixed run, any key with the word anywhere in it
-    (the same words as above, from one list), any word after `Bearer`.
-  - **The profile's exact values** are replaced longest first (one that holds another is
-    replaced whole). **A source of no profile** is redacted with every profile's values.
   - **What is redacted**: every chunk's text and heading, the item's title, and the name a
     document's headings start with (a note's title). Not a file's path: it is what the item
     is.
   - **Cost** [measured 2026-11-19, `make bench-kb-redact`, an M4 Pro]: 4.7 ms for 1 MiB of
     ordinary text and code (63 ms in a debug build).
-- **A file with more than 25 hits is skipped whole**: it is probably a keystore or a fixture of
-  credentials, and its path is named in `ptyro kb status`. *As built*: so is a note and a
-  commit. **In a conversation the rule is each message's**: a turn with more than 25 hits is
-  left out and the session around it is kept (a session is not lost for one pasted `.env`).
+  - The same redactor cleans what a brief, a standup, a second opinion and the Activity X-Ray
+    are made of and show (§26.12, §26.13), and a transcript shown to a paired device (§5.4a).
+- **A file, a note or a commit with more than 25 hits is skipped whole**: it is probably a
+  keystore or a fixture of credentials, and its path is named in `ptyro kb status`. **In a
+  conversation the rule is each message's**: a turn with more than 25 hits is left out and the
+  session around it is kept (a session is not lost for one pasted `.env`).
 - **The never list**, which no `--include` overrides: `.env*`, `*.pem`, `*.key`, `*.p12`,
   `*.pfx`, `*.kdbx`, `id_rsa*`, `id_ed25519*`, `.npmrc`, `.netrc`, `.pgpass`, `credentials*`,
   `secrets.*`, and anything under `.ssh/`, `.aws/`, `.gnupg/`, `.git/`. `kb.exclude` adds to it.
-  *As built* (`ingest::Never`): a pattern with no `/` is tried on every part of a path, so it
+  (`ingest::Never`.) A pattern with no `/` is tried on every part of a path, so it
   names a file or a folder with all that is in it; one with a `/` is tried on the path's end
   and on each folder above it. `*` is anything but a `/`, `**` anything, `?` one character;
   case doesn't matter.
@@ -11554,14 +11624,17 @@ Redaction runs inside the ingest function, before chunking, so no source can ski
   `0600`, `kb forget` really deletes (§25.12), and nothing leaves the machine except to an agent
   of the same profile that asked for it.
 
-### 25.7a Private sessions **[decided 2026-11-19 (owner); KB1]**
+### 25.7a Private sessions **[decided 2026-11-19 (owner)]**
 
 A session can be started **private**: the knowledge base keeps nothing of it. It is chosen where the session is created.
 
 - **What it stops.** Its transcript is never read, it gets no card and no item, and in a shell
-  no command and no output is recorded. Nothing is queued. *As built (KB3.6)*: its
-  conversation's URI gets a tombstone as soon as it is known (only the URI), because the
-  agent keeps its own transcript and `ptyro ingest --history` would otherwise read it later.
+  no command and no output is recorded. Nothing is queued, and the gate refuses it besides
+  (`Skip::Private`). Its conversation's URI gets a tombstone as soon as it is known (only the
+  URI; `Daemon::kb_keep_out`, also while the knowledge base is off, when `kb.db` exists), because
+  the agent keeps its own transcript and `ptyro ingest --history` would otherwise read it later.
+  These count among the forgotten in `ptyro kb`. **Not covered:** a private session that ran and
+  was removed while there was no `kb.db` at all.
   **A conversation that was kept before** (a private session carries an earlier one on, with
   the agent's own `/resume`) has an item, so no tombstone can be made: that item is
   **closed** (`KbDb::keep_out`; its cursor says so, durably). What it held stays and is
@@ -11586,22 +11659,25 @@ A session can be started **private**: the knowledge base keeps nothing of it. It
   new --private`; a **Private** switch in the TUI's creation form (§11.5a) and its shell form,
   and in the web's new-task and new-shell sheets, default off and visible. Quick new (`C-n`)
   and `!` take the default. `kb.private = true` makes new sessions private by default (the
-  form then shows it on, and `--no-private` keeps one).
-- **It stays set.** `SpawnSpec.private` is stored with the session (a metadata column in
-  `ptyro.db`), so it holds across a restart of the session, a resume, a daemon restart and a
-  live upgrade. A clone or a split of a private session is private.
+  form then shows it on, and `--no-private` keeps one). Where a session is asked for
+  (`SpawnSpec.private`, `WorktreeSpec.private`) it is `true`, `false`, or absent, which means
+  "as `kb.private` says"; `Reply::Agents` carries that default, so a client that can't read the
+  config (a paired phone) shows the form's switch right.
+- **It stays set.** It is stored with the session (a metadata column in `ptyro.db`), so it holds
+  across a restart of the session, a resume, a daemon restart and a live upgrade, and a shell
+  offered again in SHELLS comes back private. A clone or a split of a private session is private.
 - **It can be switched on later, not off.** `ptyro kb forget --session NAME` (the TUI's
   `session.private`, the web's ⋯ → Make it private…) deletes what was kept and makes the
   session private from then on (its URI's tombstone already stops any later ingest, §25.12;
   the session's flag is set so that it shows, and so that a conversation it starts later is
-  not kept either). Switching private off on a running session isn't offered: what happened
+  not kept either). It asks first. (`--session`, because a bare name there would be taken for an
+  address.) Switching private off on a running session isn't offered: what happened
   while it was on would then be half in the record.
 - **It shows.** A private session's row carries `◌` in the sidebar and on the
   web, `ptyro ls` has `private` in `--json` and `◌ private` in the table, and the pane's
   header says `◌ private`. (A row of SHELLS says `◌ private`: the bare mark there is a
   scratch shell's.)
-- **Offered from a prompt hook (KB5):** a private session is offered nothing. *Built
-  (KB5.2; `kb5.rs`).*
+- **A private session is offered nothing** at a prompt (§25.9).
 
 ### 25.8 Search and ranking
 
