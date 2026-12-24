@@ -664,8 +664,8 @@ ptyro kb show k:7f3k/12 --open       # its source: the session, your editor at t
   own profile.
 - **Notes** are plain Markdown files you or your agents write; uninstalling leaves them in place.
 - **More to read:** `ptyro ingest` takes any folder, a whole GitHub account (`gh:OWNER`), or what
-  your agents kept before ptyro did (`--history`). A repository that no profile's `match` rules place
-  is held, seen by no agent, until you say whose it is (`ptyro kb place`, or the Library's Sources).
+  your agents kept before ptyro did (`--history`). With more than one profile, a repository that
+  no profile's `match` rules place, or several do, is held, seen by no agent, until you say whose it is (`ptyro kb place`, or the Library's Sources).
 - **Keeping things out.** A private session (`--private`, or tick **Private** when you create one)
   leaves nothing. Keys, tokens, passwords and your profiles' secrets are redacted before anything is
   written. `ptyro kb forget` deletes for good.

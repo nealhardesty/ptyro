@@ -776,7 +776,7 @@ screen: the agent keeps drawing it, and keys, mouse and wheel still go to it.
   are the same and the file only grew, fed in pieces of at most 32 MiB; the device test is the
   caller's grant); `Daemon::agent_home` shared with the knowledge base's reader;
   `crates/ptyro-agents/src/history.rs`; `crates/ptyro-term/src/conversation.rs`; the TUI in
-  `copy.rs`/`app.rs`/`ui.rs`; the web in `term.ts`, `sessions.ts`, `grid.ts`. A tool's title is
+  `copy.rs`/`app/pointer.rs`/`ui.rs`; the web in `term.ts`, `sessions.ts`, `grid.ts`. A tool's title is
   its input alone (the knowledge base's `Bash: cargo test` is drawn `● Bash(cargo test)`). Codex
   tools come from its items when the rollout has them (a command's exit code, a change's diff, an
   MCP call's result), else from its calls and their outputs; agy's steps carry no call id, so each

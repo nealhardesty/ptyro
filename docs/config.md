@@ -47,7 +47,8 @@ newest five copies are kept. If the copy can't be made, the fix isn't either. Ch
 yourself, with `ptyro config` or the settings panels, make no copy.
 
 The blocks below name every setting. Where a commented line shows a value that isn't the
-default, the default is in its comment. `ptyro config list` prints each with the value in effect,
+default, the default is in its comment; an on/off setting shown commented is the opposite of its
+default. `ptyro config list` prints each with the value in effect,
 and `ptyro config get KEY --explain` says what one does. The format's details are in
 [`SPEC.md`](../SPEC.md) §13.
 
@@ -57,7 +58,7 @@ and `ptyro config get KEY --explain` says what one does. The format's details ar
 [ui]
 prefix = "C-]"            # one key or a list; default ["C-q", "C-Space"]
 theme = "ptyro-light"     # ptyro-dark (default), ptyro-light or high-contrast (Settings → Interface); NO_COLOR turns colour off
-tint_borders = true       # colour pane dividers with the session's profile
+tint_borders = true       # colour pane dividers with the session's profile (default false)
 # first_prompt = "send"  # a task you type to start a session: left in the agent's input box for you to finish (draft, default) | sent when it is ready (send)
 # shell_exit = "keep"     # an exited shell stays in the sidebar as exited (default: it disappears)
 # agent_exit = "close"    # an agent that exits cleanly or that you stop disappears (default: it stays, to restart); a crash stays
@@ -164,7 +165,7 @@ check = "daily"                           # look for newer agent versions once a
 # default_remote = "me@devbox"            # where this ptyro's daemon is, when --remote / PTYRO_REMOTE don't say (an ssh host, or local)
 
 [remote]
-serve = true                              # the daemon runs `ptyro serve` (docs/remote.md)
+serve = true                              # the daemon runs `ptyro serve` (docs/remote.md; default false)
 access = "localhost"                      # who can reach it: localhost, tailscale (and your tailnet) or open (every network)
 port = 7091                               # always HTTPS, on this port
 # tls_cert = "~/certs/fullchain.pem"      # your own certificate instead of the one ptyro makes
@@ -298,7 +299,7 @@ Other rules:
 
 ```toml
 [notifications]
-channels = ["osc", "bell", "desktop", "sinks"]
+channels = ["osc", "bell", "desktop", "sinks"]   # default ["osc", "bell"]
 on = ["blocked", "errored", "done", "idle"]   # the default
 quiet_hours = "22:00-07:00"          # nothing then, except [attention] breakthrough (blocked)
 # coalesce = "30s"                   # at most one notification per session in this time (default 10s)
