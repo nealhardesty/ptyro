@@ -126,14 +126,8 @@ impl Box_ {
         std::fs::write(&bin, binary).unwrap();
         executable(&bin);
         let out = self.path("release").join(&file);
-        let tar = if cfg!(windows) {
-            PathBuf::from(std::env::var("SystemRoot").unwrap()).join("System32").join("tar.exe")
-        } else {
-            PathBuf::from("tar")
-        };
-        let flags = if cfg!(windows) { "-a" } else { "-z" };
-        let ok = Command::new(tar)
-            .args([flags, "-cf"])
+        let ok = Command::new("tar")
+            .args(["-z", "-cf"])
             .arg(&out)
             .arg("-C")
             .arg(self.path("stage"))
@@ -200,14 +194,10 @@ fn text(o: &Output) -> String {
     format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr))
 }
 
-#[cfg(unix)]
 fn executable(p: &Path) {
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
-
-#[cfg(not(unix))]
-fn executable(_: &Path) {}
 
 /// What `--version` of the binary at `p` says.
 fn version_of(p: &Path) -> String {

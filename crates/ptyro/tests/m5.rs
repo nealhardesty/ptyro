@@ -340,7 +340,7 @@ fn json_shapes() {
     }
     // A status event from a hook (kinds differ in their detail). Not just the first one: an
     // agent's start-up output can be guessed "working" (detail "output") before its first hook
-    // comes, which a slow machine (CI's Windows) shows every time (SPEC §9.3).
+    // comes, which a slow machine shows every time (SPEC §9.3).
     let ev: Value = w
         .ok(&["events", "--session", "j1", "--json", "-l", "200"])
         .lines()
@@ -399,7 +399,7 @@ fn doctor_self_test_and_service() {
     let unit = w.ok(&["daemon", "install-service", "--dry-run"]);
     #[cfg(not(target_os = "linux"))]
     let _ = unit;
-    // systemd's (Windows' logon task: tests/win10.rs).
+    // systemd's.
     #[cfg(target_os = "linux")]
     {
         assert!(
@@ -453,37 +453,35 @@ async fn setup_goes_on_to_accounts_and_writes_only_whats_missing() {
     let fake = h.join("fake");
     std::fs::create_dir_all(&fake).unwrap();
     std::fs::write(fake.join("world.json"), r#"{"platform": "linux", "programs": []}"#).unwrap();
-    if !cfg!(windows) {
-        let r = ptyro_testkit::headless::run(
-            w.tui(&["setup"])
-                .env("PTYRO_TEST_SETUP", &fake.to_string_lossy())
-                .timeout(30.0)
-                .send_when("Enter to install", "q\\r")
-                .send_when("accounts, preferences and repositories? [Y/n]", "\\r")
-                .send_when("add profile work? [Y/n]", "\\r")
-                .send_when("prefix keys", "\\r")
-                .send_when("where worktrees go", "\\r")
-                .send_when("desktop notifications", "\\r")
-                .send_when("web app for your phone?", "\\r")
-                .send_when("write it? [Y/n]", "\\r")
-                .send_when("add completions to", "\\r")
-                .send_when("start the daemon at login", "\\r")
-                .until("done. `ptyro` opens the TUI"),
-        )
-        .await
-        .unwrap();
-        assert!(r.screen.contains("done."), "{}", r.screen);
-        let config = std::fs::read_to_string(
-            w.d.env()
-                .iter()
-                .find(|(k, _)| k == "PTYRO_HOME")
-                .map(|(_, v)| PathBuf::from(v).join("config/config.toml"))
-                .unwrap(),
-        )
-        .unwrap();
-        assert!(config.contains("[agents.claude]"), "kept what was there: {config}");
-        assert!(config.contains("[profiles.work]"), "{config}");
-    }
+    let r = ptyro_testkit::headless::run(
+        w.tui(&["setup"])
+            .env("PTYRO_TEST_SETUP", &fake.to_string_lossy())
+            .timeout(30.0)
+            .send_when("Enter to install", "q\\r")
+            .send_when("accounts, preferences and repositories? [Y/n]", "\\r")
+            .send_when("add profile work? [Y/n]", "\\r")
+            .send_when("prefix keys", "\\r")
+            .send_when("where worktrees go", "\\r")
+            .send_when("desktop notifications", "\\r")
+            .send_when("web app for your phone?", "\\r")
+            .send_when("write it? [Y/n]", "\\r")
+            .send_when("add completions to", "\\r")
+            .send_when("start the daemon at login", "\\r")
+            .until("done. `ptyro` opens the TUI"),
+    )
+    .await
+    .unwrap();
+    assert!(r.screen.contains("done."), "{}", r.screen);
+    let config = std::fs::read_to_string(
+        w.d.env()
+            .iter()
+            .find(|(k, _)| k == "PTYRO_HOME")
+            .map(|(_, v)| PathBuf::from(v).join("config/config.toml"))
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(config.contains("[agents.claude]"), "kept what was there: {config}");
+    assert!(config.contains("[profiles.work]"), "{config}");
     let out = w.cli(&["init", "--yes"]);
     assert_eq!(out.status.code(), Some(2));
     let err = String::from_utf8_lossy(&out.stderr);
