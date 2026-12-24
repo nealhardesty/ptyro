@@ -294,21 +294,13 @@ fn here_only(req: &Request) -> bool {
 /// What to say when the two run different versions, and where to act: the older one is updated.
 pub(crate) fn version_fix(machine: &str, theirs: &str, ours: &str) -> (String, String) {
     let error = format!("{machine} runs ptyro {theirs} and this machine {ours}: they must match");
-    let older_there = newer(ours, theirs);
+    let older_there = ptyro_core::newer(ours, theirs);
     let fix = if older_there {
         format!("update ptyro on {machine} to {ours}, then run `ptyro daemon upgrade` there")
     } else {
         format!("update ptyro here to {theirs}, then run `ptyro daemon upgrade`")
     };
     (error, fix)
-}
-
-/// `a` is a newer version than `b` (numerically, part by part).
-fn newer(a: &str, b: &str) -> bool {
-    let parts = |v: &str| -> Vec<u64> {
-        v.split(|c: char| !c.is_ascii_digit()).filter_map(|p| p.parse().ok()).collect()
-    };
-    parts(a) > parts(b)
 }
 
 fn kind_name(t: &MachineTransport) -> &'static str {
@@ -1370,7 +1362,6 @@ mod tests {
         assert!(fix.contains("on laptop2") && fix.contains("0.0.12"), "{fix}");
         let (_, fix) = version_fix("laptop2", "0.1.0", "0.0.12");
         assert!(fix.contains("update ptyro here to 0.1.0"), "{fix}");
-        assert!(newer("0.0.12", "0.0.9"));
     }
 
     #[test]
