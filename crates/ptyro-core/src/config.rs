@@ -1177,8 +1177,8 @@ pub enum ShellsRestore {
 }
 
 /// The recorder (SPEC §7.6, M8.2): every session's output, with timing, under
-/// `data/sessions/<id>/pty.log` (files 0600): scrollback deeper than memory, and the screen of a session that
-/// comes back dormant.
+/// `data/sessions/<id>/pty.log` (files 0600): scrollback deeper than memory, and the
+/// screen of a session that comes back dormant.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Recorder {
