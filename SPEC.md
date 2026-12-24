@@ -65,8 +65,8 @@ Status markers used below:
    going away (closed terminal, dropped SSH, laptop lid). Reattach from anywhere and get the exact
    screen back.
 3. **Agents are first-class.** Claude Code is the primary agent; Codex CLI, Antigravity (`agy`)
-   and OpenCode are supported too. ptyro *knows* when an agent is working, blocked on you, idle, or dead,
-   without scraping the screen.
+   and OpenCode are supported too. ptyro *knows* when an agent is working, blocked on you, idle, or
+   dead, without scraping the screen.
 4. **Speed.** Native Rust. Keystroke-to-child overhead is imperceptible; idle CPU is ~zero; startup is
    instant.
 5. **Everything is scriptable.** Anything the TUI can do, the CLI can do, with `--json`. Agent sessions
@@ -289,9 +289,9 @@ uses it, so the rules can't drift apart.
  ┌───────────────▼──────────────────────────────────────────────────────────┐
  │ ptyro daemon                                                             │
  │                                                                          │
- │  Supervisor (registry, addressing, commands)   Status engine (§9)        │
- │  Client hub (subscriptions, frame pacing)      Notifier (OSC 9, push…)   │
- │  Session actors ×N:  PTY ⇄ Emulator ⇄ row-versioned screen  ⇄ recorder   │
+ │  Registry (addressing, commands)               Status engine (§9)        │
+ │  Connections (subscriptions, frame pacing)     Notifier (OSC 9, push…)   │
+ │  Sessions ×N:        PTY ⇄ Emulator ⇄ row-versioned screen  ⇄ recorder   │
  │  Adapter layer: claude | codex | agy | opencode | generic                │
  │  Git/worktree service (git CLI)   Script runner (setup/run)              │
  │  Store actor (SQLite)             Config loader (TOML, layered)          │
@@ -360,9 +360,16 @@ Boundary rules **[decided]**:
 | WSL2 | **Tier 1 [decided 2026-10-31, owner]** (Linux build). `make check` passes [V 2026-11-02]: WSL 2.6.2.0, kernel 6.6.87.2, Ubuntu 24.04.3, Windows 11 build 26200, systemd on, master at v0.0.46. All 73 test binaries pass, with bash 5.2 and zsh present but no fish or pwsh (`tests/win1.rs` skips those two), and no browser, so web-e2e didn't run. Survival after the last terminal (WIN0.1) is answered: WSL stops a distro about 15 s after the last Windows-side `wsl.exe` exits, systemd services and linger included, so the daemon holds WSL open itself while it runs (`[daemon] hold_wsl`, on by default; §20.10, WIN2). CI's `wsl` job runs `make test-wsl` on a hosted `windows-latest` runner, which has WSL2 (§20.10) |
 | Windows 11 native (x64, ARM64) | **Removed 2026-11-18 (owner): on Windows, ptyro runs inside WSL2** (the row above). It was Tier 1 from 2026-10-31: `ptyro.exe` driving WSL's daemon (WIN3, `--remote wsl://`) and an opt-in native daemon on ConPTY (WIN5–WIN9); the verified facts stay in §20.11–§20.13 |
 
-Inside WSL, `ptyro_core::wsl` is the one rule (WIN2) [V 2026-11-02, WSL 2.6.2]: it is WSL if the kernel release (`/proc/sys/kernel/osrelease`) says `microsoft`, `WSL_DISTRO_NAME` is set, or interop is registered (`/proc/sys/fs/binfmt_misc/WSLInterop`). WSL1's release ends in `-Microsoft` and WSL2's says `microsoft-standard`. The distro comes from `WSL_DISTRO_NAME`, or from `wslpath -w /` (`\\wsl.localhost\<distro>\`) when that's missing: a systemd user unit, which is how `ptyro daemon install-service` runs the daemon, doesn't get the variable. About's `system` reads `linux x86_64, WSL2 (Ubuntu)`, its JSON has a `wsl` object, and `doctor` has a `wsl` section (WSL1 is a warning).
+Inside WSL, `ptyro_core::wsl` is the one rule (WIN2) [V 2026-11-02, WSL 2.6.2]: it is WSL if the
+kernel release (`/proc/sys/kernel/osrelease`) says `microsoft`, `WSL_DISTRO_NAME` is set, or interop
+is registered (`/proc/sys/fs/binfmt_misc/WSLInterop`). WSL1's release ends in `-Microsoft` and
+WSL2's says `microsoft-standard`. The distro comes from `WSL_DISTRO_NAME`, or from `wslpath -w /`
+(`\\wsl.localhost\<distro>\`) when that's missing: a systemd user unit, which is how `ptyro daemon
+install-service` runs the daemon, doesn't get the variable. About's `system` reads `linux x86_64,
+WSL2 (Ubuntu)`, its JSON has a `wsl` object, and `doctor` has a `wsl` section (WSL1 is a warning).
 
-MSRV: a recent stable, `rust-version` in `Cargo.toml` and pinned in `rust-toolchain.toml`; edition 2024. **[decided]**
+MSRV: a recent stable, `rust-version` in `Cargo.toml` and pinned in `rust-toolchain.toml`; edition
+2024. **[decided]**
 
 ### 3.5 Core dependencies **[decided]**
 
@@ -500,8 +507,8 @@ re-execs instead of passing fds to a new process, which would orphan them.
   upgrade" works). The daemon first runs `P daemon handoff-version` and refuses unless the list
   it prints contains `IMAGE_VERSION` (1). It copies its own executable to `state/daemon.prev`,
   answers `Upgrading{from, to, binary, sessions}`, and starts the handoff 150 ms later. An agent
-  can't ask for another binary (`guard_caller`). The CLI then polls `Status` until `generation` goes up,
-  and exits 1 if `rolled_back`.
+  can't ask for another binary (`guard_caller`). The CLI then polls `Status` until `generation` goes
+  up, and exits 1 if `rolled_back`.
 - **Quiescing.**
   - Every client gets `Goodbye{reason: "upgrading"}`.
   - The accept loop stops. New connections wait in the listen backlog, which the new image
@@ -689,12 +696,12 @@ painting styled runs into a ratatui `Buffer` ourselves is ~100 lines and avoids 
   therefore nominated too. Found by `ptyro-term/tests/props.rs`, which checks that incremental
   deltas always equal a fresh keyframe (20k random cases in `make proptest-deep`).
 - **Scrollback** is never pushed, and not paged in ranges either: once history is full, alacritty
-  evicts lines without any counter, so ranges would drift under the reader. Instead a client asks for a **frozen document**:
-  `ReadScrollback { addr, lines, view }` returns the last `lines` history lines plus the screen, as rows
-  with their own style table and cursor (`ScrollbackDoc`). Copy mode, mouse-wheel scrolling and
-  `ptyro read --scrollback` work on that snapshot while the live screen keeps updating, just as
-  tmux's copy mode freezes. 10 000 lines of 200 columns is about 1 MB of msgpack, built in a few
-  milliseconds.
+  evicts lines without any counter, so ranges would drift under the reader. Instead a client asks
+  for a **frozen document**: `ReadScrollback { addr, lines, view }` returns the last `lines` history
+  lines plus the screen, as rows with their own style table and cursor (`ScrollbackDoc`). Copy mode,
+  mouse-wheel scrolling and `ptyro read --scrollback` work on that snapshot while the live screen
+  keeps updating, just as tmux's copy mode freezes. 10 000 lines of 200 columns is about 1 MB of
+  msgpack, built in a few milliseconds.
 
 ### 5.4a An agent's conversation as its scrollback **[decided 2026-12-11 (owner); built 2026-12-11]**
 
@@ -1210,16 +1217,16 @@ struct StyleDef { id: u32, style: Style }          // fg, bg, ul (underline colo
   the client pads. The client never measures character widths itself (`wide` + `clusters`), so it
   can't drift from the daemon's emulator.
 - **Pacing:** the daemon sends at most one frame per session per client per tick (default 8 ms,
-  `[daemon] frame_interval_ms`), and holds at most **one unacked frame** per session per client. A slow client
-  simply receives fewer, larger deltas — never an unbounded queue. **[built 2026-11-19, WEB2.4]**
-  A client far away gets two or three: the daemon measures, per subscription, the smoothed time
-  from a frame to its ack (`Inflight` in `conn.rs`; no protocol change, so every client gets it);
-  at 40 ms or more two frames may be unacked, at 120 ms or more three (`Inflight::MAX`), so a
-  change made while a frame crosses a slow link is sent at once instead of a round trip later
-  (in the predicted-echo simulation, 66 % fewer expired guesses at 100 ms each way). Each delta
-  is still from the frame sent before it (the client applies them in order); a client nearby (a
-  terminal, a LAN: acks in a few ms, plus the web app's `requestAnimationFrame`) and one that
-  never acks (no measurement) keep one, and nothing ever exceeds three.
+  `[daemon] frame_interval_ms`), and holds at most **one unacked frame** per session per client. A
+  slow client simply receives fewer, larger deltas — never an unbounded queue. **[built 2026-11-19,
+  WEB2.4]** A client far away gets two or three: the daemon measures, per subscription, the smoothed
+  time from a frame to its ack (`Inflight` in `conn.rs`; no protocol change, so every client gets
+  it); at 40 ms or more two frames may be unacked, at 120 ms or more three (`Inflight::MAX`), so a
+  change made while a frame crosses a slow link is sent at once instead of a round trip later (in
+  the predicted-echo simulation, 66 % fewer expired guesses at 100 ms each way). Each delta is still
+  from the frame sent before it (the client applies them in order); a client nearby (a terminal, a
+  LAN: acks in a few ms, plus the web app's `requestAnimationFrame`) and one that never acks (no
+  measurement) keep one, and nothing ever exceeds three.
 - **Synchronized output:** while the child has an open DEC 2026 batch, frames are held (bounded by
   the processor's timeout) so clients never paint half-drawn Claude/Neovim screens.
 - Optional `zstd` compression (§6.3).
@@ -1242,20 +1249,21 @@ the CLI adds the flag, the TUI and the web a button or a confirmation. A test
 
 **The way through is data, not words** (protocol 1.38). A refusal that has one carries
 `Error.fix`: `{fix, label, fingerprint?}`, where `fix` says what the same request says the
-second time: `force`, `stop_sessions`, `stop`, `release` or `moved`. The daemon sets it exactly where that way applies (removing a running session: `stop`,
-"Stop and remove"; a busy worktree's remove: `stop_sessions`; unsaved work, a daemon stop
-with sessions: `force`; forgetting a project with running sessions: `release`,
-"Let them go"; adding a repository whose registered project is missing: `moved`, "Move P here"), never for a refusal it doesn't undo (removing while it restarts, a restart while
-it runs). The machine's own operations do the same (a profile in use: `force`, "Remove anyway"),
-and the web's HTTP API passes `fix` through. Clients act on `fix`, never on an error code that
-happens to go with it. The CLI prints "(again with `--force`: remove anyway)"
-(`cli::said`; `project rm` at a terminal asks "Let them go?" instead); the TUI turns it into a
-toast button that resends the request (`Request::with_fix`); the web asks with a confirmation
-(`kit.ts` `withFix`, in `ask()`), and `ask()` resolves with the retry's reply, so the caller goes
-on (leaves a removed thing's page) as if the first request had worked. Left as words: a message to an agent (which
-drives the CLI), one about another computer or the daemon process itself, and the ones that
-suggest a different action, which the TUI's `SUGGESTED` table still turns into one (`` `ptyro
-project trust` `` and the like).
+second time: `force`, `stop_sessions`, `stop`, `release` or `moved`. The daemon sets it exactly
+where that way applies (removing a running session: `stop`, "Stop and remove"; a busy worktree's
+remove: `stop_sessions`; unsaved work, a daemon stop with sessions: `force`; forgetting a project
+with running sessions: `release`, "Let them go"; adding a repository whose registered project is
+missing: `moved`, "Move P here"), never for a refusal it doesn't undo (removing while it restarts, a
+restart while it runs). The machine's own operations do the same (a profile in use: `force`, "Remove
+anyway"), and the web's HTTP API passes `fix` through. Clients act on `fix`, never on an error code
+that happens to go with it. The CLI prints "(again with `--force`: remove anyway)" (`cli::said`;
+`project rm` at a terminal asks "Let them go?" instead); the TUI turns it into a toast button that
+resends the request (`Request::with_fix`); the web asks with a confirmation (`kit.ts` `withFix`, in
+`ask()`), and `ask()` resolves with the retry's reply, so the caller goes on (leaves a removed
+thing's page) as if the first request had worked. Left as words: a message to an agent (which drives
+the CLI), one about another computer or the daemon process itself, and the ones that suggest a
+different action, which the TUI's `SUGGESTED` table still turns into one (`` `ptyro project trust`
+`` and the like).
 
 ---
 
@@ -1367,8 +1375,8 @@ directory in a repository would hit it (`ptyro new -C repo/sub` ran in `repo`).
 Long-idle agents cost memory and sometimes subscription slots. Hibernating stops one and keeps it
 resumable, with the **same ptyro session id, name, worktree and conversation id**.
 
-- `[agents.<name>] hibernate_after = "2h"` (default off). A tick every 2 s hibernates an agent that has been
-  `Idle` that long, has no viewers, has a known conversation id, and whose PTY's foreground
+- `[agents.<name>] hibernate_after = "2h"` (default off). A tick every 2 s hibernates an agent that
+  has been `Idle` that long, has no viewers, has a known conversation id, and whose PTY's foreground
   process is still the agent itself (so a running tool or a shell escape keeps it alive).
 - Stops follow the adapter's `stop()` steps (§8.1). Claude: Esc if working and 0.8 s, then Ctrl-U
   `/exit` and wait 5 s. Codex: the same with `/quit`. Then, and at once for a generic agent, the
@@ -1405,7 +1413,8 @@ the "⏎ resume" bar; without one, a "☾ dormant: ⏎ resumes" card.
   --from-recording DIR --record F` turns one into a `.ptylog` fixture, docs/fixtures.md).
   It is internal storage: `ptyro replay` and `ptyro export` were removed 2026-11-17.
 - Per-agent opt-out (`record = false`) and global `recorder.enabled`. Logs may contain secrets that
-  scrolled through the terminal: files are `0600`, and the logs of removed sessions are deleted (below).
+  scrolled through the terminal: files are `0600`, and the logs of removed sessions are deleted
+  (below).
 - Per session, `SpawnSpec.unrecorded` (protocol 1.33, BOOT4): never recorded. Logins use it
   (`profile login`, the web's Log in, §24.4), so a code the sign-in prints or the person pastes
   never reaches disk. It is kept across `restart`, but not in the store: a login session
@@ -1431,8 +1440,8 @@ The format (`ptyro-term/src/record.rs`):
 - **Memory.** The in-memory scrollback default is **5000 lines**: a full 10k-line,
   80-column session measured ≈ 19.5 MB RSS, over §18.3's 15 MB, and the recording now serves
   everything older.
-- **Pruning.** At daemon start and once a day, the recordings of sessions the store no longer knows (removed
-  with `rm`, or aged out of the history) are deleted.
+- **Pruning.** At daemon start and once a day, the recordings of sessions the store no longer knows
+  (removed with `rm`, or aged out of the history) are deleted.
 
 ---
 
@@ -1518,7 +1527,8 @@ Verified against Claude Code **2.1.304** (§20).
   `PostToolUseFailure`, `PermissionRequest`, `PermissionDenied`, `Notification`, `Stop`,
   `StopFailure`, `SubagentStart`, `SubagentStop`, `TeammateIdle`, `TaskCompleted`, `PreCompact`,
   `SessionEnd`.
-  **[verified M0.3]** Observed semantics (fixtures in `crates/ptyro-agents/tests/fixtures/claude-2.1.304/hooks/`):
+  **[verified M0.3]** Observed semantics (fixtures in
+  `crates/ptyro-agents/tests/fixtures/claude-2.1.304/hooks/`):
   - `SessionStart.source` = `startup` / `resume`; `SessionEnd.reason` = `prompt_input_exit` on `/exit`.
   - `PermissionRequest` fires ~0.1 s after `PreToolUse` and is the authoritative *blocked* signal.
   - `Notification(permission_prompt)` fires **only when the terminal is unfocused** (`CSI O` sent
@@ -1601,7 +1611,7 @@ Verified against Claude Code **2.1.304** (§20).
     sets `task` then). A resume or restart never types it again (its launch carries no
     prompt), so a draft not sent is gone once the agent exits. The session's name, title and a
     new worktree's name still come from the text. `ptyro new --prompt` still sends, and so
-    does everything a program starts (MCP and orchestration spawns, `--wait` flows); `--draft`
+    does everything a script starts (`--wait` flows); `--draft`
     is how a script asks for the other. Reply `Agents` says which the person's setting is
     (`draft`, additive), so the web's sheet starts on it.
   - **[WIN8]** After typing, ptyro watches the input box (`pending_input`): while this very prompt
@@ -1687,8 +1697,9 @@ Verified against Claude Code **2.1.304** (§20).
 - If `PTYRO_SESSION_ID` is missing (the user ran the agent outside ptyro but our integration leaked
   into its config), it is a no-op.
 
-The payload is stdin (at most 4 MiB), or the last argument for Codex's `notify`. `--chain <argv…>` runs the user's original notify program with the same payload, after
-the relay and never blocked by it.
+The payload is stdin (at most 4 MiB), or the last argument for Codex's `notify`. `--chain <argv…>`
+runs the user's original notify program with the same payload, after the relay and never blocked by
+it.
 
 **[built M7]** The daemon can answer a hook for the agent (`HookOutput`), and the relay prints
 that on stdout (nothing otherwise):
@@ -1738,8 +1749,8 @@ The relay also forwards `CLAUDE_CODE_MESSAGING_TOKEN` with the socket path.
   trust dialog every time. `-c 'projects={"<worktree>"={trust_level="trusted"}}'` skips it
   **[verified]**. ptyro passes this only when the user has trusted that project in Codex already
   (main checkout `trust_level = "trusted"` in the profile's config) **and** set
-  `agents.codex.trust_worktrees = true` (off by default). Trusting loads the repo's `.codex/` config and hooks, so it
-  stays the user's decision.
+  `agents.codex.trust_worktrees = true` (off by default). Trusting loads the repo's `.codex/` config
+  and hooks, so it stays the user's decision.
 - **Startup interstitials:** the update prompt ("Update available! … 1. Update now / 2. Skip")
   appears before the trust dialog and swallows early keystrokes. Prompt delivery must wait for the
   real input box (`› ` prompt line) or a `SessionStart` hook, never a fixed delay.
@@ -1777,8 +1788,8 @@ need review" and, skipped, ran no hooks: no task, no reply, status from the titl
   trust dialog and "hooks need review" (which also logs a doctor warning). `ready()` is the `›`
   input line.
 - Answers: `y`, `a` (0.166 has `p` for "don't ask again" instead: read off the screen), Esc; the
-  trust question takes Enter and Esc. Stop: Esc if working, then `/quit`. The conversation id is learned from
-  `SessionStart`.
+  trust question takes Enter and Esc. Stop: Esc if working, then `/quit`. The conversation id is
+  learned from `SessionStart`.
 - **[unverified]** `PermissionRequest`'s payload is still uncaptured, so its mapping follows the
   docs and the fake agent. `Stop` and `notify` are captured (0.164.0, and 0.167.1 by `make
   verify-kb`: `crates/ptyro-agents/tests/fixtures/codex-0.167.1/hooks/`, §20.2); the trust hashes
@@ -1786,9 +1797,10 @@ need review" and, skipped, ran no hooks: no task, no reply, status from the titl
 
 ### 8.5 Gemini CLI **[built M4, removed 2026-11-17]**
 
-Removed on 2026-11-17: ptyro keeps the agents in use, and this one was much to carry for none. An `[agents.gemini]` with its own `command` still runs, as a generic agent (§8.7); one
-that names the built-in still loads, and starting it, or `ptyro doctor`, says it was removed and
-how to fix it (§8.6d). What was learned about Gemini CLI stays in §20.3 and §20.8.
+Removed on 2026-11-17: ptyro keeps the agents in use, and this one was much to carry for none. An
+`[agents.gemini]` with its own `command` still runs, as a generic agent (§8.7); one that names the
+built-in still loads, and starting it, or `ptyro doctor`, says it was removed and how to fix it
+(§8.6d). What was learned about Gemini CLI stays in §20.3 and §20.8.
 
 ### 8.6 OpenCode **[from docs/source; not yet installed locally]**
 
@@ -1986,9 +1998,10 @@ runs), so a restart integrates afresh:
 - `generic`: any user-defined agent command. Status from OSC 7501 (if the program speaks it),
   OSC 9 notifications, BEL, and the activity heuristic (§9.3).
 
-`shell` sessions get working/idle from OSC 133 (C → working; D → idle with the exit code). OSC 133 A also ends any 7501 working/blocked records. For
-`generic`, OSC 7501 from any program is trusted like any other emitter. 7501 `done` maps to
-`Done` (task complete), not `Idle`, because `done_means_idle` is false for generic tools.
+`shell` sessions get working/idle from OSC 133 (C → working; D → idle with the exit code). OSC 133 A
+also ends any 7501 working/blocked records. For `generic`, OSC 7501 from any program is trusted like
+any other emitter. 7501 `done` maps to `Done` (task complete), not `Idle`, because `done_means_idle`
+is false for generic tools.
 
 **[built UX1.4] An agent started by hand in a shell session.** Once a second, a live `shell`
 session's foreground process is matched against the agents (a configured agent's command, else
@@ -2077,8 +2090,8 @@ A turn is what the agent did between a prompt and its answer. Its end runs the t
   `done`) is one turn. Start-up noise is none: the output heuristic, or an agent's own
   "working" while it loads, followed by `SessionStart`'s idle. An end that arrives while the
   status still says working (OSC 7501 `done` before Claude's Stop hook has decided) counts when
-  the status moves to idle, so a Stop hook of the user's own that bounces the turn keeps it open. A turn you
-  interrupt has no end and runs on into the next one.
+  the status moves to idle, so a Stop hook of the user's own that bounces the turn keeps it open. A
+  turn you interrupt has no end and runs on into the next one.
 - **Everything else** (a generic program, a shell, an agent with `hooks = false`): every
   working → idle or done is a turn, as before.
 
@@ -2171,8 +2184,8 @@ conformance`):
   `min_work`, so a heuristic blip never pings.
 - Attention clears on focus, on `Working`,
   and on `ptyro answer`. `Working` clears only what is about the agent's own state (blocked,
-  errored, done, idle, exited); a notification (a reviewer's question) stays until you look: typing something else into the agent mustn't wipe a question raised in the
-  same moment.
+  errored, done, idle, exited); a notification (a reviewer's question) stays until you look: typing
+  something else into the agent mustn't wipe a question raised in the same moment.
 - A new attention less urgent than one still pending leaves the session's attention as it is, but
   still goes to the notifier.
 - Prompt delivery that gave up raises a `notification` attention.
@@ -2282,8 +2295,8 @@ hooks can.
   TUI's undo, `project rm --release`, every client's "Let them go") lets the project's running sessions go first, instead of refusing; they keep
   running outside any project. Clients hear `ProjectAutoAdded{info, workspace, notes}`.
   `[discover] auto_register = false` turns it off. A loose session (one in
-  a workspace's SHELLS, §23.2) is never moved: its repository may be registered, the shell stays put. `project add` without `--workspace` uses the
-  workspace the TUI showed last.
+  a workspace's SHELLS, §23.2) is never moved: its repository may be registered, the shell stays
+  put. `project add` without `--workspace` uses the workspace the TUI showed last.
 - **[built UX3.10, 2026-11-19] A repository that moved.** `ptyro project move P PATH` (alias
   `relocate`; the TUI's `project.move`, the web's ⋯ → Move…; protocol 1.53 `ProjectMove`) points
   a project at where its repository is now (`crates/ptyro-daemon/src/moves.rs`). It keeps its id,
@@ -2635,20 +2648,22 @@ branches, no sessions for N days.
   `C-k` keeps the one under the cursor (the list goes on without it); the web's clean-up offers
   Remove…, Keep it and Open.
 - **[built 2026-11-19] Squash-merged** (protocol 1.51): a pull request's "Squash and merge" (or a
-  rebase) never makes the branch an ancestor of the base. So a branch with commits of its own whose merge into the base
-  would change nothing (`Git::changes_in`: `git merge-tree --write-tree BASE TIP` gives the base's
-  own tree; git 2.38+, else no) is "branch squash-merged into BASE". Against the base as this
-  repository last fetched it (every `wt new` fetches it; gc fetches nothing). **Unpushed** in
-  `wt rm` follows: commits on no remote whose changes are in the base lose nothing (GitHub deletes
-  a merged PR's branch, and a pruning fetch then leaves them on no remote), so they don't refuse
-  a removal. Uncommitted and untracked work still does. The branch itself stays (rule 4).
+  rebase) never makes the branch an ancestor of the base. So a branch with commits of its own whose
+  merge into the base would change nothing (`Git::changes_in`: `git merge-tree --write-tree BASE
+  TIP` gives the base's own tree; git 2.38+, else no) is "branch squash-merged into BASE". Against
+  the base as this repository last fetched it (every `wt new` fetches it; gc fetches nothing).
+  **Unpushed** in `wt rm` follows: commits on no remote whose changes are in the base lose nothing
+  (GitHub deletes a merged PR's branch, and a pruning fetch then leaves them on no remote), so they
+  don't refuse a removal. Uncommitted and untracked work still does. The branch itself stays (rule
+  4).
 - **[built 2026-11-19] Keep it** (protocol 1.51, `Request::GcKeep{worktree}` → `Notes`, full
-  scope), so the same worktrees don't come back on every visit. The daemon remembers (`kept.rs`, kv `gc_kept`: worktree id →
-  `{at_ms, tip}`; a removed worktree's goes with it): gc counts a kept worktree as unused only
-  `stale_days` after it was kept, and as merged only once its branch's tip is no longer the one
-  kept. A directory that is gone is always reported. The main checkout is refused ("never cleaned
-  up"). Every client: `ptyro gc --keep-wt WT` (repeatable) and `k` when gc asks; the TUI's `C-k`
-  in the clean-up list (then the health badge looks again); the web's Keep it (`worktree.keep`).
+  scope), so the same worktrees don't come back on every visit. The daemon remembers (`kept.rs`, kv
+  `gc_kept`: worktree id → `{at_ms, tip}`; a removed worktree's goes with it): gc counts a kept
+  worktree as unused only `stale_days` after it was kept, and as merged only once its branch's tip
+  is no longer the one kept. A directory that is gone is always reported. The main checkout is
+  refused ("never cleaned up"). Every client: `ptyro gc --keep-wt WT` (repeatable) and `k` when gc
+  asks; the TUI's `C-k` in the clean-up list (then the health badge looks again); the web's Keep it
+  (`worktree.keep`).
 
 **Archive and restore** were removed 2026-11-17: a worktree is removed, and work to keep is
 committed and pushed first. Archives made before are left alone (kv
