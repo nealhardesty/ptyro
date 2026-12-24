@@ -2221,9 +2221,8 @@ hooks can.
 
 - `ptyro project add [path]` registers the git repo containing `path` (default cwd); stores its main
   checkout path, default branch (from `origin/HEAD`, else `main`/`master`), remotes.
-- Projects may be added to workspaces; adding from inside the TUI uses a fuzzy directory picker
-  seeded from `~/src`, `~/dev`, `~/code`, `~/projects` and configured `discover_roots` (scan depth
-  3, `.git` detection, cached).
+- Projects may be added to workspaces; adding from inside the TUI uses a fuzzy picker of the
+  repositories found under `[discover] roots` (default `~/src`, `~/dev`, `~/code`, `~/projects`).
 
 **[built 2026-12-14, KB6.3; protocol 1.69] §10.1a `ptyro project clone OWNER/REPO|URL [--into DIR]
 [-w WORKSPACE] [--pin PROFILE | --no-pin] [--dry-run]`** (`ProjectClone`; `plan: true` answers `ClonePlan
@@ -2282,8 +2281,8 @@ hooks can.
   `autoreg:declined`), and adding it by hand lifts that. `ProjectRemove{release: true}` (the
   TUI's undo, `project rm --release`, every client's "Let them go") lets the project's running sessions go first, instead of refusing; they keep
   running outside any project. Clients hear `ProjectAutoAdded{info, workspace, notes}`.
-  `[discover] auto_register = false` turns it off. **[proposed SH, §23.2]** A loose session (one in
-  a workspace's SHELLS) is never moved: its repository may be registered, the shell stays put. `project add` without `--workspace` uses the
+  `[discover] auto_register = false` turns it off. A loose session (one in
+  a workspace's SHELLS, §23.2) is never moved: its repository may be registered, the shell stays put. `project add` without `--workspace` uses the
   workspace the TUI showed last.
 - **[built UX3.10, 2026-11-19] A repository that moved.** `ptyro project move P PATH` (alias
   `relocate`; the TUI's `project.move`, the web's ⋯ → Move…; protocol 1.53 `ProjectMove`) points
@@ -2361,7 +2360,7 @@ hooks can.
 - Discovery walks `[discover] roots` (depth 3). It stops at repositories and skips hidden dirs,
   `node_modules`, `target`, `vendor` and `venv`, and caches the result for an hour in kv
   `discover:cache`. The first run (`setup`) and the TUI's and web's project pickers (the palette's
-  `project.add`) use it. (The CLI's `project discover` was removed 2026-11-17.)
+  `project.add`) use it.
 
 ### 10.2 Worktree layout **[decided]**
 
@@ -2388,13 +2387,21 @@ is taken (a renamed worktree's, or one left behind), it gets the next free one: 
 ### 10.3 WorktreeSpec and creation
 
 ```rust
-struct WorktreeSpec {
-    project: ProjectAddr,
-    name: Option<String>,         // default: friendly random name
-    branch: Option<String>,       // default: template, `{name}` (was "ptyro/{name}" before v0.0.13)
-    base: Option<String>,         // default: project base (origin/<default>), fetched first
-    from: Option<WorktreeSource>, // ExistingBranch(b) | PullRequest(n) | Issue(url) | Commit(sha)
-    setup: SetupMode,             // run | skip | inherit (from project config)
+struct WorktreeSpec {             // every field but `project` may be left out
+    project: String,              // an address
+    name: Option<String>,         // default: from the title or prompt, else a friendly random name
+    branch: Option<String>,       // default: the template, `{name}`
+    existing: bool,               // check out `branch` instead of creating it
+    pr: Option<u32>,              // …or GitHub pull request N
+    issue: Option<String>,        // branch and first prompt from a GitHub issue
+    base: Option<String>,         // default: the project's base (origin/<default>), fetched first
+    fetch: Option<bool>,          // None: as `worktrees.fetch` says
+    setup: bool,                  // run the setup script, when trusted
+    trust: Option<String>,        // the scripts fingerprint the user just approved
+    agent: Option<String>,        // start this agent in it, per `start_agents`
+    prompt: Option<String>, draft: bool, title: Option<String>, private: Option<bool>,
+    profile: Option<String>, override_pin: bool, confirmed: bool,
+    workspace: Option<String>, size: Option<TermSize>, env: BTreeMap<String, String>,
 }
 ```
 
@@ -2410,20 +2417,15 @@ Creation steps (async; progress streamed as events; each step retryable):
 
 Step 2's add, and every `worktree remove` and `prune`, take turns per repository (keyed by its
 common dir; 2026-10-31). git writes a new worktree's `worktrees/<name>/commondir` in two steps
-while a concurrent add reads every registered worktree, so a fan-out's parallel adds failed now
+while a concurrent add reads every registered worktree, so parallel adds failed now
 and then with "failed to read .git/worktrees/<name>/commondir" (seen in CI on Linux).
 
-~~**On Windows (WIN8):** `core.longpaths`, the long-path and Dev Drive findings~~ [removed
-2026-11-18 with the native Windows build; a WSL daemon's worktrees live on ext4 and never needed
-them].
-
-Branch-name templates: `{name}`, `{user}`, `{date}`, `{issue}`, `{slug}`. Renaming a branch
-(`wt rename-branch`, `[worktrees] auto_rename_branch`) was removed 2026-11-17: a branch is
-renamed with git.
+Branch-name templates: `{name}`, `{user}`, `{date}`, `{issue}`, `{slug}`. ptyro never renames a
+branch: that is done with git.
 
 **[built UX1.10] Where work comes from.**
-- **Taking the main checkout's changes** (`--take-changes`): removed 2026-11-17; commit or stash
-  them and start the worktree from that.
+- A worktree never takes the main checkout's uncommitted changes: commit or stash them and start
+  the worktree from that.
 - **`Branches{project}`**: local branches without a worktree, newest first, then the main
   remote's without a local one: the wizard's "+ on an existing branch…".
 - The task box and the wizard's "+ from a PR or an issue…" take a GitHub PR or issue URL, or
@@ -2448,7 +2450,7 @@ renamed with git.
 - **`.worktreeinclude`** at repo root, gitignore syntax: a file is copied iff it matches **and** is
   git-ignored (compatible with Claude Code / Conductor semantics).
 - Project config `worktree.copy = [...]` (globs) and `worktree.share = [...]` for heavy directories
-  (`node_modules`, `.venv`, `target`): CoW clone (`reflink-copy`; APFS clonefile, btrfs/xfs reflink)
+  (`node_modules`, `.venv`, `target`): a copy-on-write clone (APFS clonefile, btrfs/xfs reflink)
   with fallback to `symlink` or `copy` per `worktree.share_mode`. Default `share = []` — sharing
   breaks isolation when agents add dependencies, so it is opt-in.
 
@@ -2466,14 +2468,12 @@ renamed with git.
   `.git/info/exclude`. A symlinked `node_modules` is a *file* to git, which `node_modules/` doesn't
   match, so without this every removal would see "untracked work".
 
-**[built UX1.11, removed 2026-11-17] Setup suggestions** (`project suggest`, the first-worktree
-offer): removed; a project's setup script and `[worktree] copy` are the user's to write.
+ptyro suggests no setup: a project's setup script and `[worktree] copy` are the user's to write.
 
 ### 10.5 Lifecycle scripts and trust **[decided]**
 
 Scripts are defined in the project config (§13.3): `setup` and `run.<name>` (named run scripts
-with `default`). The `archive` (before removal) and `after_turn` (after each agent turn) scripts
-were removed 2026-11-17; their keys are retired (§13.8).
+with `default`). `archive` and `after_turn` are retired keys (§13.8).
 
 - Run via `$SHELL -c` in the worktree, in their own PTY session (kind `script`), own process group,
   with the env of §10.6. **[built WIN6]** In the shell they're written for, `[scripts] shell =
@@ -2489,8 +2489,7 @@ were removed 2026-11-17; their keys are retired (§13.8).
   shell) named by a project's scripts with Windows (CRLF) line endings is a `doctor` finding
   (`scripts <project>`, every platform: bash reads the `\r` as part of each command). The finding
   says how to fix it by hand: save the files with LF (`perl -pi -e 's/\r$//' FILES`) and add a
-  `*.sh text eol=lf` line to `.gitattributes`. (The command that rewrote them, `project
-  line-endings`, protocol 1.28, was removed 2026-11-17.)
+  `*.sh text eol=lf` line to `.gitattributes`.
 - **Trust:** scripts come from the repository and are arbitrary code. Before the first run — and
   after any change — ptyro shows the exact script text and asks to trust it. Trust is recorded as a
   SHA-256 fingerprint of the canonicalized `[scripts]` table per project. `ptyro project trust`.
@@ -2539,20 +2538,20 @@ were removed 2026-11-17; their keys are retired (§13.8).
 - **Mappings** (the formats themselves are in §20.7):
   - Conductor: `setup`/`run` (a string or `[scripts.run.<id>]` with `args` and
     `options.cwd`); `nonconcurrent` → `exclusive`; `[environment_variables]` are exported first.
-    Its `archive` script is not used (since 2026-11-17), and the notes say so.
+    Its `archive` script is not used, and the notes say so.
   - Superset: array entries become one line each after `set -e`; the local layer's
     `{before, after}` wrap; a missing key falls back to `.superset/<key>.sh`. Its teardown is not
-    used (since 2026-11-17), and the notes say so.
+    used, and the notes say so.
   - Codex: `[setup] script` with a `[setup.<platform>]` override, `[[actions]]` as run scripts
-    (`Run` is the default). `[cleanup]` is not used (since 2026-11-17), and the notes say so.
-  - Claude Desktop: each configuration is a run script, run as written (since 2026-11-17 there
-    is no `PORT` rewrite). A `port` is noted: worktrees running it at once collide.
+    (`Run` is the default). `[cleanup]` is not used, and the notes say so.
+  - Claude Desktop: each configuration is a run script, run as written (its
+    `PORT` isn't rewritten). A `port` is noted: worktrees running it at once collide.
   - Cursor: `install` is setup; `start` and each of `terminals[]` are run scripts.
   - Copilot: the `copilot-setup-steps` job's `run:` steps become setup. `uses:` steps and steps
     with `${{ }}` expressions are skipped and noted.
 - **Environment aliases:** scripts from a tool get that tool's variables:
-  - `CONDUCTOR_ROOT_PATH/WORKSPACE_PATH/WORKSPACE_NAME/DEFAULT_BRANCH/IS_LOCAL` (`CONDUCTOR_PORT`
-    removed 2026-11-17);
+  - `CONDUCTOR_ROOT_PATH/WORKSPACE_PATH/WORKSPACE_NAME/DEFAULT_BRANCH/IS_LOCAL` (no
+    `CONDUCTOR_PORT`, §10.7);
   - `SUPERSET_ROOT_PATH/WORKSPACE_PATH/WORKSPACE_NAME`;
   - `CODEX_SOURCE_TREE_PATH`, `CODEX_WORKTREE_PATH`.
 - **Opt-out:** `[project] import = false` turns all of it off.
@@ -2590,12 +2589,12 @@ and `ui.show_ports` are retired keys (§13.8).
 
 `ptyro wt rm <wt>`:
 
-1. Refuse if any session is running in it (unless `--stop-sessions`). **[proposed SH, §23.8]** "In it"
+1. Refuse if any session is running in it (unless `--stop-sessions`). "In it" (§23.8)
    includes a loose session (SHELLS) whose live directory is inside the worktree.
 2. Compute state: uncommitted changes, untracked non-ignored files, commits not on any remote,
    stashes. If any: **refuse** with a precise report, unless `--force` *and* interactive confirmation
    (or `--force --yes` in scripts).
-3. `git worktree unlock`, `git worktree remove`. (An `archive` script ran first until 2026-11-17.)
+3. `git worktree unlock`, `git worktree remove`.
 4. Branch: deleted only if fully merged into base or pushed and identical to its remote; otherwise
    kept and reported ("kept branch brisk-rook: 3 unpushed commits").
 5. Mark worktree `removed` in DB (history kept).
@@ -2616,12 +2615,11 @@ branches, no sessions for N days.
 - **A missing directory** is just forgotten (`git worktree prune`).
 - **gc** reports directories that are gone, branches merged into the base, and worktrees without
   sessions for `worktrees.stale_days` (default 14). It asks before each removal and never forces.
-- **[changed 2026-10-30] gc, measured and kept:**
+- **gc, measured and kept:**
   - *Merged* means the branch moved from where its reflog says it was made and its tip is in
-    the base. The old test asked for commits outside the base that were also in it, so it never
-    fired. (A merged PR and an integrate counted too, until both were removed on 2026-11-17.)
+    the base. (Asking for commits outside the base that are also in it never fires.)
   - A **locked** worktree (sessions run in it) is left out unless its directory is gone. Keeping
-    one leaves it as it is (locking one by hand was removed 2026-11-17).
+    one leaves it as it is.
   - `GcEntry::bytes` (`bytes_partial`: it stopped early, "≥") is what the directory takes on disk:
     allocated blocks, links not followed, build output included, each walk stopping after 3 s,
     side by side, cached for 30 min (`Daemon::gc_sizes`, only for worktrees still stale).
@@ -2637,8 +2635,7 @@ branches, no sessions for N days.
   `C-k` keeps the one under the cursor (the list goes on without it); the web's clean-up offers
   Remove…, Keep it and Open.
 - **[built 2026-11-19] Squash-merged** (protocol 1.51): a pull request's "Squash and merge" (or a
-  rebase) never makes the branch an ancestor of the base, so after the PR poller went (2026-11-17)
-  gc missed them for `stale_days`. Now a branch with commits of its own whose merge into the base
+  rebase) never makes the branch an ancestor of the base. So a branch with commits of its own whose merge into the base
   would change nothing (`Git::changes_in`: `git merge-tree --write-tree BASE TIP` gives the base's
   own tree; git 2.38+, else no) is "branch squash-merged into BASE". Against the base as this
   repository last fetched it (every `wt new` fetches it; gc fetches nothing). **Unpushed** in
@@ -2646,29 +2643,24 @@ branches, no sessions for N days.
   a merged PR's branch, and a pruning fetch then leaves them on no remote), so they don't refuse
   a removal. Uncommitted and untracked work still does. The branch itself stays (rule 4).
 - **[built 2026-11-19] Keep it** (protocol 1.51, `Request::GcKeep{worktree}` → `Notes`, full
-  scope): "Keep it" was a toast that kept nothing, so the same worktrees came back on every visit
-  and Health kept warning. Now the daemon remembers (`kept.rs`, kv `gc_kept`: worktree id →
+  scope), so the same worktrees don't come back on every visit. The daemon remembers (`kept.rs`, kv `gc_kept`: worktree id →
   `{at_ms, tip}`; a removed worktree's goes with it): gc counts a kept worktree as unused only
   `stale_days` after it was kept, and as merged only once its branch's tip is no longer the one
   kept. A directory that is gone is always reported. The main checkout is refused ("never cleaned
   up"). Every client: `ptyro gc --keep-wt WT` (repeatable) and `k` when gc asks; the TUI's `C-k`
   in the clean-up list (then the health badge looks again); the web's Keep it (`worktree.keep`).
 
-**[built UX1.12, removed 2026-11-17] Archive and restore** (`wt archive`, `wt restore`,
-`wt archives`, `wt archive-rm`, `[worktrees] archive_purge_days`): removed; a worktree is removed,
-and work to keep is committed and pushed first. Archives made before are left alone (kv
+**Archive and restore** were removed 2026-11-17: a worktree is removed, and work to keep is
+committed and pushed first. Archives made before are left alone (kv
 `archive:list`, refs `refs/ptyro/archive/*`, `data/archive-extras/`): `ptyro doctor` lists them
 (`DaemonDoctor.left_behind`) with how to bring one back with git (`git -C REPO worktree add DIR
 BRANCH`, then `git -C DIR checkout SNAPSHOT -- .`).
-- **Finish** and **archive on merge**: removed 2026-11-17. ptyro makes and removes worktrees;
-  committing, pushing and merging are the user's, with git. `[worktrees] archive_on_merge` is a
-  retired key (§13.8).
+ptyro makes and removes worktrees; committing, pushing and merging are the user's, with git.
 
 ### 10.9 Repository status
 
 Per worktree, refreshed on `notify` file events (debounced 500 ms) and after every agent turn:
-branch, ahead/behind base and upstream, dirty file count, diffstat (+/−), last commit. (A PR's
-number and CI checks, through `gh`, were removed on 2026-11-17.)
+branch, ahead/behind base and upstream, dirty file count, diffstat (+/−), last commit.
 
 **[built M3]**
 - **Watching:** each worktree is watched recursively with `notify` (500 ms debounce; churn in
@@ -2714,11 +2706,11 @@ number and CI checks, through `gh`, were removed on 2026-11-17.)
 - **A vanished directory** turns the worktree `missing`; it goes back to `ready` when the
   directory returns.
 
-**[built M6, removed 2026-11-17] PRs and checks, the PR-event loop:** removed with the rest of
-pull requests, so ptyro stays out of the forge; `gh` is used only to start from an issue (and for a
-`--pr` worktree's title, best effort; §20.6b).
+Pull requests and their checks were removed on 2026-11-17, so ptyro stays out of the forge: `gh`
+is used only to start from an issue, for a `--pr` worktree's title (best effort; §20.6b), and to
+clone and read repositories (§10.1a, §25.6.6).
 
-### 10.10 Profiles: one identity per workspace **[decided 2026-10-20: concept · details proposed]**
+### 10.10 Profiles: one identity per workspace **[decided 2026-10-20]**
 
 Owner requirement: **several accounts (e.g. work and personal Claude subscriptions) used side by
 side, and never crossed.** A **profile** is a named identity bundle defined in user config. Every
@@ -2731,9 +2723,10 @@ difference.
 
 | Concern | Mechanism | Status |
 |---|---|---|
-| Claude account, settings, transcripts | `CLAUDE_CONFIG_DIR=<dir>` | variable present in the 2.1.304 binary; macOS Keychain separation is spike M0.10 |
+| Claude account, settings, transcripts | `CLAUDE_CONFIG_DIR=<dir>` | variable present in the 2.1.304 binary; whether macOS Keychain entries are separate per dir is **[unverified]** (§20.1) |
 | Claude by token or key instead | `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`), `ANTHROPIC_API_KEY`, or `apiKeyHelper` in that dir's settings, supplied via `secrets` | variables present in the 2.1.304 binary |
-| Codex account, config, rollouts | `CODEX_HOME=<dir>` (`auth.json`, `config.toml`, `sessions/`); or `CODEX_API_KEY` / `OPENAI_API_KEY` | present in the 0.143.0 binary; keyring storage (`cli_auth_credentials_store`) is spike M0.10 |
+| Codex account, config, rollouts | `CODEX_HOME=<dir>` (`auth.json`, `config.toml`, `sessions/`); or `CODEX_API_KEY` / `OPENAI_API_KEY` | present in the 0.143.0 binary; Codex's keyring storage (`cli_auth_credentials_store`) not checked |
+| Antigravity | none: agy has one account per user, and nothing relocates it (§8.6b) | verified 1.5.26 |
 | OpenCode | `OPENCODE_CONFIG_DIR`, plus the auth file under `$XDG_DATA_HOME/opencode/` | unverified (not installed); spike once installed |
 | git identity | `GIT_AUTHOR_*` / `GIT_COMMITTER_*`, or a whole `GIT_CONFIG_GLOBAL=<file>` (signing key, `url.*.insteadOf`); `GIT_SSH_COMMAND="ssh -i <key> -o IdentitiesOnly=yes"` | git docs |
 | GitHub CLI (`--issue`) | `GH_CONFIG_DIR=<dir>`, or `GH_TOKEN` via `secrets` | gh docs |
@@ -2783,7 +2776,7 @@ spawn without a TTY counts as refuse unless `--yes`).
 
 **Resume is bound to the profile.** Conversations live inside the profile's dirs
 (`$CLAUDE_CONFIG_DIR/projects/…`, `$CODEX_HOME/sessions/…`), so a dormant session always resumes
-under the profile it started with. If that profile was deleted, the session goes `Failed` with an
+under the profile it started with. If that profile was deleted, resuming is refused with an
 explicit error. `ptyro profile rename` rewrites every reference.
 
 **Environment construction** at spawn (extends §5.1):
@@ -2842,7 +2835,7 @@ Off unless configured.
     git `includeIf "gitdir:…"` identities, which seed `match.paths` and `git` settings.
   - ptyro never edits rc files; aliases keep working outside ptyro.
 - `ptyro profile doctor [<name>]` checks each agent per profile: logged in (and as whom, where the
-  CLI exposes it; spike M0.10), where credentials are stored, the git identity, and `gh auth status`.
+  CLI exposes it), where credentials are stored, the git identity, and `gh auth status`.
   It also lists projects whose pin contradicts `match`.
 
 **Visibility:** each profile has a `label` and `color`. It appears in the workspace header, on the
@@ -2858,7 +2851,7 @@ or containers (backlog: sandbox per profile).
 
 **[built M3]**
 - **Schema.** `claude`, `codex`, `opencode` and `gh` each take a dir string or
-  `{ dir, api_key, token }` (`gemini` is a retired key since 2026-11-17, §13.8):
+  `{ dir, api_key, token }` (`gemini` is a retired key, §13.8):
   - `api_key` → `ANTHROPIC_API_KEY` (claude), `OPENAI_API_KEY` + `CODEX_API_KEY` (codex);
   - `token` → `CLAUDE_CODE_OAUTH_TOKEN` (claude), `GH_TOKEN` (gh).
 
