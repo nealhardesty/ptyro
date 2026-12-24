@@ -11485,8 +11485,8 @@ command an *agent* runs is in its transcript's tool titles. (`ptyro_core::kb::sh
     `kb.shell_output_days` (30; 0: as long as its command) in the daily pass
     (`Daemon::kb_shell_output_pass`).
   - This is the one place terminal contents reach a database, which is why it is its own word of
-    the setting, says so in its help, and is asked about before the Library or the web's settings
-    switch it on.
+    the setting, says so in its help, and is asked about before the web switches it on (its
+    Library and its settings alike).
 - **`off`** keeps neither, and the gate refuses what still arrives (`Skip::ShellsOff`). What
   was kept stays until it is forgotten.
 - **Forgetting**: a day's item is forgotten like any item (its URI's tombstone keeps the rest of
@@ -12004,66 +12004,76 @@ One search, used by `ptyro recall`, the Library, the web and the agents' `recall
 Every command has its TUI path and its web action in the same change (§1.3), its rows in
 `docs/parity.md`, and its form where it creates something (§11.5a).
 
-**CLI**
+**CLI** (`crates/ptyro/src/kb.rs`, `ingest.rs`; every one takes `--json`)
 
 ```text
-ptyro recall <query…> [--project P] [--kind K,…] [--since D] [--before D] [--machine M|--here]
-                      [--words|--meaning] [--as PROFILE|all] [-n N] [--json]
+ptyro recall <query…> [-p PROJECT] [-k KIND,…] [--since AGE] [--before AGE] [--machine M|--here]
+                      [--words|--meaning] [--wrote you|agent] [--as PROFILE|all] [-l N]
 ptyro ingest <path>… [-n NAME] [-p P] [--profile PR] [--include GLOB]… [--exclude GLOB]…
-                     [--code] [--no-comments] [--no-commits] [--once] [--machine M] [--json]   # built, KB3
-ptyro ingest --history [-a claude|codex|agy] [--profile PR] [--since AGE] [--dry-run] [--machine M] [--json]   # built, KB3.6
-ptyro kb [status] [--json]              # on or off, sizes, items by kind, vectors, each root's state, what was skipped, what was offered at prompts
-ptyro kb ls [--machine M] [--as PROFILE|all] [--json]   # the roots: name, path, counts, last read, errors
-ptyro kb show <ref> [--context N] [--open]      # a hit with its neighbours; --open: the source (editor, resume)
-ptyro kb recent [--kind K] [--project P] [--as PROFILE|all] [-n N] # newest first, by day: the history
+                     [--code] [--no-comments] [--no-commits] [--once] [--machine M]
+ptyro ingest gh:OWNER [--only a,b] [--except a,b] [--all] …   # a GitHub account (§25.6.6)
+ptyro ingest --history [-a claude|codex|agy] [--profile PR] [--since AGE] [--dry-run] [--machine M]
+ptyro kb [status]                       # on or off, sizes, items by kind, vectors, each root's state, what was skipped, what was offered at prompts
+ptyro kb show <ref> [--context N] [--open]      # a hit with its neighbours; --open: the source
+ptyro kb recent [-k KIND,…] [-p P] [--wrote you|agent] [--machine M] [--as PROFILE|all] [-l N] # newest first, by day: the history
+ptyro kb ls [--machine M] [--as PROFILE|all]    # the roots: name, path, counts, last read, errors
 ptyro kb sync [<root>…] [--confirm-removal] [--machine M]   # --confirm-removal: what a pass kept for you goes (§25.6.3)
 ptyro kb place <root> <profile>|all|auto [--machine M]       # whose agents see it; auto: the profiles' rules (§25.9)
-ptyro kb rm <root> [--machine M] [--yes]   # stop ingesting it and drop its items
-ptyro kb forget <ref…>|--query <q> [--yes]      # delete items and their text for good (§25.12)
-ptyro kb note [<text>|-] [--title T] [--project P] [--tag T]… [--edit]
-ptyro kb notes [--project P] [--as PROFILE|all] [--json]
-ptyro new … [--private]                 # nothing of this session is kept (§25.7a); also `shells new --private`
+ptyro kb rm <root> [--machine M] [-y]   # stop ingesting it and drop its items
+ptyro kb forget <ref…>|--query <q>|--session <s> [-y]   # delete items and their text for good (§25.12)
+ptyro kb note [<text>…|-] [--title T] [-p P] [--profile PR] [--tag T]… [--edit]
+ptyro kb notes [-p P] [--wrote you|agent] [--as PROFILE|all]
+ptyro new … [--private]                 # nothing of this session is kept (§25.7a); also `wt new`, `shells new`
 ```
 
-- `recall` with no terminal on stdout prints one hit a line; `--json` is the `KbHit` list. A hit
-  by meaning shows `≈`. With no daemon it starts one.
-- *As built (KB1.7, `crates/ptyro/src/kb.rs`)*: `recall`, `kb [status]`, `kb show`, `kb recent`
-  and `kb forget`, each with `--json`. `recall QUERY… [-p P] [-k KIND,…] [--since AGE]
-  [--before AGE] [--meaning|--words] [-l N]` (`-l` and `--context`, not the design's `-n` and a
-  short `-C`: a letter means one flag in every command, §12, and those are `--name` and `--cwd`): a query's words may start with `-`, so flags typed
-  after them are taken back from the words; `--since` and `--before`
-  are the query's `since:` and `before:`. A hit is `ADDRESS  kind · title · project · agent ·
-  age`, then its snippet (on the same line in a pipe), matches bold (between `*` in a pipe).
-  What is of the project the command is run in ranks higher. `kb show REF [--context N]` prints the
-  item's line, its URI, then each piece under `ADDRESS/N  kind`, the one named marked `▶`;
-  `kb show --open` opens a session. `kb recent [-k KIND,…] [-p P] [-l N]` lists by
-  day (UTC). `kb forget REF…|--query Q [-y]` asks first (exit 5 with nobody to ask). `kb`
-  prints on or off, the file and its size, items and pieces by kind, vectors, meaning
-  search's line, how long sessions are kept, the forgotten, the queue, and what was not kept
-  with why. **Switched off**, every command says so in one line that names the command which
-  switches it on, and on a terminal offers to (`kb` itself prints the status). `--machine M`
-  and `--here` on `recall`, and `--machine M` on `kb recent`, came with KB1.12 (§25.11); a
-  machine left out of a search is said on stderr. *As built (KB2)*: `kb note`, `kb notes`,
-  `kb sync` (the notes folder), `kb show --open` on a note, `--wrote` ("As built" above).
-  *As built (KB3, `crates/ptyro/src/ingest.rs`)*: `ingest` (it prints the plan in a line,
-  `handbook (/path): 6 files: 3 documents, 1 source file (comments), its commits`, waits for
-  the pass with a line of progress on a terminal, then `read handbook: 5 files, 12 commits,
-  40 pieces` and up to ten of what was not kept with why; exit 1 when the root could not be
-  read); `ingest --history` (the count, then the read, then `read N conversations`); `kb ls`
-  (name, kind, state or `done/of`, what it holds, last read, profile, path, and the error
-  under it); `kb sync [ROOT…]` (the notes and every root, or the roots named; it waits);
-  `kb rm ROOT [-y]` (asks in the daemon's words, exit 5 with nobody to ask; waits until it is
-  gone). Each with `--json`. *As built (KB3.7)*: `--machine M` on all five (a linked
-  machine's roots, §25.11), and `kb show REF --open` on a file (your editor, at the piece's
-  line) and on a commit (`git show`): "As built" above.
-- *As built, the web*: KB1.7 gave it the Library page's first part and KB1.9 the rest
-  (below). (The TUI's five actions ran their command in a split until KB1.8.)
-- `ingest` of a path that is already a root (or inside one) says so and syncs it. It prints what
-  it will read before it reads (files by tier, commits) and then its progress.
-- `by:meaning` while meaning is off asks to switch it on.
+- **`recall`**: a hit is `ADDRESS  kind · title · project · agent · age`, then its snippet (on the
+  same line in a pipe), matches bold (between `*` in a pipe); one by meaning alone shows `≈`. A
+  query's words may start with `-`, so flags typed after them are taken back from the words.
+  `--since` and `--before` are the query's `since:` and `before:`. What is of the project the
+  command is run in ranks higher (it sends its working directory). A machine left out of a
+  search is said on stderr. `-l` and `--context`, not `-n` and `-C`: a letter means one flag in
+  every command (§12), and those are `--name` and `--cwd`.
+- **`kb show REF`** prints the item's line, its URI, then each piece under `ADDRESS/N  kind`, the
+  one named marked `▶`. **`--open`** goes to the source: a session (the TUI on it; a dormant one
+  resumes; one ptyro no longer has is said, with its agent's own conversation id), the shell a
+  day's commands ran in, a note in your editor (sent back when it changed, so it works against a
+  daemon on another computer), a file in `$VISUAL`/`$EDITOR` at the piece's line, a commit as
+  `git -C <its root> show <sha>` with git's own pager.
+  - **The line** is a comment's or a code window's own `L120`, and a document's section is found
+    by its heading in the file; given as `+N` to vi and its kin, nano, emacs, micro and kak,
+    `--goto file:N` to VS Code and its kin, `file:N` to Helix, Zed and Sublime, and not at all to
+    an editor that isn't known (`shell::editor_command_at`; all but `vi`'s kin are from their
+    documentation **[unverified]**). Not `o`'s editors (§10): those open a worktree, not a file
+    at a line.
+- **`kb recent`** lists by UTC day. **`kb note`** with no text, on a terminal, is your editor on a
+  new file; with no `--project` it is a global note, not the project you stand in, because a form
+  must be able to say "none".
+- **`kb forget`** asks about exactly what will go: the addresses and the query's hits (its best
+  100) are resolved to items first, the daemon's question is shown, and a "yes" forgets those
+  items by their ids. With nobody to ask it exits 5, as `kb rm` does.
+- **`ingest`** prints the plan in a line (`handbook (/path): 6 files: 3 documents, 1 source file
+  (comments), its commits`), waits for the pass with a line of progress on a terminal, then says
+  `read handbook: 5 files, 12 commits, 40 pieces` and up to ten of what was not kept with why;
+  exit 1 when the root could not be read. A path that is already a root (or inside one) says so
+  and syncs it. `ingest --history` is the count, then the read; with `--machine` it does not wait
+  for the read (the status it could ask is this machine's).
+- **Switched off**, every command says so in one line that names the command which switches it
+  on, and on a terminal offers to (`kb` itself prints the status). `by:meaning` while meaning is
+  off asks to switch that on.
+- **Stored text reaches a terminal without its control characters.** A README, a comment or a
+  commit message may hold an ESC, a BEL or a C1 control; every command that prints titles,
+  snippets, headings, URIs, pieces, root names or the daemon's questions does it through one
+  filter (`kb::printable`, `printable_lines`); `--json` escapes its own. (The TUI's drawing drops
+  them already; the web sets text, never markup.) A root's name loses its control characters when
+  it is made.
+- **A root in a command a message offers is one word** (`ptyro_core::kb::root_word`): its name,
+  its name in single quotes, or its id where no quoting carries it (it starts with `-`, or holds a
+  quote). The line of a missing or failing root carries the command itself
+  (`KbStatusInfo.failing`), so no client cuts a name out of it: a folder called `x --yes` doesn't
+  answer the question `kb rm` asks.
 
 **The lens** (KB6.1, decided 2026-12-14 by the owner: "I need to know what I'm searching
-against immediately"; built 2026-12-14). `kb.db` is walled by profile (§25.9), so the Library
+against immediately"). `kb.db` is walled by profile (§25.9), so the Library
 says, on a line of its own, whose view it shows: a tab for each profile, which shows what that
 profile's agents may find (its items and those of no profile, the wall itself), and
 `∗ everything`, every profile's at once, which is you. **Everything is one search over every
@@ -12077,13 +12087,13 @@ profile`).
   30 and `30+` beyond, 0 when nothing is found (`KbHits.by_profile`, counted over the best 300,
   §25.14), so one look says where the answers are and one key goes there; otherwise how much of the profile's own is of the last 24 hours
   (`KbStatusInfo.profiles`).
-- Search, the history, Notes and Sources all follow it (`profile` on each request, 1.69).
+- Search, the history, Notes and Sources all follow it (`profile` on each request).
 - **TUI:** the strip is the line under the title: ` as  ◆ personal  default  work  ∗
   everything`, each tab in its profile's colour (`[profiles.X] color`), the lens's reversed.
   The title and the divider take the lens's colour. `[` / `]` step through it on every tab
   (everything after the last, round), `0` is everything, `p` picks from a list on Search and
   Notes (on Sources `p` is a root's), and `kb.lens` (the palette) opens the Library on that
-  pick. *As built*: the strip is drawn while the knowledge base is on; the profiles are this
+  pick. The strip is drawn while the knowledge base is on; the profiles are this
   machine's as the config defines them, then any that only `kb.db` still names.
 - **Web:** a row of buttons over the filters on every tab, scrolling sideways on a phone,
   each in its profile's colour, kept in the address (`#/library?as=work`, `?as=all` for
@@ -12094,208 +12104,223 @@ profile`).
   and what is no profile's)`); a name no profile here has is refused with the ones there
   are. From inside an agent's session the wall comes first: `--as` only narrows it.
 
-**TUI: the Library** (`C-q L`, `kb.open`; in the palette and the help). A full-sized panel
-(§11.2i). *As built (KB1.8)*: the Search tab below, with three filters (kind, project, since),
-the reader for every kind of item, and the actions `kb.open`, `kb.search`, `kb.recent`,
-`kb.history`, `kb.show`, `kb.forget`, `kb.status` and `kb.enable`; what differs, and what waits
-for KB3, is in this section's "As built" list. *As built (KB2)*: the tab bar, the Notes tab,
-`n`, `x`, a note in your editor, the note form, the `wrote` filter. *As built (KB3.7)*: the
-Sources tab, `i`, mend naming a failing root, a file and a commit opened in their own tools,
-the ingest form and the history's; what differs from the lines below is in "As built". *As
-built (KB4)*: the Sources tab says what is kept of shells and `c` and `o` switch it; a
-shell's day is read in the reader (each command under where and how it ran, its output under
-its command), and `r` there goes to the shell.
+**TUI: the Library** (`C-q L`, `L` in the sidebar, `kb.open`; `crates/ptyro-tui/src/library.rs`,
+`library/sources.rs`). A panel over the panes, as Home is, not an overlay: the sidebar stays,
+`` ` `` goes back and forth between it and a session shown from it, and the palette and every
+prefix key work over it. Its own keys are fixed (shown on its last line, listed in
+`docs/keys.md`); only `kb.open` is in the key map, and `C-q .` lists its actions. Days and times
+are local. Three tabs, `1` `2` `3`:
 
-- A search box, a row of filters (kind, project, since, who wrote it, machine; `Tab` reaches
-  them, each a pick), the hits on the left (a mark for the kind, title, date, project, snippet),
-  and on the right the hit with its neighbours, the match highlighted.
-- **With nothing typed it is the history**: the newest items by day (sessions with their cards,
-  notes, commits), which answers "what did I do on Tuesday".
-- Three tabs: **Search**, **Notes** (by project; `n` new, `⏎` edit in your editor, `x` delete),
-  **Sources** (the roots with their state; `i` ingest, `s` sync, `x` remove, and the switches
-  for sessions, shells and history's backfill).
-- `⏎` opens the hit's source: a session in the **reader** (its stored
-  messages as a transcript, read-only, `/` finds in it); a
-  file in your editor at its line (§10, `o`'s editors); a note for editing; a commit as `git
-  show` in a pager session; a command with its output, if kept.
-- `r` on a session **resumes it** (the agent's own resume, §7.5), when it still can; `y` copies
-  the address, `Y` the text; `d` forgets (asks).
-- Elsewhere: a session's, a worktree's and a project's row menu gain "history" (the Library
-  filtered to it); `M` (mend) lists a root that is missing or failing.
-- Actions: `kb.open`, `kb.search`, `kb.recent`, `kb.show`, `kb.history` (a row's history),
-  `kb.forget`, `kb.status`, `kb.enable`, `kb.notes`, `kb.note`, `kb.sync` (**built**);
-  `kb.sources`, `kb.ingest`, `kb.backfill` (`ingest --history`), `kb.remove` (**built**,
-  KB3.7: the Sources tab and its forms in both clients; none is a command in a split any
-  more, and `library/tests.rs` holds `TEMPLATES` to having no `kb.` action).
-- **The session form and the shell form** gain **Private** (§25.7a), default off, with what it
-  means beside it.
-- **The ingest form** shows every option the command takes, defaults visible (§11.5a): the path
-  (with completion), name, project and profile as picks, the four tiers as switches, include and
-  exclude, once. ⏎ takes the defaults. *As built (KB3.7)*: three switches (comments, code,
-  commits: paths and documents have none in the command either), the machine pick, a
-  picker for the path and no completion ("As built").
+- **Search**: a box, a row of filters (kind, project, since, who wrote it, and the machine once
+  one is linked; `Tab` reaches them, each a pick with `any` first; the kind pick offers a kind
+  only once something of it is kept), and the hits. A search starts at 3 characters. **With
+  nothing typed it is the history**: the newest items by day, which answers "what did I do on
+  Tuesday", paged by 100 (`KbRecent.before_ms`). The selected row's text is beside the list from
+  80 columns of panel (a hit's piece with two neighbours each side, the matched words
+  highlighted); under that the list is alone and a hit shows up to three lines of its snippet.
+- **`⏎` opens the source**: a note, a file and a commit of this machine by `kb show REF --open`
+  in a split; everything else, and everything when the TUI is attached to a daemon on another
+  computer, in the **reader**: the whole item as a transcript, read-only, at the piece that
+  matched, `/` finds in it (`n`/`N`).
+- `r` goes to the session (resumed when dormant) or the shell a day's commands ran in; `y` copies
+  the address, `Y` the text; `d` forgets through the daemon's own question; `c` clones the
+  repository a row was read from; `s` is the status in the command's words
+  (`KbStatusInfo::lines`).
+- **Notes**: every note under what it is about, the ones about no project first, with who wrote
+  it; `n` is the note form (it runs `ptyro kb note` in a split), `⏎` your editor, `x` deletes.
+- **Sources**: each root in two or three lines (its kind, its name, how it stands; what it holds,
+  its profile, its path; what went wrong), held ones first. `i` reads a folder, `s` or `⏎` looks
+  at one again, `S` at all of them and the notes, `x` stops reading one, `P` places it, `p`
+  confirms a removal that waits, `b` is the agents' history, `t` switches `kb.sessions`, `c` the
+  shells' commands (on a repository's row it clones), `o` what they print (from `off` it switches
+  nothing and says `c` comes first), `y` copies the path, `v` is the status. While anything is
+  being read or removed the tab asks again once a second and `KbProgress` moves a row between
+  two asks; a linked machine's roots are only polled (its events are not mirrored).
+- **The ingest form is the request, not the command in a split** (it shows its progress in the
+  tab it opens). `i` first offers where: a path to type, here, a GitHub account, or a repository
+  found that is no project yet; then the form with every option the command takes, and the
+  machine once one is linked. Its switches start where `[kb]` has them, and **a switch says
+  something only when it was moved**, so a root never pins today's setting; for a linked machine
+  every switch says what it shows. The picks of project and profile list this machine's and go
+  by name: one the other machine lacks is its error. **The agents' history is a form too**,
+  always counted first; the count is the question (`KbHistoryPlan::text`).
+- **What a form's text field holds is never a flag**: a `Make::Cli` form puts its words last,
+  after `--`, and joins a value that starts with `-` to its flag.
+- **`kb.history`** in a session's, a worktree's and a project's row menu is the Library filtered
+  to it: the project filter, or an `only …` chip that Backspace clears. A search inside it is
+  filtered in `kb.db` (`KbSearch.session`, `.worktree`).
+- **It stays fresh by an event** (`KbUpdated`): it asks its list and the status again (the
+  selection stays on its row), and an item open in the reader is read again, since a turn's reply
+  is kept a moment after the turn.
+- **Switched off**, the panel is one screen: that it is off, that what was kept stays and where,
+  and `⏎ switch it on` (`kb.enable`). A `kb.db` that can't be opened shows the daemon's line.
+- Its actions: `kb.open`, `kb.search`, `kb.recent`, `kb.show`, `kb.history`, `kb.forget`,
+  `kb.status`, `kb.enable`, `kb.lens`, `kb.notes`, `kb.note`, `kb.sync`, `kb.sources`,
+  `kb.ingest`, `kb.backfill`, `kb.remove`, `kb.place`, `kb.confirm`.
 
-**Web:** a **Library** page in the navigation with the same three tabs, the same actions in
-`ACTIONS` (`web/src/app.ts`), the reader, and the forms; the new-session and new-shell sheets
-gain the Private switch (§25.7a). On a phone the list and the hit are two
-steps. *As built (KB1.9)*: More → Library (`web/src/library.ts`, which registers its own
-`ACTIONS`): the Search part as two pages, the list and the reader, with the filters as picks,
-`Older…`, the find box, Its session, copy, Forget… and History in the row menus. *As built
-(KB2)*: the Search and Notes tabs, New note, a note edited in the page. *As built (KB3.7)*:
-the Sources tab (`#/library/sources`), Read a folder… and Agents' history… as forms with
-every option, a root's sheet ("As built" above has the rest). *As built (KB4)*: the Sources
-tab's sentence and switches for shells, and **Its shell** in the reader. "Open in your editor" is not offered on the web (there is no editor there); a file's hit
-shows its text.
+**Web: the Library** (More → Library; `web/src/library.ts`, which registers its own `ACTIONS`, the
+same names, and `libkit.ts`). The same three tabs (`#/library`, `#/library/notes`,
+`#/library/sources`); the list and the reader (`#/library/k/<address>`) are two pages, on a wide
+screen too.
+- **The list** asks 250 ms after the typing stops; filters are picks under the box; the history
+  pages by 50 (`Older…`); under the hits it says why a search was by words alone and which
+  machines were left out.
+- **The reader starts with the piece and three neighbours each side** (an item: its first 30
+  pieces) and reads all of it on **All of it** or when the find box is used: a long session is not
+  sent to a phone for one hit. **Its session** resumes a dormant one and shows it, **Its shell**
+  goes to a day's shell; ⋯ copies and forgets, in the daemon's words. A file and a commit show
+  what was kept: no editor, no checkout.
+- **Notes**: New note as a form, a note edited in the page (`#/library/note/<address>`: its whole
+  file in a text box). **Sources**: the rows, a tap for one in full, Read a folder…, A GitHub
+  account…, Look at all again, Agents' history…, and the switches for sessions and shells (**Keep
+  what they print too…** asks first and says what that stores). The path is typed; the form's
+  switches start where the computer's settings have them, where this device may read them.
 
-**Settings:** a **Knowledge** section in both panels (§25.13). **`ptyro doctor`:** a `kb.db`
-line (opens, version, `integrity_check`, FTS5 present, sizes, items by kind, vectors N of M),
-each root's last read and error, files skipped and why (§25.12). *Built (KB1.1)*: one line,
+**Not built**: completion of a typed path (the forms' text fields have none anywhere); a far
+root's live progress by event; `gc`'s own lists naming a root in the TUI and the web; an editor on
+a linked machine's file.
+
+**Settings:** a **Knowledge** section in both panels (§25.13). **`ptyro doctor`** has one line,
 `knowledge base: 12 sessions, 3 files in 840 piece(s), nothing forgotten, 1.2 MB in …/kb.db
-(schema 1)`, from `DaemonDoctor.kb` (`quick_check`, FTS5, and both secure-delete switches,
-each a problem when it fails); `off`, or why the file can't be opened with the fix. Vectors,
-*Built (KB3)*: the line ends `; 3 roots`, and names each that is missing or failing
-(`; 3 roots (docs: /src/docs is gone (…))`); `ptyro kb` has the same lines, and what was
-not kept with why (KB1.7). *Built (KB3.7)*: each such root is also a finding of its own
-(`knowledge base` / `root NAME`, a warning), which is what mend and the web's Health page
-list; `ptyro gc` prints the same line.
+(schema 1); 3 roots`, from `DaemonDoctor.kb` (`quick_check`, FTS5, and both secure-delete switches,
+each a problem when it fails); `off`, or why the file can't be opened with the fix. Each root that
+is missing or failing is also a finding of its own (`knowledge base` / `root NAME`, a warning, with
+the command that drops it or reads it again), which is what the TUI's mend list (`M`) and the web's
+Health page list; `ptyro gc` prints the same line under the worktrees (not in `--json`, whose shape
+scripts read).
 
 ### 25.11 Many machines
 
-With the machinery MM1 built (§16.4b). *As built (KB1.12; this section's
-"As built" list has what differs)*: the fan-out, a far hit read, listed and forgotten on its
-machine, the wall across the link, and the scopes. Roots and ingest are built (KB3) and
-act on the daemon asked, or on a linked machine named in the request (KB3.7, 1.60: the
-commands' `--machine`, the Sources tab's machine filter, the forms' pick). An editor on a
-far file is the design, not built: its hit is read in the reader.
+With the machinery MM1 built (§16.4b; `crates/ptyro-daemon/src/kb/machines.rs`).
 
 - **Each machine has its own `kb.db`** and ingests its own sessions, roots, notes and shells.
-- **Search fans out**: `KbSearch` goes to this daemon and to every linked machine that is up,
-  each searching its own files by its own settings; the answers are interleaved by each
-  machine's rank, then date, each hit with its machine chip. `--here` searches this one only. A
-  machine that doesn't answer is left out, logged, and named in the answer (`left_out`).
-- **A hit there is read there** (`laptop2:k:7f3k`), routed like any address. Its file opens in
-  an editor there (a tool session on that machine); its session resumes there.
+- **Search fans out** (`KbSearch.machines`): this daemon and every linked machine, all at once,
+  each searching its own files by its own settings and given at most 5 seconds. The lists are
+  interleaved one hit from each in turn (each machine's own ranking; scores don't compare), each
+  round newest first. A far hit has `machine` and its address under the machine's name
+  (`laptop2:k:7f3k/12`); its ids and names are that machine's. A hit in a workspace hidden here
+  (`machine hide`) is left out.
+- **"This machine only" is `machine: "here"`** (or this machine's own name), "that one only" is
+  `machine: "laptop2"`, and the query's `machine:` says the same; the daemon takes the word out of
+  the query (`ptyro_core::kb::search::take_machine`) before any machine parses it. (`here` alone was
+  taken: `KbSearch.here` is where you are.) The CLI's `--here` is `machines: false`. A search
+  within a session's or a worktree's history asks no other machine unless one is named.
+- **A machine that doesn't answer is in the answer, not only the log**: `KbHits.left_out`, one
+  line each (`laptop2 is offline since 10:02`, `laptop3 didn't answer within 5s`, the knowledge
+  base switched off there), shown by every client under the hits. A machine of another version is
+  no special case: its link is down, and it is named with its fix. One asked for by name that
+  can't answer is the error. One that has no project of the name asked is silent: it has nothing
+  of it.
+- **A project filter crosses by name**: a project's id here is turned into its slug before the
+  others are asked (ids are each machine's own).
+- **The knowledge base's requests are never routed by the daemon's general rule** (`here_only`):
+  `handle_kb` sends them on itself, because it knows who asks. The general rule would send an
+  agent's `laptop2:k:…` straight to laptop2 and past the wall.
+- **A hit there is read and forgotten there**; its session resumes there, and its file is read in
+  the reader. With no machine picked, a history is this machine's (histories and statuses are not
+  merged).
 - **The wall holds across the link**: an agent's `recall` reaches other machines only when asked
-  (`machines`), and each is given the caller's profile by name and answers with its own items of
-  that profile. An agent that sees every profile (`kb.scope = "all"`) is named `*` there
-  (1.69): every profile's items, a held one never, as here; a machine from before 1.69 takes `*`
-  for a profile and answers only what is no profile's.
-- **Roots are managed on their own machine.** `ptyro ingest` acts on the daemon the client
-  talks to; the TUI's and the web's form has a machine pick.
+  (`machines`), and each is given the caller's profile by name and answers with what that profile
+  may see there (a link is trusted as you are, so what it says only narrows). An agent that sees
+  every profile (`kb.scope = "all"`) is named `*` there (1.69): every profile's items, a held one
+  never, as here; a machine from before 1.69 takes `*` for a profile and answers only what is no
+  profile's. A caller whose wall is its workspace is never sent on: a workspace is one machine's.
+- **Roots there** are listed, read, looked at again, placed and removed by naming the machine
+  (`machine?` on `KbRoots`, `KbIngest`, `KbSync`, `KbRemove`, `KbPlace` and `KbHistory`; the
+  commands' `--machine`, the Library's machine filter, the forms' pick), for you only: the machine
+  answers as for its own client, its paths, its projects and profiles by name, its question before
+  it removes.
 - **Scopes** (§16.3): searching, reading and listing need `read` (a lost `read` token leaks the
   knowledge base, as it leaks screens); ingest, sync and writing a note need
-  `control`; removing a root, forgetting and the settings need `full`.
+  `control`; removing a root, placing one, confirming a removal, forgetting and the settings need
+  `full`.
 - **Built for sync later, not synced now.** Items have ULIDs and an `origin`, forgetting leaves
-  a tombstone, notes are files. Merging knowledge across machines needs a brainstorm of its own (it was to go
-  with chat sync, CHAT6, dropped with chats on 2026-12-08).
+  a tombstone, notes are files. Merging knowledge across machines needs a brainstorm of its own.
+- **Unverified**: going to a far hit's session from the Library rests on the mirror's routing by
+  session id and has no test of its own; a link over a real network (the tests' two daemons are on
+  one computer, over a fake ssh).
 
 ### 25.12 Life cycle
 
-- **Forgetting really deletes.** `kb forget` removes the item's chunks, their index entries and
-  their vectors, in a file with `secure_delete` on, and then checkpoints the WAL, so the text is
-  not left in freed pages. The item stays as a **tombstone** (its URI and `forgotten_at`, no
-  text), so a later sync or backfill doesn't bring it back. Forgetting a note deletes its file
-  (*as built, KB2*: and leaves no tombstone: the file was the note, and the name is free again).
-  Forgetting by `--query` lists what it will delete and asks.
-  - **The words' index needs its own switch** [measured, KB0.1]. `PRAGMA secure_delete` zeroes
+- **Forgetting really deletes** (`KbDb::forget`). `kb forget` removes the item's chunks, their
+  index entries and their vectors, in a file with `secure_delete` on, and then checkpoints the
+  WAL, so the text is not left in freed pages. The item stays as a **tombstone** (its URI and
+  `forgotten_at`; the title, the files, the hash and the cursor go), so a later sync or backfill
+  doesn't bring it back. **A note is the exception**: its file is deleted, then its text, then its
+  row, with no tombstone: the file was the note, and the name is free again.
+  - **The words' index needs its own switch** [measured]. `PRAGMA secure_delete` zeroes
     the rows' pages, but FTS5 only marks a deleted row in a new segment and keeps its words in
     the old ones until they are merged: a word that only the forgotten item held was **still
     in the file's bytes** after the delete and a checkpoint. With FTS5's `secure-delete`
     option on (`INSERT INTO chunk_fts(chunk_fts, rank) VALUES('secure-delete', 1)`, kept in
-    the file; SQLite 3.42 or later, the bundled one is 3.54.1) it was nowhere. KB1.1 sets it
-    in the schema, for every delete and not only a forget: a chunk that a re-read replaced
-    may belong to an item that is forgotten later.
+    the file; SQLite 3.42 or later, the bundled one is 3.54.1) it was nowhere. The schema sets
+    it, for every delete and not only a forget: a chunk that a re-read replaced
+    may belong to an item that is forgotten later. (A chunk rewritten in place leaves no byte of
+    its old text either, measured.)
   - **What it costs**: 1.7 ms of the writer's time a deleted chunk at 500k chunks, 2.0 at a
     million, against 0.015 without it (165 ms to forget a session of 100 chunks; the
     checkpoint after is 3 ms). A session's ingest only appends and pays nothing. A re-read
-    file pays for the chunks that changed. **Removing a root deletes in batches, off any
-    request** (a root of 50,000 chunks is about a minute and a half of the writer's time),
-    saying how far it is.
-  - *As built (KB1.1, `KbDb::forget`)*: the tombstone is written first (the title, the files,
-    the hash and the cursor go with it), so the item is out of every list at once; its chunks
-    then go **200 a writer job** (`DELETE_BATCH`), other writes between; then the checkpoint.
-    A root's removal, an item's deletion and retention delete the same way. **A forget
+    file pays for the chunks that changed. So every large delete (a forget, a root's removal,
+    retention) goes in batches, **200 chunks a writer job** (`DELETE_BATCH`), other writes
+    between; a root of 50,000 chunks is about a minute and a half of the writer's time.
+  - The tombstone is written first, so the item is out of every list at once. **A forget
     that a crash or a restart cut short** leaves a tombstone with some of its chunks: they
     are deleted, the log checkpointed and the copies removed when the file is next opened,
     before anything else is asked of it (`KbDb::finish_forgets`).
   - **The copies set aside before a migration go too** (`kb.db.bak-v<N>`): they hold what the
     file held then, and nothing else would ever delete it from them.
-  - **Forgetting a URI that has no item yet** (a session nothing was read of) needs a
-    tombstone made from the URI alone: `KbDb::tombstone(uri, kind)` makes one (built,
-    KB1.11; an item that is there is left to `forget`). KB1.14's `kb forget <session>` is its
-    caller; no command reaches it yet.
-  - *As built (KB1.7), the command*: `KbForget{addrs, query, confirmed}`. Not confirmed, it
-    answers `needs_confirmation` with what would go ("Forget 2 items: session “…”, …? The text
-    is deleted from the knowledge base for good, and nothing of it is kept again. Your files
-    and the agents' own transcripts aren't touched."), and deletes nothing. It needs `full`
-    scope from a device, and an agent's session is refused it. `kb1.rs` forgets a session
-    through the CLI, looks through every byte of the file for its words, and then lets the
-    session take another turn: nothing of it comes back, and `ptyro kb` names it as forgotten.
+  - **A URI that has no item yet** gets a tombstone made from the URI alone
+    (`KbDb::tombstone(uri, kind)`): that is what `kb forget --session` does for a conversation
+    nothing was read of.
+  - **It asks first.** Not confirmed, `KbForget` answers `needs_confirmation` with what would go
+    ("Forget 2 items: session “…”, …? The text is deleted from the knowledge base for good, and
+    nothing of it is kept again. Your files and the agents' own transcripts aren't touched."), and
+    deletes nothing.
 - **Removing a root** drops its items, with no tombstones: ingest it again and it is back.
-  **What you forgot under it stays forgotten** (as built, the review; the design let the
-  tombstones go with the root): they are kept, no longer the root's. A file's is its path,
-  so the same folder read again leaves it out; a commit's URI holds the root's id, which a
-  root made again doesn't have, so its tombstone remembers the repository's path and a pass
-  asks for those (`KbDb::forgotten_commits`). The same holds where ptyro drops and makes a
+  **What you forgot under it stays forgotten**: those tombstones are kept, no longer the root's. A
+  file's is its path, so the same folder read again leaves it out; a commit's URI holds the root's
+  id, which a root made again doesn't have, so its tombstone remembers the repository's path and a
+  pass asks for those (`KbDb::forgotten_commits`). The same holds where ptyro drops and makes a
   project's root by itself (its pin changed, `kb.projects` or `[knowledge] enabled`
   switched). Removing a project from ptyro removes its root; the sessions that ran in it
   stay.
 - **Removing a session from ptyro** (`rm`) doesn't remove its item: the history is the point.
   `kb forget` does.
-- **Retention.** `kb.retain_days` (0, forever): sessions and shell commands older than that are
-  deleted in a daily pass. `kb.shell_output_days` (30) for output. Notes, files and commits are
-  never aged out: they are current by being re-read.
-  - *As built (KB1.11, `Daemon::start_kb_retention`, `kb_retention_pass`)*: the pass runs at
-    the daemon's start, once a day, and **at once when `kb.retain_days` changes** (a setting
-    that waited a day to act would look broken). It deletes the items of kind `session` and
-    `shell` whose time (ended, else started, else kept) is older, in the writer's batches,
-    with no tombstones, and checkpoints. Nothing is deleted while the knowledge base is off.
+- **Retention** (`Daemon::kb_retention_pass`). `kb.retain_days` (0, forever): sessions and shells'
+  days older than that (by when they ended, else started, else were kept) are deleted, with no
+  tombstones. `kb.shell_output_days` (30) for output; its commands stay. Notes, files and commits
+  are never aged out: they are current by being re-read. The pass runs at the daemon's start, once
+  a day, and **at once when either setting changes** (a setting that waited a day to act would
+  look broken). Nothing is deleted while the knowledge base is off.
   - **An agent's own transcript outlives the item** (Claude keeps its for 30 days). So a
-    session too old to keep is not written when its transcript is read again (the daemon's
-    start reads every session that has no item): the read stops at the same cut. A session
-    that is carried on has a new last message, is read from its start and kept whole.
-    *As built (KB4)*: the same pass deletes `output` chunks older than
-    `kb.shell_output_days` (their commands stay), runs whether or not `kb.retain_days` is
-    set, and runs again at once when either setting changes.
-- **Switched off** (`kb.enabled = false`): nothing is ingested, the tools are not given, the
-  Library and the commands say it is off and offer to switch it on. What is stored stays.
-  - *As built (KB1.7, KB1.11)*: no trigger queues a read, the gate refuses what is queued
-    already, no request opens the file, retention deletes nothing, and every request but
-    `KbStatus` answers `unsupported`, "the knowledge base is off". The CLI turns that into
-    one line naming `ptyro config set kb.enabled true` and, on a terminal, the question
-    "Switch it on?"; `ptyro kb` prints the status (off, where what was kept stays, how to
-    switch it on); the web's Library has the same sentence and a Switch it on button.
-    **What is stored stays in the file, unsearched, until it is switched on or forgotten.**
+    session too old to keep is not written when its transcript is read again: the read stops at
+    the same cut. A session that is carried on has a new last message, is read from its start and
+    kept whole.
+- **Switched off** (`kb.enabled = false`): no trigger queues a read, the gate refuses what is
+  queued already, the tools are not given, no request opens the file, and every request but
+  `KbStatus` answers `unsupported`, "the knowledge base is off"; the clients offer to switch it
+  on. **What is stored stays in the file, unsearched, until it is switched on or forgotten.**
   - **Switched on again, nothing is caught up at once**: a session's next turn (or the
     daemon's next start) reads its transcript from where reading stopped, which takes in what
     was said while it was off. The same holds for `kb.sessions`. That is how a cursor works,
-    and it is said where the settings are documented (`docs/config.md`).
-- **Live upgrade and restart.** The writer closes before the exec and reopens after. The queue is rebuilt from the cursors. A half-written item is one transaction, so it is
-  whole or absent. *Built (KB1.1)*: the upgrade waits for the writer's queue to empty
-  (`kb_flush`, beside the store's flush), the file closes with the exec (SQLite opens it
-  close-on-exec), and the new image opens it at its start.
-- **`ptyro gc`** names roots that have been missing for 30 days and offers `kb rm`.
-- **Uninstall** (§14.5): the plan lists `kb.db` and the notes folder with their sizes and the
-  number of notes. **Notes are your writing: uninstall leaves `<data>/kb/notes/` in place**
-  unless `--delete-notes`, as it leaves your repositories. *Built (KB1.1)*: the `knowledge`
-  line with `kb.db`'s size (`Plan.knowledge`); it goes with the data directory. *Built (KB2)*:
-  `Plan.kb_notes` (the folder, how many notes, their size); the data directory is removed
-  around it, and `--delete-notes` takes it too.
-- **`ptyro about`** names `kb.db` and the notes folder among the paths. *Built (KB1.1)*: the
-  `knowledge` place (`kb.db`), and `notes` (KB2).
+    and it is said where the settings are documented (`docs/config.md`). `kb forget`, the agent's
+    or the project's switch, and a private session are the ways to keep something out for good.
+- **Live upgrade and restart.** The upgrade waits for the writer's queue to empty (`kb_flush`), the
+  file closes with the exec (SQLite opens it close-on-exec), and the new image opens it at its
+  start. The queue is rebuilt from the cursors. A half-written item is one transaction, so it is
+  whole or absent.
+- **Uninstall** (§14.5): the plan lists `kb.db` with its size and the notes folder with the number
+  of notes. `kb.db` goes with the data directory. **Notes are your writing: uninstall leaves
+  `<data>/kb/notes/` in place** unless `--delete-notes`, as it leaves your repositories.
+- **`ptyro about`** names `kb.db` (`knowledge`) and the notes folder (`notes`) among the paths.
 
 ### 25.13 Configuration
 
 `[kb]` in the user config; every key is in the settings schema
-(`crates/ptyro-core/src/settings.rs`, a new **Knowledge** section) and so in the TUI's and the
-web's panels and `ptyro config set` (§13.7). **Built (KB1.1, KB1.3, KB1.5, KB1.10, KB1.11,
-KB1.14): `enabled`, `sessions`, `private`, `tools`, `scope`, `meaning`, `retain_days`,
-`max_file` (a size like `1MiB`; 0 and what isn't a size are refused when the file loads),
-`redact` (a pattern that isn't a regex is refused the same way) and `exclude`; (KB2)
-`remember`; (KB3) `projects`, `comments`, `code`, `commits`, `sync_every` (a duration of a
-minute or more); (KB4) `shell` (`off`, `commands` or `output`: another word is refused when
-the file loads), `shell_skip`, `shell_output_days`; (KB5) `inject`; (KB6)
-`default_branch_only`, `github_every` (a duration of a minute or more)**.
+(`crates/ptyro-core/src/settings.rs`, the **Knowledge** section) and so in the TUI's and the
+web's panels and `ptyro config set` (§13.7). A size that isn't one (`max_file`), a pattern that
+isn't a regex (`redact`), a duration under a minute (`sync_every`, `github_every`) and an unknown
+word (`shell`, `scope`) are refused when the file loads.
 
 ```toml
 [kb]
@@ -12316,31 +12341,23 @@ inject = false            # offer up to three pointers when a prompt matches (§
 meaning = false           # also search by meaning; downloads a 31 MB model once (§25.8)
 retain_days = 0           # sessions and commands older than this are deleted; 0: never
 sync_every = "1h"
-default_branch_only = true  # a checkout is read only on its default branch (§25.6.3, KB6.4)
+default_branch_only = true  # a checkout is read only on its default branch (§25.6.3)
 github_every = "6h"       # a GitHub account's repositories are listed again (§25.6.6)
 max_file = "1MiB"
 redact = []               # more patterns to redact (regexes)
 exclude = []              # more paths never to ingest (globs)
 ```
 
-- **Per project**, in `.ptyro.toml`: `[knowledge] enabled`, `comments`, `code`, `commits`,
-  `include`, `exclude`. A project's file can only narrow what the user allowed, except `code`,
-  which it may switch on for itself.
-  - *As built (KB1.11)*: `[knowledge] enabled = false` (`ProjectConfig.knowledge`, the setting
-    `knowledge.enabled` in the panel's "This project" section; `.ptyro.local.toml` counts, as
-    for every project key). `true` changes nothing. **The table is `[knowledge]`, not `[kb]`**:
-    a key is one setting of one scope in the schema, and `kb.enabled` is the user's. `[kb]` in
-    a repository's file is an error that names `[knowledge] enabled = false`.
-  - *As built (KB3)*: `[knowledge] comments`, `code`, `commits`, `include`, `exclude`
-    (`knowledge.*` in the panel's "This project" section, advanced).
+- **Per project**, in `.ptyro.toml` (or `.ptyro.local.toml`): `[knowledge] enabled`, `comments`,
+  `code`, `commits`, `include`, `exclude` (`knowledge.*` in the panel's "This project" section). A
+  project's file can only narrow what the user allowed, except `code`, which it may switch on for
+  itself; `enabled = true` changes nothing. **The table is `[knowledge]`, not `[kb]`**: a key is
+  one setting of one scope in the schema, and `kb.enabled` is the user's, as `[worktree]` stands
+  beside your `[worktrees]`. `[kb]` in a repository's file is an error that says so.
 - **Per agent:** `[agents.<name>] kb = false`: none of its sessions are ingested and it gets no
-  tools. *Built (KB1.11)*: its sessions are refused at the gate, by the agent's name
-  (`claude@work` is `claude`); the tools are KB1.10's.
-- **Old names:** `chat.meaning` and `chat.history_scope` were read as `kb.meaning` and
-  `kb.scope` (KB1.5, KB1.11) until `[chat]` became a retired key on 2026-12-08 (§13.8): now
-  they are ignored and reported with `ptyro config unset chat`, and meaning search is
-  `[kb] meaning` alone. The CLI, the TUI and the web say `kb.meaning` where a search offers the
-  switch (KB1.7).
+  tools. It goes by the agent's name (`claude@work` is `claude`).
+- **Old names:** `chat.meaning` and `chat.history_scope` went with `[chat]` on 2026-12-08, a
+  retired key (§13.8): they are ignored and reported with `ptyro config unset chat`.
 - Help text says what each switch stores: `shell = "output"` says that it keeps what your
   commands print, and `code` that it makes the index large.
 
