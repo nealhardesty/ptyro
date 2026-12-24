@@ -55,16 +55,6 @@ export type MissionFlag =
   | { t: "goal_drifted" }
   | { t: "quota_high"; percent: number };
 export interface SinceSeen { seen_ms: number; turns: number; files_changed: number; subagents_done: number }
-export interface MissionBrief {
-  goal: string;
-  summary: string;
-  steps?: SessionStep[];
-  next_steps?: string[];
-  needs_from_you?: string;
-  flags?: string[];
-  at_ms: number;
-  source?: BriefSource;
-}
 export interface SecondOpinion {
   verdict: OpinionVerdict;
   reviewer_agent: string;

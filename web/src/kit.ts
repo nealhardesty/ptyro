@@ -518,13 +518,6 @@ export function webHref(u: unknown): string | null {
     return url.protocol === "https:" || url.protocol === "http:" ? url.href : null;
   } catch { return null; }
 }
-/// Same as `webHref` (the name the rest of the app reaches for).
-export const safeHref = webHref;
-/// `window.open` for a data-derived address, with the same rule as `webHref`.
-export function openWeb(u: unknown): void {
-  const href = webHref(u);
-  if (href) window.open(href, "_blank", "noopener,noreferrer");
-}
 /// Run `fn` once at a time: while one call is in flight, others return `undefined` (a double tap,
 /// a second Enter). Wrap a form's or a button's handler with it.
 export function once<A extends unknown[], R>(fn: (...a: A) => Promise<R> | R): (...a: A) => Promise<R | undefined> {
