@@ -1,3 +1,5 @@
+> **Archived, kept for its evidence** (2026-12-23): paths, line numbers and statuses are as they were when it was written.
+
 # Brainstorm: Context Switching & Beefing Up `ptyro` Home
 
 > **Status:** Decisions locked in (`2026-12-10`) — ready to turn into `SPEC.md` / `ROADMAP.md` / `RESEARCH.md` updates and implementation plan

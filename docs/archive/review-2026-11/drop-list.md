@@ -1,7 +1,9 @@
+> **Archived, kept for its evidence** (2026-12-23): paths, line numbers and statuses are as they were when it was written.
+
 # The drop list (2026-11-17)
 
 Everything the pare-down removes, by feature, on each surface, from the decisions in
-[`pare-down.md`](pare-down.md). Built from `ptyro --help`, the TUI's `ACTIONS`
+[`pare-down.md`](../../review-2026-11/pare-down.md). Built from `ptyro --help`, the TUI's `ACTIONS`
 (`crates/ptyro-tui/src/keymap.rs`), the web routes, the settings schema and module headers.
 **It is an inventory to work from, not a proof:** each batch starts by grepping for what is
 listed, and anything shared with a kept feature stays (see "Shared, so it stays").
