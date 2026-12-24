@@ -103,7 +103,7 @@ pub fn detect() -> Option<&'static Wsl> {
             .any(|f| std::path::Path::new("/proc/sys/fs/binfmt_misc").join(f).exists());
         let env = std::env::var("WSL_DISTRO_NAME").ok();
         let wsl = from_facts(&release, env.as_deref(), interop, "", "")?;
-        // A systemd unit (how `ptyro service install` runs the daemon) doesn't get
+        // A systemd unit (how `ptyro daemon install-service` runs the daemon) doesn't get
         // WSL_DISTRO_NAME; `wslpath -w /` still names the distro.
         let unc = if wsl.distro.is_none() {
             std::process::Command::new("wslpath")
