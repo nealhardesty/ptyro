@@ -1029,7 +1029,8 @@ mod tests {
             }
         };
         std::fs::write(p.join("sub/.gitattributes"), "a.txt filter=f\n").unwrap();
-        std::fs::write(p.join("sub/a.txt"), "in the submodule\n").unwrap();
+        // (As long as what was there, or git needn't look inside, and so runs no filter.)
+        std::fs::write(p.join("sub/a.txt"), "submodule\n").unwrap();
         std::fs::write(p.join("a.txt"), "one\n").unwrap();
         set(true);
         let (_, diff, dirty) = read_bounded_git_diff(p).unwrap();
@@ -1037,7 +1038,12 @@ mod tests {
         assert!(!marker.exists(), "uncommitted: a program the submodule's config names ran");
         // And in the last commit's patch, which moves the submodule on.
         set(false);
-        git(&["-C", "sub", "-c", "user.name=t", "-c", "user.email=t@e.x", "commit", "-qam", "s2"]);
+        for (key, value) in
+            [("user.name", "t"), ("user.email", "t@example.com"), ("commit.gpgsign", "false")]
+        {
+            git(&["-C", "sub", "config", key, value]);
+        }
+        git(&["-C", "sub", "commit", "-qam", "s2"]);
         git(&["commit", "-q", "-a", "-m", "bump"]);
         set(true);
         let (_, diff, dirty) = read_bounded_git_diff(p).unwrap();
