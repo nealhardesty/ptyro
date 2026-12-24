@@ -48,18 +48,6 @@ pub fn create_private_dirs(path: &Path) -> std::io::Result<()> {
     b.create(path)
 }
 
-/// Create one new directory only its owner can enter; it must not exist yet.
-pub fn create_private_dir(path: &Path) -> std::io::Result<()> {
-    #[cfg_attr(not(unix), allow(unused_mut))]
-    let mut b = std::fs::DirBuilder::new();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        b.mode(0o700);
-    }
-    b.create(path)
-}
-
 /// Open without following a link at the last step, so a link swapped in after a check is refused,
 /// not read: `O_NOFOLLOW` (and `O_NONBLOCK`, so a FIFO can't hold us). With `follow_links`, only
 /// the FIFO guard.

@@ -8,7 +8,7 @@
 //! for what was there before the model was.) Switched off, it stops: what was downloaded
 //! and embedded stays, so switching it on again is instant. A search embeds its words and
 //! merges the nearest pieces with the keyword hits by reciprocal-rank fusion
-//! ([`ptyro_meaning::fuse`]).
+//! ([`ptyro_meaning::fuse_lists`]).
 //!
 //! The model is loaded only while it is used: it is dropped after [`IDLE`] without a search or a
 //! piece to embed (it is 30 MB of memory), and loading it again takes a few milliseconds.

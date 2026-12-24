@@ -224,12 +224,6 @@ impl Found {
 /// Reciprocal-rank fusion's constant (Cormack et al.: 60 works across collections).
 pub const RRF_K: f64 = 60.0;
 
-/// Two ranked lists (best first) as one: each item scores Σ 1/(k + rank) over the lists it is
-/// in. Ties keep the keyword list's order. Returns the items with their fused score.
-pub fn fuse<K: Eq + Hash + Clone>(words: &[K], meaning: &[K]) -> Vec<(K, Found, f64)> {
-    fuse_lists(&[(Found::Words, words), (Found::Meaning, meaning)])
-}
-
 /// Any number of ranked lists (best first) as one (SPEC §25.8: words and meaning, in `kb.db`): each item scores Σ 1/(k + rank) over the lists it is in, and is found
 /// by `Words`, by `Meaning`, or by `Both` when lists of both kinds hold it. Scores of two
 /// files can't be compared; ranks can. Ties keep the order of the lists, then of each list.
@@ -353,14 +347,14 @@ mod tests {
 
     #[test]
     fn fusion_rewards_agreement() {
-        let f = fuse(&["a", "b", "c"], &["c", "d"]);
+        let f =
+            fuse_lists(&[(Found::Words, &["a", "b", "c"][..]), (Found::Meaning, &["c", "d"][..])]);
         let order: Vec<&str> = f.iter().map(|x| x.0).collect();
         // c is in both lists, so first; then by rank, the keyword list's first on a tie.
         assert_eq!(order, ["c", "a", "b", "d"]);
         assert_eq!(f[0].1, Found::Both);
         assert_eq!(f[3].1, Found::Meaning);
         assert_eq!(f[1].1.as_str(), "words");
-        assert!(fuse::<&str>(&[], &[]).is_empty());
     }
 
     #[test]

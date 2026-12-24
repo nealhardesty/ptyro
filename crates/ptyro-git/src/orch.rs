@@ -150,21 +150,10 @@ impl Git {
         Ok(self.run(path, &args)?.lines().map(str::to_owned).filter(|l| !l.is_empty()).collect())
     }
 
-    /// `git diff a b` (patch or `--stat`), limited to `paths` when given.
-    pub fn diff_between(
-        &self,
-        path: &Path,
-        a: &str,
-        b: &str,
-        stat: bool,
-        paths: &[String],
-    ) -> Result<String> {
-        let mut args = vec!["diff", "--no-color", "--no-ext-diff", "--no-textconv"];
-        // `--binary` makes a patch even with `--stat`: only for patches (they may be applied).
-        args.push(if stat { "--stat" } else { "--binary" });
-        args.extend(["--end-of-options", a, b, "--"]);
-        args.extend(paths.iter().map(String::as_str));
-        self.run(path, &args)
+    /// `git diff a b`, as a patch.
+    pub fn diff_between(&self, path: &Path, a: &str, b: &str) -> Result<String> {
+        let args = ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--binary"];
+        self.run(path, &[&args[..], &["--end-of-options", a, b, "--"]].concat())
     }
 }
 
@@ -278,7 +267,7 @@ mod tests {
         std::fs::write(p.join("a.txt"), "1\nY\n3\n").unwrap();
         git(p, &["commit", "-qam", "y"]);
         assert_eq!(g.changed(p, "main", Some("x")).unwrap(), vec!["a.txt"]);
-        let patch = g.diff_between(p, "x", "y", false, &[]).unwrap();
+        let patch = g.diff_between(p, "x", "y").unwrap();
         assert!(patch.contains("-X") && patch.contains("+Y"), "{patch}");
     }
 }
