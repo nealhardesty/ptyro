@@ -3678,8 +3678,8 @@ learning anything up front.
   or a declined one is settled.
 - **No project? Pick one, then carry on** (UX1.6). `N`, `o`, `r`, `R` and `project.trust` with no
   project open the discovery picker ("No project here yet: pick one to add to main") and, once
-  the project is added and its main checkout has arrived, run as asked there. `project.add` has a key: `P` (after the prefix, or in the sidebar), and
-  the empty sidebar names it.
+  the project is added and its main checkout has arrived, run as asked there. `project.add` has a
+  key: `P` (after the prefix, or in the sidebar), and the empty sidebar names it.
 - **Which-key** (UX1.14): when no key follows the prefix within `[ui] which_key_delay` (400 ms;
   0: never), a menu of the next keys appears above the status bar, in five groups (start, go,
   panes, work, this), as bound now; keys typed before it work as always. The event loop wakes at
@@ -3732,9 +3732,9 @@ learning anything up front.
     repositories under `[discover] roots` (the one you're in ticked; it registers on its own
     anyway), desktop notifications (not ticked). Space ticks, ⏎ writes `config.toml` (0600,
     created only if absent, checked before writing) and registers the ticked repositories in
-    the current workspace (and installs what the checklist ticks, §24.5); `s` does the same without installing; Esc writes an
-    empty config so it never comes back. `first.run` opens it again; `ptyro setup` is the
-    terminal's version, with the terminal checks and shell extras (§12.3);
+    the current workspace (and installs what the checklist ticks, §24.5); `s` does the same without
+    installing; Esc writes an empty config so it never comes back. `first.run` opens it again;
+    `ptyro setup` is the terminal's version, with the terminal checks and shell extras (§12.3);
   - else home (`H`, §26.9), as any bare `ptyro`. `home.add` (`a` there) is the list of places to
     start: projects (most recently used first; ⏎ starts a task there), repositories found (⏎ adds
     one, then the task box), and a shell here.
@@ -3922,9 +3922,9 @@ The daily loop (ROADMAP UX3, RESEARCH R-UX-34…37). `crates/ptyro-tui/src/scree
   session's (`enter_workspace`): `n`, `N`, the status bar and new
   workspace-wide things go by it. The sidebar title says this machine first: `● laptop1 · work`.
 - **One layout for every workspace**, saved as `view:_all` (`ALL_VIEW`; the last workspace is under
-  `_tui`); the last workspace's own view, from before, is taken over once. `w` jumps to a workspace's header, unfolded, and leaves the panes
-  alone; its picker groups by machine and says which are down. `+ new workspace` asks which
-  machine when there are others.
+  `_tui`); the last workspace's own view, from before, is taken over once. `w` jumps to a
+  workspace's header, unfolded, and leaves the panes alone; its picker groups by machine and says
+  which are down. `+ new workspace` asks which machine when there are others.
 - **Machines:** `machine.add` (asks for `ssh://HOST` or the code, runs `machine add`),
   `machine.pair`, `machine.list` (full sized), `machine.retry`, `machine.hide`, `machine.unhide`,
   `machine.remove` (asks); a workspace header's row menu has them, `machine.retry` first while it's
@@ -4102,7 +4102,8 @@ holding every option of the matching CLI command (§1.3, "Creating shows every o
   box's own `⏎` still makes a new worktree named after the task), then the worktree in context
   and the project's others, then "a new worktree of <project>"; every other project the same
   way (checkout, worktrees, a new one); "here" last. `N` (a free name already in the form)
-  still starts on the new worktree. The web's sheet (`placeOptions`) uses the same order; with no project in context, here is the default.
+  still starts on the new worktree. The web's sheet (`placeOptions`) uses the same order; with no
+  project in context, here is the default.
 - **Quick creates stay quick.** `n` ⏎ (the task box), `C-q C-c` (a shell, at once) and
   `Alt-N` keep their one-key paths; their form is one key away (`C-o`, `shells.command`).
 - **A project in several workspaces** shows under each in the sidebar; a session is listed
@@ -4120,9 +4121,9 @@ holding every option of the matching CLI command (§1.3, "Creating shows every o
 - `ptyro "fix the flaky test"` (one quoted argument): the default agent with
   that as its first prompt, in a new worktree named after it in the repository you're in
   (registered on the way, §10.1), or right here outside one; then it attaches. One word alone is
-  refused as a likely mistyped command, and so are several unquoted words: `ptyro sessions list` is clap's "unrecognized subcommand" with its did-you-mean,
-  and a tip, "to give your agent a task, quote it: ptyro "sessions list"" (`main.rs`
-  `parse_cli`).
+  refused as a likely mistyped command, and so are several unquoted words: `ptyro sessions list` is
+  clap's "unrecognized subcommand" with its did-you-mean, and a tip, "to give your agent a task,
+  quote it: ptyro "sessions list"" (`main.rs` `parse_cli`).
 - Attaching from inside a ptyro session is refused unless `PTYRO_ALLOW_NESTED=1`
   (a nested TUI fights over the prefix key).
 - **One CLI surface** (owner, 2026-11-09):
@@ -4153,21 +4154,22 @@ holding every option of the matching CLI command (§1.3, "Creating shows every o
 - Destructive commands ask for confirmation on a TTY; `--yes` for scripts.
 - **Removing is one rule in every client** *(owner, 2026-11-09)*. Every destructive command
   (`rm` of a dormant session, `project rm`, `wt rm`, `ws rm`, `profile rm`, `devices revoke`,
-  `machine rm`, `config rm`; `gc` asks per item) asks on a terminal unless `-y`/`--yes` (`cli::ask_first`); with no terminal and no `--yes` it refuses
-  (exit 5, `… (no terminal to ask: pass --yes)`) and changes nothing. The TUI and the web always
-  ask with a dialog. All three say the same thing, what goes and what stays, from one sentence
-  per kind of removal in `ptyro_core::removal`. `removal::DIALOGS` pairs each question's start
-  with its sentences, and a test checks that the web dialog asking that question (one
-  `confirm(…)` line in `web/src`) says those sentences word for word. Stopping, killing and removing sessions have their own rule.
+  `machine rm`, `config rm`; `gc` asks per item) asks on a terminal unless `-y`/`--yes`
+  (`cli::ask_first`); with no terminal and no `--yes` it refuses (exit 5, `… (no terminal to ask:
+  pass --yes)`) and changes nothing. The TUI and the web always ask with a dialog. All three say the
+  same thing, what goes and what stays, from one sentence per kind of removal in
+  `ptyro_core::removal`. `removal::DIALOGS` pairs each question's start with its sentences, and a
+  test checks that the web dialog asking that question (one `confirm(…)` line in `web/src`) says
+  those sentences word for word. Stopping, killing and removing sessions have their own rule.
   - **Never by a fuzzy match.** A destructive command takes an exact address only: a name, an
     id, an id suffix (a handle) of 4 or more characters, or `@last`; never words from a title and
     never a substring. This holds for every kind: they all resolve by the one policy of §2.3.
   - **Resolved, then asked.** The CLI resolves the address before it asks, so a typo is "not
     found" without a question, and the question names what was found (`wt rm`, `ws rm`,
-    `project rm`, `machine rm`, `devices revoke`, `profile rm` (in the config file)). What is removed after the yes is what was asked about, by
-    its id or exact name, never the typed address again. `config rm` tries
-    the removal first without writing it (`settings::preview`), so a name that matches nothing
-    is refused before the question.
+    `project rm`, `machine rm`, `devices revoke`, `profile rm` (in the config file)). What is
+    removed after the yes is what was asked about, by its id or exact name, never the typed address
+    again. `config rm` tries the removal first without writing it (`settings::preview`), so a name
+    that matches nothing is refused before the question.
   - **Say exactly what happens.** Removing a worktree deletes its directory, and its branch too
     when it is merged into its base or the same as its upstream (`BranchFate`), else keeps it;
     `--keep-branch` always keeps it. Removing a workspace moves its sessions (still running) and
@@ -4796,29 +4798,29 @@ CREATE TABLE kv (key TEXT PRIMARY KEY, value JSON NOT NULL, updated_at INTEGER N
 ### 14.5 Uninstall **[built H2.3]**
 
 There is no `ptyro backup` (removed 2026-11-17): a backup with no restore was half a feature, and
-`ptyro about` says where the config and data are, to copy while the daemon is stopped. The copy of `ptyro.db` set aside before a migration (§14) is not a
-backup and stays. `ptyro uninstall` plans first (`--dry-run` stops
-there; read-only, never starts a daemon): the running sessions, every directory it keeps (from
-`Paths`, so `PTYRO_HOME` and `PTYRO_CONFIG` are honoured), worktrees with uncommitted changes
-(from `git status`, not the daemon's cache), unpushed commits and locks, the login service,
-the shell-rc lines `ptyro setup` and the mend list wrote (only those exact lines), a `tailscale serve` mapping it made, and the binary. Typing `delete` is required
-when a worktree has uncommitted work (`--yes` never skips it; `--delete-work` does); without a
-terminal it refuses without `--yes`; inside a ptyro session it refuses (`PTYRO_HOME` set means
-a sandbox). Order: login service, stop the daemon and wait for its lock,
-worktrees (through `git worktree remove`), directories, rc lines, the binary last.
-Uninstall is about this computer: it never follows `client.default_remote` or `PTYRO_REMOTE` (it
-would stop that daemon and its sessions), and refuses `--remote`, naming where to run it. Kept: the
-user's repositories, branches, `.ptyro.toml`, `.ptyro.local.toml`, `.git/info/exclude` lines and
-`refs/ptyro/*` snapshots (`--purge-refs` deletes the last), and the knowledge base's notes
-folder, `<data>/kb/notes/` (your writing: the rest of the data directory goes around it;
-`--delete-notes` removes it too; §25.12). A `chat.db` left from before chats were removed
-(2026-12-08, §22) goes with the data directory, and the plan names it as your old chats. The binary is removed only from a
-place the user put it (`~/.local/bin`, `/usr/local/bin`); `~/.cargo/bin` goes through `cargo
-uninstall`; Homebrew and system paths get the package manager's command; a path under
-`/target/` is never removed. In a sandbox (`PTYRO_HOME`) only that home is touched. Web:
-the `uninstall.plan` host operation (full scope); the page shows the plan and
-the command, because removing ptyro ends the server the page is served by. `make reset` is a
-wrapper over it. Details: `docs/uninstall.md`.
+`ptyro about` says where the config and data are, to copy while the daemon is stopped. The copy of
+`ptyro.db` set aside before a migration (§14) is not a backup and stays. `ptyro uninstall` plans
+first (`--dry-run` stops there; read-only, never starts a daemon): the running sessions, every
+directory it keeps (from `Paths`, so `PTYRO_HOME` and `PTYRO_CONFIG` are honoured), worktrees with
+uncommitted changes (from `git status`, not the daemon's cache), unpushed commits and locks, the
+login service, the shell-rc lines `ptyro setup` and the mend list wrote (only those exact lines), a
+`tailscale serve` mapping it made, and the binary. Typing `delete` is required when a worktree has
+uncommitted work (`--yes` never skips it; `--delete-work` does); without a terminal it refuses
+without `--yes`; inside a ptyro session it refuses (`PTYRO_HOME` set means a sandbox). Order: login
+service, stop the daemon and wait for its lock, worktrees (through `git worktree remove`),
+directories, rc lines, the binary last. Uninstall is about this computer: it never follows
+`client.default_remote` or `PTYRO_REMOTE` (it would stop that daemon and its sessions), and refuses
+`--remote`, naming where to run it. Kept: the user's repositories, branches, `.ptyro.toml`,
+`.ptyro.local.toml`, `.git/info/exclude` lines and `refs/ptyro/*` snapshots (`--purge-refs` deletes
+the last), and the knowledge base's notes folder, `<data>/kb/notes/` (your writing: the rest of the
+data directory goes around it; `--delete-notes` removes it too; §25.12). A `chat.db` left from
+before chats were removed (2026-12-08, §22) goes with the data directory, and the plan names it as
+your old chats. The binary is removed only from a place the user put it (`~/.local/bin`,
+`/usr/local/bin`); `~/.cargo/bin` goes through `cargo uninstall`; Homebrew and system paths get the
+package manager's command; a path under `/target/` is never removed. In a sandbox (`PTYRO_HOME`)
+only that home is touched. Web: the `uninstall.plan` host operation (full scope); the page shows the
+plan and the command, because removing ptyro ends the server the page is served by. `make reset` is
+a wrapper over it. Details: `docs/uninstall.md`.
 
 ## 15. Orchestration
 
@@ -4902,8 +4904,8 @@ settings panel shows it under "Checkpoints").
 #### 15.6.7 Mailbox, leases and the collision radar **[removed 2026-11-17]**
 
 What stays: **typing** into a session is serialized, so a prompt (text, pause, Enter) never
-interleaves with another typist. `send --raw` (`SendBytes`) waits its turn too. Stop keys and approval answers don't
-wait, and neither do keys typed live.
+interleaves with another typist. `send --raw` (`SendBytes`) waits its turn too. Stop keys and
+approval answers don't wait, and neither do keys typed live.
 
 #### 15.6.8 Leads and `ptyro mcp` **[removed 2026-11-17]**
 
@@ -4955,10 +4957,10 @@ backup. On Windows, ssh into the WSL distro where ptyro runs.
 (`localhost` | `tailscale` | `open`, default `localhost`) says who can reach it; `[remote] port`
 (default 7091, 1024–65535) says on which port. They replaced five settings that had to agree
 (`listen`, `tailscale`, `local`, `insecure`, `trusted_proxy`), where a contradictory pair made the
-server exit with an error only the log showed ("this is too dang confusing", the owner). Principle of Obviousness (AGENTS.md): a person picks
-from a dropdown of three words, each with a sentence; the combination that fails cannot be made. Auth: long random
-device tokens (`ptyro pair` prints a one-time code the device trades for one), stored hashed;
-revocable (`ptyro devices ls|revoke`).
+server exit with an error only the log showed ("this is too dang confusing", the owner). Principle
+of Obviousness (AGENTS.md): a person picks from a dropdown of three words, each with a sentence; the
+combination that fails cannot be made. Auth: long random device tokens (`ptyro pair` prints a
+one-time code the device trades for one), stored hashed; revocable (`ptyro devices ls|revoke`).
 
 `ptyro serve` is its own process (hyper + tokio-tungstenite), so the daemon stays a
 local socket. With `[remote] serve = true` the daemon supervises it (backoff, `state/serve.log`,
@@ -5018,10 +5020,10 @@ is "the web is up when the daemon is".
   you (the name is `https://<name>.<tailnet>.ts.net:<port>` with ptyro's certificate, trusted
   once; `ptyro uninstall` still switches off a `tailscale serve` mapping to our port that an
   older ptyro made), and there is no plain-HTTP or trusted-proxy mode (a request
-  from loopback is only *counted* against its `X-Forwarded-For`'s last entry, §16.4b). The one exception is not a setting: `ptyro serve --loopback-http` (or
-  `PTYRO_LOOPBACK_HTTP=1`, which the daemon's child inherits) speaks plain HTTP on 127.0.0.1
-  for the tests (a browser counts loopback as secure); it refuses any `access`
-  but `localhost`.
+  from loopback is only *counted* against its `X-Forwarded-For`'s last entry, §16.4b). The one
+  exception is not a setting: `ptyro serve --loopback-http` (or `PTYRO_LOOPBACK_HTTP=1`, which the
+  daemon's child inherits) speaks plain HTTP on 127.0.0.1 for the tests (a browser counts loopback
+  as secure); it refuses any `access` but `localhost`.
 - **No orphans.** A managed `ptyro serve` leaves within a second of its parent daemon going
   (`getppid` changes), however it went: a crash leaves the socket file behind, so the file alone
   can't say, and the next daemon's server would never get the port (`m9`: the daemon is killed
@@ -5277,11 +5279,11 @@ check. It speaks the protocol over its WebSocket, and a few things a browser can
   <token>`; the token must be a `full` device's, which `serve` checks by asking the daemon for
   the device list, and `serve` must not be `--remote`): config and settings (checked as
   `ptyro config check` does, written 0600 atomically, the daemon told to reload), `doctor`, `about`,
-  profiles, updates, logins (§24.4), the login service, the daemon's and the web app's logs, `daemon.restart|stop`,
-  `uninstall.plan`, `session.tab`, `pair.open`, and other machines (§16.4b). Operations that were removed
-  (`integrations.*`, `backup.create`, `tour.*`) answer `unsupported`, saying so. The work
-  is the CLI's own (`profiles.rs`, `doctor.rs`, `config.rs` expose it as functions; the rest runs
-  the CLI as a subprocess), so the two cannot drift.
+  profiles, updates, logins (§24.4), the login service, the daemon's and the web app's logs,
+  `daemon.restart|stop`, `uninstall.plan`, `session.tab`, `pair.open`, and other machines (§16.4b).
+  Operations that were removed (`integrations.*`, `backup.create`, `tour.*`) answer `unsupported`,
+  saying so. The work is the CLI's own (`profiles.rs`, `doctor.rs`, `config.rs` expose it as
+  functions; the rest runs the CLI as a subprocess), so the two cannot drift.
 - **Scrollback:** `ReadScrollback` renders as coloured, searchable text.
 
 **A real terminal in the web** (WEB1.8). The session page's screen is a terminal
@@ -5767,11 +5769,11 @@ reachable, with no daemon link between them (ssh isn't needed, nor a `machine pa
     answer naming that one origin and `Vary: Origin`; no cookies, so no credentials mode), and the
     entry goes when that device is revoked or removed (the daemon is asked before a
     cross-origin decision and before the page's list is shown or changed, at most every 15 s, so the
-    origin can outlive its device by that much, never its token; nothing is dropped when the daemon doesn't answer), or by
-    `web.page.remove`. At most 32: a claim from one more is refused. The one request any page may make is the claim itself
-    (`POST /api/pair` and its preflight): the code is the secret (one use, 10 minutes, 256 bits),
-    and a wrong code counts toward the lockout like anywhere else. An `Origin` that isn't an origin
-    (`null`, a sandboxed page) never gets anything.
+    origin can outlive its device by that much, never its token; nothing is dropped when the daemon
+    doesn't answer), or by `web.page.remove`. At most 32: a claim from one more is refused. The one
+    request any page may make is the claim itself (`POST /api/pair` and its preflight): the code is
+    the secret (one use, 10 minutes, 256 bits), and a wrong code counts toward the lockout like
+    anywhere else. An `Origin` that isn't an origin (`null`, a sandboxed page) never gets anything.
   - *What this does not open.* No token is shared: a page holds one per machine and sends it only
     to that machine; a hostile page has none, so being allowed an origin gives a stranger nothing
     but the login prompt it always had. A machine learns of a page only by a claim of its own
@@ -6015,10 +6017,10 @@ CI runs on GitHub Actions (below) and only ever calls make targets.
   (with Node installed and `PTYRO_REQUIRE_NODE=1`, so the web app's logic tests can't be skipped),
   `wsl`, `msrv` (the oldest compiler `rust-version` claims), `fuzz-smoke`, `web` (`make web-check
   web-test`, then `make web-e2e`), `deny` (`make tools deny`: licences, advisories, bans, sources)
-  and `installer`. `make ci` runs it all here. `make check` is `fmt-check lint doc lock-check ratchet test smoke`:
-  rustdoc warnings and an out-of-date `Cargo.lock` fail, and so does a crate gaining
-  `unwrap()`/`expect()` in non-test code beyond `scripts/unwrap-baseline.txt` (`make ratchet`;
-  the count only goes down).
+  and `installer`. `make ci` runs it all here. `make check` is `fmt-check lint doc lock-check
+  ratchet test smoke`: rustdoc warnings and an out-of-date `Cargo.lock` fail, and so does a crate
+  gaining `unwrap()`/`expect()` in non-test code beyond `scripts/unwrap-baseline.txt` (`make
+  ratchet`; the count only goes down).
 - **Locks that survive panics (H2.1).** `ptyro_core::sync` (`MutexExt::locked`,
   `RwLockExt::reading/writing`) take a `std` lock whether or not another thread panicked holding
   it; the daemon uses them everywhere, so one buggy handler no longer poisons a session's state
