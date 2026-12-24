@@ -24,7 +24,7 @@ are in [commands.md](commands.md#naming-sessions-and-worktrees)).
 
 `idle` means **the turn ptyro last typed has ended**. ptyro remembers when it typed your prompt,
 and an idle from before that doesn't count, so `new --prompt …` then `wait --for idle` is safe.
-Exit codes are stable and documented in [`cli-json.md`](cli-json.md#exit-codes): `0` reached,
+Exit codes are stable and documented in [`commands.md`](commands.md#exit-codes): `0` reached,
 `7` timeout or stalled, `5` the session exited first, `8` no daemon.
 
 ## Examples

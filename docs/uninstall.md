@@ -24,8 +24,7 @@ It stops the daemon and every session, then removes:
   profiles and the agent logins in them; the plan names `kb.db` with its size, a leftover
   `chat.db` with its size as your old chats (chats were removed on 2026-12-08), and notes left from the old scratchpad, `scratchpad.md`), state, and the runtime directory, wherever `ptyro daemon status` says they are. **The knowledge base's notes
   (`<data>/kb/notes/`) are left in place**: they are your writing, as your repositories are.
-  The plan says how many there are; `--delete-notes` removes them too
-  (`PTYRO_HOME`, `XDG_*`), with their sizes;
+  The plan says how many there are; `--delete-notes` removes them too;
 - **its worktrees**, through `git worktree remove` so the repository forgets them (the branches
   stay). Each is checked with git, not the daemon's last look: uncommitted changes are listed and
   **will be lost**; commits not pushed anywhere are noted (they are on the branch, which stays);
@@ -36,8 +35,8 @@ It stops the daemon and every session, then removes:
   stays and is listed. When `ptyro setup` installed tools into ptyro's tools folder, the
   `shell-init` line was what put them on `PATH`: a plain `PATH` line for that folder takes its
   place (the plan shows it), so they keep working;
-- **a Tailscale mapping** (`tailscale serve` on :443 to ptyro's port) when `[remote] tailscale`
-  made one;
+- **a Tailscale mapping** (`tailscale serve` on :443 to ptyro's port) when an older ptyro
+  made one (`[remote] tailscale`; this one doesn't);
 - **the binary**, when it was put there by hand (`~/.local/bin`, `/usr/local/bin`, a path you
   chose). A Homebrew install says `brew uninstall ptyro`; a package manager's file says to use it;
   `~/.cargo/bin` runs `cargo uninstall ptyro`; a build in a `target/` directory is never removed.
