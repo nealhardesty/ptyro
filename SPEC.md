@@ -7528,73 +7528,50 @@ host). The fix for users is in `docs/remote.md` (Tailscale's certificate).
 
 ## 21. Open questions
 
-1. ~~**License**~~ — **decided 2026-10-20: MIT** ("for now"; `LICENSE` at repo root, `license =
-   "MIT"` in every crate). MIT is compatible with alacritty_terminal's Apache-2.0. Relicensing to
-   dual MIT OR Apache-2.0 later stays easy while the owner is the only contributor.
-2. ~~**Default prefix key**~~ — **decided 2026-10-20: `Ctrl-Space`; changed 2026-10-22 to
-   `Ctrl-Q`**, configurable via `[ui] prefix` (§13.2). Why the change: on most Macs Ctrl-Space is
-   "select previous input source", so the default never arrived. Why `Ctrl-Q`: it is the only
-   Ctrl+letter that none of the four agents binds (survey in §20.5). It is also a letter, so it
-   works on layouts where `]` and `\` need AltGr. Its usual meaning (XON) is moot, because raw mode
-   turns flow control off. Readline and Vim only use it as a second key for `C-v`. Rejected:
-   `C-b` (Claude and Gemini use it to background tasks), `C-a` (line start; OpenCode's model list),
-   `C-x` (OpenCode's leader key), `C-]` / `C-\` (AltGr layouts; Vim tag jumps; SIGQUIT).
-   Caveats: VS Code's terminal on Linux and Windows and Zellij's default keys take `Ctrl-Q`.
-   **Same day, the owner asked for both:** `[ui] prefix` takes a list, and the default is
-   `["C-q", "C-Space"]`. Each key covers the other's gaps: macOS takes Ctrl-Space, while VS Code
-   and Zellij take Ctrl-Q. A list the user sets replaces the default. The user-facing wording is in
-   `docs/keys.md`. `ptyro setup` asks for comma-separated keys and warns only when `C-Space` is the
-   sole prefix on macOS.
-3. ~~**Codex & Gemini hook injection**~~ — **decided 2026-10-20:** Codex entirely through `-c` flags, nothing written to `~/.codex`; Gemini through a ptyro extension linked once, opt-in (§8.4, §8.5, M0.4/M0.5; Gemini removed 2026-11-17).
-4. ~~**Claude hooks injection**~~ — **decided 2026-10-20:** `--plugin-dir`; both mechanisms are additive (§8.2, M0.3).
+Two are open: 5 and 9. The rest are answered; each keeps its number and says where.
+
+1. **License**: MIT (`LICENSE`, decided 2026-10-20). MIT is compatible with alacritty_terminal's
+   Apache-2.0.
+2. **Default prefix key**: `[ui] prefix = ["C-q", "C-Space"]` (decided 2026-10-22; §13.2,
+   `docs/keys.md`). `C-q` is the only Ctrl+letter that none of the agents binds (§20.5), it is a
+   letter, so it works on layouts where `]` and `\` need AltGr, and raw mode turns its usual meaning
+   (XON) off. Each key covers the other's gaps: macOS takes Ctrl-Space ("select previous input
+   source"), VS Code's terminal on Linux and Windows and Zellij take Ctrl-Q. Rejected: `C-b` (Claude
+   backgrounds tasks with it), `C-a` (line start; OpenCode's model list), `C-x` (OpenCode's leader),
+   `C-]` / `C-\` (AltGr layouts; Vim's tag jumps; SIGQUIT).
+3. **Codex hook injection**: through `-c` flags, nothing written to `~/.codex` (§8.4). Gemini's went
+   with it (§8.5).
+4. **Claude hook injection**: `--plugin-dir` (§8.2).
 5. **Should the TUI offer a raw-passthrough fast path** when it is the only client and sizes match
    (enables image protocols like kitty graphics)? Deferred until someone needs images.
-6. ~~**Workspace semantics**~~ — **decided 2026-10-20:** workspaces carry a view, an attention
-   policy (§9.6) *and* a profile (§10.10); the owner runs several accounts side by side, switching
-   today via shell aliases with separate config dirs (→ adoption in `ptyro setup`, §10.10). `default`
-   becomes `isolate = true` once any profile is defined (decided 2026-10-20).
-7. ~~**Antigravity CLI** adapter~~ — built from its docs as M4.21 (§8.6b), never verified against a real install, removed 2026-11-17 (pare-down).
-8. ~~**Change sets (§15.5)**~~ — built as M11, removed 2026-11-17 (pare-down): the owner never used
-   them.
-9. **A resident summariser ("concierge")** — the UX1.3 spike's option B (owner's idea,
-   2026-10-22): one long-lived, cheap structured session per profile, fed turn digests, that
-   could answer "what's going on?" across sessions. Per-turn summaries were removed 2026-11-17;
-   revisit when cross-session questions are wanted.
-10. ~~**Chat sync and merge across machines (CHAT6)**~~ — dropped 2026-12-08: chats were removed
-    (§22).
-11. ~~**Chat meaning search (embeddings)**~~ — built opt-in 2026-10-30 (CHAT5); it lives on as the
-    knowledge base's meaning search (`[kb] meaning`, §25.8), and chats were removed 2026-12-08.
-12. ~~**Chat tool restriction per agent**~~ — moot: chats were removed 2026-12-08 (§22).
-
+6. **Workspace semantics**: a workspace carries a view, an attention policy (§9.6) and a profile
+   (§10.10).
+7. **Antigravity CLI adapter**: built in, and checked against the real `agy` on 2026-12-08 (§8.6b,
+   §20.3b).
+8. **Change sets**: removed 2026-11-17 (§15.5).
+9. **A resident summariser ("concierge")** (owner's idea, 2026-10-22): one long-lived, cheap agent
+   session per profile, fed turn digests, that could answer "what's going on?" across sessions.
+   Revisit when cross-session questions are wanted.
+10. **Chat sync across machines**: dropped, chats were removed (§22).
+11. **Meaning search**: the knowledge base's (`[kb] meaning`, §25.8).
+12. **Chat tool restriction per agent**: moot, chats were removed (§22).
 
 ---
 
-## 22. Chat **[decided 2026-10-29 (owner, ROADMAP CHAT); built 2026-10-29 to 2026-11-20; removed 2026-12-08 (owner)]**
+## 22. Chat **[removed 2026-12-08 (owner)]**
 
-Chats were general-purpose conversations with a registered agent (Claude, Codex, OpenCode or an
-ACP agent of yours), outside any project: a CHATS section in the TUI's sidebar and its chat view,
-a Chats page in the web, `ptyro chat …` in the CLI, each one an engine (a structured session,
-§7.1) whose transcript lived in `<data>/chat.db`. The owner removed them on 2026-12-08: they were
-rarely used, and they were most of what kept structured sessions and their four drivers alive.
-
-**What went, from every surface:** `ptyro chat` and all its subcommands; the TUI's CHATS section,
-chat list and chat view and every `chat.*` action and key; the web's Chats page and its search
-hits; the chat requests, replies and events (Protocol 1.65, §6.4); chats as a source of knowledge
-base hits (`kind:chat`, `c:HANDLE/NODE` addresses, §25); the `ptyro mcp` chat history tools
-(`chat_search`, `chat_read`, `chat_list`, `--chat`, `PTYRO_CHAT_ID`); the `[chat]` settings
-section, now a retired key (§13.8); structured sessions and the `ptyro-drive` crate (§7.1); and the
-make targets `verify-structured`, `spike-chat`, `spike-chat-fts` and `spike-chat-meaning`.
+Chats were conversations with a registered agent outside any project (`ptyro chat`, a CHATS section
+in the TUI, a Chats page in the web), each driven through a structured session (§7.1). The owner
+removed them, and structured sessions with them: they were rarely used, and they were most of what
+kept the four structured drivers alive. The `[chat]` settings section is a retired key (§13.8).
 
 **Leftover data:** ptyro never deletes `chat.db` on its own. While `<data>/chat.db` (or its `-wal`
 or `-shm`, or the engines' folder `<data>/chat/`) exists, `ptyro doctor` warns in section `chats`,
-name `leftover`: "chats were removed from ptyro (2026-12-08); chat.db (SIZE) still holds your old
-ones: `ptyro doctor --fix` deletes it". `ptyro doctor --fix` deletes those files; the TUI's Health
-runs that command in a split on ⏎, and the web's Health page offers "Delete chat.db" (it asks
-first) through the host operation `chats.delete`, which replies `{freed: bytes}`. `ptyro
-uninstall` removes a leftover `chat.db` with the data directory and names it as old chats in its
-summary. `kb.db` never held chats (the knowledge base's search read `chat.db` directly), so nothing
-in it changes. What CHAT0 found about the agents' structured protocols went with them; §20.8 keeps
-what the knowledge base still needs.
+name `leftover`, with its size. `ptyro doctor --fix` deletes those files; the TUI's Health runs that
+command in a split on ⏎, and the web's Health page offers "Delete chat.db" (it asks first) through
+the host operation `chats.delete`, which replies `{freed: bytes}`. `ptyro uninstall` removes a
+leftover `chat.db` with the data directory and names it as old chats in its summary. `kb.db` never
+held chats.
 
 ---
 
