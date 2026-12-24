@@ -15,13 +15,13 @@ Legend: ✅ works · ⚠️ works with caveats · ❌ broken · — not tested y
 |---|---|---|---|---|---|---|
 | Claude Code | 2.1.304 | ✅ | ✅ | ✅ | ✅ all | Trust dialog, prompt, tool output tables, permission dialog. Shift+Enter via kitty `CSI 13;2u` inserts a newline; Esc Esc clears; OSC 7501 idle/working/blocked/done/clear all observed. |
 | Codex CLI | 0.143.0 | ✅ | — | — | ✅ all | Startup trust dialog only. Pushes kitty flags 7 (key releases wanted). |
-| Gemini CLI | 0.64.0 | ✅ | — | — | ✅ all | Startup trust dialog; title `◇  Ready (<folder>)`. |
+| Gemini CLI | 0.64.0 | ✅ | — | — | ✅ all | Startup trust dialog; title `◇  Ready (<folder>)`. A record of 2026-10-20: ptyro has since dropped its Gemini CLI support (it runs as any other program). |
 | vim | 9.1 | ✅ | ✅ | ✅ | ✅ | Edit + `:wq` verified by file content. A lone Esc waits for `ttimeout` with `-u NONE` (vim behaviour, not ours). |
 | htop | 3.4.1 | ✅ | ✅ | — | ✅ | Starts and quits with `q`. |
 | bash / sh | 5.3.9 | ✅ | ✅ | — | — | `make smoke`: colour, wide CJK and emoji, line input. |
 | ptyro's own TUI | 0.0.1 | ✅ | ✅ | ✅ | ✅ | Dogfood: `ptyro new`/`attach` inside the headless emulator: attach, type, detach, reattach at another size. |
 | nvim, fzf, lazygit, tig, fish | — | — | — | — | — | Not tried yet. |
-| OpenCode | — | — | — | — | — | Not tried yet. |
+| OpenCode, Antigravity (`agy`) | — | — | — | — | — | Not tried yet in this table. |
 
 ## Headless sweep, Linux, 2026-10-21 (M8.6, `make compat`)
 
