@@ -10784,24 +10784,23 @@ Still proposed: OpenCode's sessions are not read in KB1 (how to read them is unv
 
 `<data>/kb.db` (0600), SQLite (bundled), WAL, `foreign_keys=ON`, **`secure_delete=ON`** (a
 forgotten item's pages are zeroed, §25.12), migrations embedded and counted by `user_version`,
-copied aside before a migration, and **its own writer thread** (`KbDb`), apart from the metadata
-store's: an ingest never delays a status write. Opened when the
-daemon starts and `[kb] enabled` (and at its first use, when it is switched on later). If it
-can't be opened the daemon runs, the Library and `recall` say why in one line and offer the
-fix (`StoreError::fix`; `Daemon::kb_db`), and a file from a newer
-ptyro is refused untouched. **Built (KB1.1): `crates/ptyro-store/src/kb.rs`**, migration 1 as
-below.
+copied aside before a migration, and **its own writer thread** (`KbDb`,
+`crates/ptyro-store/src/kb.rs`), apart from the metadata store's: an ingest never delays a
+status write. Opened when the daemon starts and `[kb] enabled` (and at its first use, when it
+is switched on later). If it can't be opened the daemon runs, the Library and `recall` say why
+in one line and offer the fix (`StoreError::fix`; `Daemon::kb_db`), and a file from a newer
+ptyro is refused untouched.
 
 ```sql
 CREATE TABLE meta (key TEXT PRIMARY KEY, value);     -- machine_id (a ULID made once), notes
 CREATE TABLE root (
   id TEXT PRIMARY KEY,                -- ULID
   name TEXT NOT NULL UNIQUE,
-  kind TEXT NOT NULL,                 -- project | folder | file
+  kind TEXT NOT NULL,                 -- project | folder | file | account (§25.6.6)
   path TEXT NOT NULL UNIQUE,          -- absolute, canonical
   project TEXT,                       -- project id in ptyro.db, when it is one or was given
   profile TEXT,                       -- NULL: every profile may see it (§25.9)
-  options JSON NOT NULL,              -- include, exclude, comments, code, commits, once
+  options JSON NOT NULL,              -- include, exclude, comments, code, commits, once; the passes' facts (§25.6.3)
   head TEXT,                          -- the newest commit ingested
   state TEXT NOT NULL,                -- ok | syncing | missing | error
   error TEXT, added_at INTEGER, synced_at INTEGER);
@@ -10818,7 +10817,7 @@ CREATE TABLE item (
   writer TEXT NOT NULL,               -- user | agent | file | import | ptyro (set by the daemon, never by a caller)
   files JSON,                         -- a session's touched files, a commit's changed files
   hash TEXT,                          -- SHA-256 of what is stored (title, path, files, chunks); NULL when appended to
-  cursor JSON,                        -- where reading stopped: {path, dev, ino, offset} or {mtime, size}
+  cursor JSON,                        -- where reading stopped: {path, dev, ino, offset} or {mtime, size, …}
   chunks INTEGER NOT NULL DEFAULT 0,
   started_at INTEGER, ended_at INTEGER, ingested_at INTEGER,
   origin TEXT NOT NULL,               -- meta.machine_id of the machine that wrote it
@@ -10839,10 +10838,10 @@ CREATE TABLE chunk (
   UNIQUE(item, idx));
 CREATE VIRTUAL TABLE chunk_fts USING fts5(text, heading, content='chunk', content_rowid='seq',
                                           tokenize='porter unicode61 remove_diacritics 2');
--- insert/update/delete triggers keep chunk_fts in step, as node_fts's do (the update one fires
--- on text and heading only, so moving a chunk costs the index nothing); its rank is
--- bm25(1.0, 2.0), a heading's match at twice the text's; and FTS5's own 'secure-delete' option
--- is on, so that a forgotten chunk's words leave the index (§25.12)
+-- insert/update/delete triggers keep chunk_fts in step (the update one fires on text and
+-- heading only, so moving a chunk costs the index nothing); its rank is bm25(1.0, 2.0), a
+-- heading's match at twice the text's; and FTS5's own 'secure-delete' option is on, so that a
+-- forgotten chunk's words leave the index (§25.12)
 CREATE TABLE chunk_vec (              -- only prose: card, user, assistant, summary, text, comment, message
   seq INTEGER PRIMARY KEY REFERENCES chunk(seq) ON DELETE CASCADE,
   item TEXT NOT NULL, kind TEXT NOT NULL, profile TEXT, project TEXT, at_ms INTEGER NOT NULL,
@@ -10850,62 +10849,75 @@ CREATE TABLE chunk_vec (              -- only prose: card, user, assistant, summ
 -- a chunk whose text changes loses its vector (a trigger), and is embedded again
 ```
 
-- **`meta.machine_id` is made once and kept.** Until chats were removed (2026-12-08) it was
-  `chat.db`'s whenever that file was open, so both files named one machine alike; a `kb.db` made
-  then keeps that id.
+- **`meta.machine_id` is made once and kept.**
 - **The connection sets `secure_delete` at every open** (it is not kept in the file), and it is
   the only connection that writes. `ptyro doctor` checks both switches.
 - **No index on `chunk(item, anchor)`.** An appended piece finds the rows of its anchors by one
   pass over the item's chunks: an index would cost every chunk about 70 bytes for the sake of
   a re-read.
-
 - **`chunk_vec` carries its own filter columns** (profile, project, kind, time), so the scan
-  never joins: chat search's first version joined and took 160 ms where 45 ms was possible.
-  *As built (KB1.5)*: they are a copy. A write that changes an item's profile or project
-  updates its vectors' in the same transaction, and a search checks every row it returns
-  against the item itself, so a wrong copy can hide a hit and never show one (§25.8).
+  never joins: a first version that joined took 160 ms where 45 ms was possible. They are a
+  copy, never the authority. A write that changes an item's profile or project updates its
+  vectors' in the same transaction, and a search checks every row it returns against the item
+  itself, so a wrong copy can hide a hit and never show one (§25.8).
+- **`item.hash` is of what is stored, not of what was read**: the title, the path, the files
+  and every chunk after redaction and cutting. So a new redaction pattern or a changed cutter
+  rewrites an item at its next read, and a secret's bytes are never hashed into the file.
+- **An item is stamped with its workspace's id**, never the name a session knows it by
+  (`Daemon::kb_workspace_id`): `workspace:` and the wall go by id, and a rename must not orphan
+  what was kept.
 - **What is the truth.** For a `file` or a `commit` the truth is on disk and in git: the rows are
   an index, and `kb sync` rebuilds them. For a `note` the truth is its file. For a `session` and a
   `shell`, **`kb.db` is the durable copy**: Claude deletes transcripts after 30 days (§20.1), and
   a shell's commands exist nowhere else.
 - **Notes** are files: `<data>/kb/notes/<profile or _all>/<project slug or _global>/<slug>.md`
-  (0600, folders 0700; built, KB2). The folder says whose a note is and what it is about
-  (`_all`: every profile's); the file needs nothing but its text (§25.6.4).
-- **Size** [measured, KB0.1, `make spike-kb`, 2026-11-19, synthetic text]: **516 MB at 500k
-  chunks and 1.03 GB at a million**, about 1 KB a chunk and in a straight line. (The estimate
-  from chat's numbers was 1.1 GB at 500k: chat's rows are whole messages, and a third of the
-  knowledge base's are tool titles of 45 characters.) At 500k: 292 MB of rows (198 MB of it
-  the chunks' own text), 28 MB of their indexes, 98 MB for the words' index, and 99 MB of
-  vectors for the 58% of chunks that are prose (342 B each: the 260 B vector and its filter
-  columns). A real corpus with longer messages is larger in proportion to its text.
+  (0600, folders 0700). The folder says whose a note is and what it is about (`_all`: every
+  profile's); the file needs nothing but its text (§25.6.4).
+- **Size** [measured, `make spike-kb`, 2026-11-19, synthetic text]: **516 MB at 500k chunks and
+  1.03 GB at a million**, about 1 KB a chunk and in a straight line. At 500k: 292 MB of rows
+  (198 MB of it the chunks' own text), 28 MB of their indexes, 98 MB for the words' index, and
+  99 MB of vectors for the 58% of chunks that are prose (342 B each: the 260 B vector and its
+  filter columns). A real corpus with longer messages is larger in proportion to its text.
   `ptyro kb status` shows it, and `kb.retain_days` bounds the part that grows (§25.12).
+- **A trap for tests and tools**: a process that holds `kb.db` open must not also open the
+  file by itself (to look at its bytes, to copy it). Closing any handle of a file gives up
+  the locks a SQLite connection in the same process holds on it, and the next connection to
+  close elsewhere then removes the write-ahead log from under it.
 
 ### 25.5 One way in
 
 Every source goes through one function (`ptyro_core::kb::ingest` plans, `KbDb` writes), so that
-redaction, identity and provenance can't be skipped by a new source. **Built (KB1.2)**: the
-types hold it. `KbDb::write` takes a `Plan`; only `ingest::plan(passed, source, stamp,
-redactor)` makes one; and its first argument is a `Passed`, which only `ingest::gate` gives.
-A `Source` is what was read (kind, URI, title, body, cursor, times); a `Stamp` is what the
-daemon knows of it. In the daemon the gate is one function, `Daemon::kb_gate`.
+redaction, identity and provenance can't be skipped by a new source. The types hold it:
+`KbDb::write` takes a `Plan`; only `ingest::plan(passed, source, stamp, redactor)` makes one;
+and its first argument is a `Passed`, which only `ingest::gate` gives. A `Source` is what was
+read (kind, URI, title, body, cursor, times); a `Stamp` is what the daemon knows of it (the
+writer, the profile: a source carries none). In the daemon the gate is one function,
+`Daemon::kb_gate`.
 
-1. **Gate.** Is the knowledge base on, and this source, for this agent and project? Is the
-   session unrecorded (§7.6), the URI forgotten (a tombstone), the file on the never list or too
-   big (§25.7)? Then nothing is read. *As built (KB1.11)*, in this order: `kb.enabled`;
-   `kb.sessions` for an agent's session; `[agents.X] kb = false`; the project's `[knowledge]
-   enabled = false` (its `.ptyro.toml` or your `.ptyro.local.toml`, read from the session's
-   worktree when the session is read, never on a hook's path); unrecorded; private; forgotten;
-   the never list; `kb.max_file`. Each refusal is named in `ptyro kb` with its reason.
+1. **Gate**, asked before anything is opened, in this order: `kb.enabled`; `kb.sessions` for an
+   agent's session; `kb.shell` for a shell's command; `[agents.X] kb = false`; the project's
+   `[knowledge] enabled = false` (its `.ptyro.toml` or your `.ptyro.local.toml`, read from the
+   session's worktree when the session is read, never on a hook's path); unrecorded (§7.6);
+   private, or closed (§25.7a); forgotten (a tombstone); the never list (§25.7); `kb.max_file`.
+   A refusal is kept in memory with its reason, the newest hundred since the daemon started
+   (`Daemon::kb_skipped`), and `ptyro kb` lists them. (A private session is never queued, so it
+   is not in that list.)
 2. **Read** from the cursor (a transcript's offset) or whole (a file whose size or time changed,
    then whose hash did).
-3. **Redact** (§25.7), before anything is chunked, hashed or stored.
-4. **Chunk** by the item's kind (§25.6). A chunk aims at 1,200 characters and never passes
-   2,000; it is cut at a paragraph, then a sentence, then a word. No overlap: a document's chunk
-   carries its heading path instead, and a message cut in parts keeps its anchor.
-   - *As built* (`ptyro_core::kb::chunk`): text of up to 1,500 characters stays whole. Else
-     the cut is the last paragraph break between 600 and 1,200 characters, else the first one
-     up to 2,000 (a paragraph is kept whole when it can be), then the same for a sentence's
-     end or a line's, then a word's; text with no space is cut at 2,000.
+3. **Redact** (§25.7), before anything is chunked, hashed or stored. The redactor is the
+   user's patterns, compiled once for each change of `kb.redact`, with the secrets of the
+   source's profile. **If that profile's secrets can't be read the source is not kept**, and is
+   found again from its cursor. **A source that is no profile's** (an unpinned project, a folder
+   read for everyone, your own notes) is redacted with every profile's secrets, since every
+   profile's agents may see it, and is kept out while any of them can't be read
+   (`Daemon::kb_secrets(None)`; the values are kept in memory for a minute, since every such
+   source asks).
+4. **Chunk** by the item's kind (§25.6; `ptyro_core::kb::chunk`). A chunk aims at 1,200
+   characters and never passes 2,000. Text of up to 1,500 stays whole; else the cut is the last
+   paragraph break between 600 and 1,200 characters, else the first one up to 2,000 (a
+   paragraph is kept whole when it can be), then the same for a sentence's end or a line's, then
+   a word's; text with no space is cut at 2,000. No overlap: a document's chunk carries its
+   heading path instead, and a message cut in parts keeps its anchor.
    - **Markdown** (`chunk::markdown`): cut at `#` headings and at `===`/`---` underlines of a
      line that stands alone, never inside a code fence; a `---` header at the top is text.
      Each chunk's `heading` is the path (`SPEC.md › 25. Knowledge base › 25.4 Storage`), its
@@ -10913,43 +10925,39 @@ daemon knows of it. In the daemon the gate is one function, `Daemon::kb_gate`.
      line is not text: its words are in the path of everything under it.
    - **Messages** (`chunk::message`): a turn is one chunk unless it is long; its parts share
      its anchor. A body can also be given as parts already made (comments, commands): they
-     are redacted one by one and cut only if too long.
+     are redacted one by one and cut only if too long. `Body::Seq` is how one source holds
+     several bodies (a file's path, comments and code).
 5. **Stamp**: kind, URI, root, project, workspace, worktree, branch, profile, agent, model,
    session, writer, origin, times. **`writer` comes from who called**, as the daemon knows it
    (the hook's session, the MCP caller's pid's session, a client's device): a tool can't claim to be you.
-6. **Write** in one transaction per item: chunks whose text is unchanged keep their row (and
-   their vector); the rest are replaced. `item.hash` unchanged means nothing is written at all
+6. **Write** in one transaction per item. `item.hash` unchanged means nothing is written at all
    (but a cursor that moved).
    - **A whole source** (a file, a note, a commit): the item's chunks become the plan's. A row
-     is kept when its kind, anchor, heading, text and meta are the plan's, wherever it now
-     stands; the others are deleted, the new ones inserted.
+     is kept, with its vector, when its kind, anchor, heading, text and meta are the plan's,
+     *wherever it now stands* (so a paragraph put in at the top of a file rewrites one row, not
+     all of them); the others are deleted, the new ones inserted.
    - **An appended source** (a transcript read on from its cursor; `Source::append`): its
      chunks go after the item's. Chunks whose anchor the item already has take those rows'
      places (the same text is left alone; other text is rewritten in place and loses its
-     vector). **A piece must hold all the chunks of each of its anchors**, which a reader that
-     parses whole lines does by itself. What a piece doesn't say of the item (its title, its
-     model) stays; its times widen.
+     vector). That is what makes a piece read twice, a re-read after a rewind, and a session's
+     card sent again with every piece write nothing twice. **A piece must hold all the chunks
+     of each of its anchors**, which a reader that parses whole lines does by itself. What a
+     piece doesn't say of the item (its title, its model) stays; its times widen.
    - A forgotten URI is refused by the writer too, whatever the gate was told.
 7. **Embed**, when meaning search is on and its model is here: the ingest gives the item's
-   prose chunks that have no vector theirs, right after the write (`Daemon::kb_embed`; built,
-   KB1.5). What was kept before the model arrived is embedded by the meaning task's pass
+   prose chunks that have no vector theirs, right after the write (`Daemon::kb_embed`). (A
+   session's card is rewritten with every piece and loses its vector each time: it has one again
+   at once.) What was kept before the model arrived is embedded by the meaning task's pass
    (§25.8).
 
-The ingest actor (`crates/ptyro-daemon/src/kb.rs`) takes work from a queue at low priority, in
-batches with a pause between. **Nothing here is on a
-session's hot path** (§4.3): a hook only enqueues `(session, transcript path)`, and the queue is
-rebuilt from the cursors after a restart or a live upgrade, so nothing crosses the exec.
-- *As built (KB1.2, KB1.4)*: eight jobs, then 50 ms. The jobs: a session to read
-  (`Job::Session`: ptyro's session, the conversation it was in, the reply its `Stop` named), an
-  item whose session is gone (`Job::Item`, at the daemon's start), and a source already in
-  memory (`Job::Prepared`, queued by nothing but tests yet). `kb_gate` is asked before a
-  transcript is opened. The redactor is the user's patterns, compiled once for each change
-  of `kb.redact`, with the secrets of the source's profile; planning runs off the async
-  threads. **If that profile's secrets can't be read the source is not kept**, and is found
-  again from its cursor.
-- What the gate or the rules refused is kept in memory, the newest hundred, each with its
-  reason (`Daemon::kb_skipped`): `ptyro kb status` lists them (built, KB1.7), since the
-  daemon started.
+The ingest actor (`crates/ptyro-daemon/src/kb.rs`) takes work from a queue at low priority:
+eight jobs, then 50 ms. **Nothing here is on a session's hot path** (§4.3): a hook only enqueues
+a job, planning runs off the async threads, and the queue is rebuilt from the cursors after a
+restart or a live upgrade, so nothing crosses the exec. The jobs: a session to read
+(`Job::Session`), an item whose session is gone (`Job::Item`), a shell's command (`Job::Shell`),
+a source already in memory (`Job::Prepared`: a brief's snapshot, §26.13), and the agents'
+history (`Job::History`, taken only while the queue is empty). Roots and notes are read by
+tasks of their own (§25.6.3, §25.6.4).
 
 ### 25.6 Sources
 
