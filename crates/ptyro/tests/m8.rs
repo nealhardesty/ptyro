@@ -132,12 +132,8 @@ fn done_when_an_upgrade_mid_turn_is_invisible() {
 
     let up = w.json(&["daemon", "upgrade", "--json"]);
     assert_eq!(up["rolled_back"], false, "{up}");
-    // Unix re-execs in place; Windows hands over to a new process (SPEC §4.5).
-    if cfg!(windows) {
-        assert_ne!(up["pid"], before["pid"], "a new daemon process took over");
-    } else {
-        assert_eq!(up["pid"], before["pid"], "re-exec keeps the pid");
-    }
+    // It re-execs in place (SPEC §4.5).
+    assert_eq!(up["pid"], before["pid"], "re-exec keeps the pid");
     assert_eq!(up["sessions"], 3);
 
     let after = w.status();
@@ -179,11 +175,7 @@ fn done_when_an_upgrade_mid_turn_is_invisible() {
     }
     // A second upgrade works from an upgraded daemon.
     let up2 = w.json(&["daemon", "upgrade", "--json"]);
-    if cfg!(windows) {
-        assert_ne!(up2["pid"], up["pid"]);
-    } else {
-        assert_eq!(up2["pid"], before["pid"]);
-    }
+    assert_eq!(up2["pid"], before["pid"]);
     assert_eq!(w.status()["generation"], 2);
 }
 

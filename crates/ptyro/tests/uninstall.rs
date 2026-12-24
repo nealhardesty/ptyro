@@ -311,9 +311,9 @@ fn it_refuses_inside_a_session() {
     );
 }
 
-/// Uninstall is about this computer: a saved remote (`client.default_remote`, which a Windows
-/// client keeps, or `PTYRO_REMOTE`) is ignored, so it plans this machine's daemon and never
-/// another's; asked with `--remote` it refuses and says where to run it.
+/// Uninstall is about this computer: a saved remote (`client.default_remote` or `PTYRO_REMOTE`)
+/// is ignored, so it plans this machine's daemon and never another's; asked with `--remote` it
+/// refuses and says where to run it.
 #[tokio::test]
 async fn uninstall_never_follows_a_saved_remote() {
     let w = World::new();

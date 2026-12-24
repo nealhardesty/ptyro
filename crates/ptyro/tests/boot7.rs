@@ -241,8 +241,7 @@ fn a_removal_that_leaves_the_old_copy_says_so_with_the_exact_fix() {
         "{t}"
     );
     // Never "run it again": the same removal would do the same. The fix pastes as it is.
-    // The fake machine plans for Linux on every host, so the fix is sh's (`rm`); the PowerShell
-    // form, by the shims, is `setup/tests.rs`'s `a_windows_npm_leftover_…`.
+    // The fake machine plans for Linux on every host, so the fix is sh's (`rm`).
     let old = m.fake().join("old-bin").join("codex");
     assert!(t.contains(&format!("fix: remove it yourself: `rm '{}'`", old.display())), "{t}");
     assert!(!t.contains("fix: `ptyro install codex`"), "{t}");

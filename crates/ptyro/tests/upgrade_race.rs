@@ -62,7 +62,6 @@ impl World {
     }
 }
 
-/// (Windows asked directly: Git Bash's `kill` knows MSYS pids, not Windows'.)
 fn alive(pid: u32) -> bool {
     ptyro_pty::alive(pid)
 }
@@ -112,12 +111,8 @@ fn an_upgrade_during_a_slow_launch_waits_and_loses_nothing() {
     if upgraded {
         let up: Value = serde_json::from_slice(&up.stdout).unwrap();
         assert_eq!(up["rolled_back"], false, "{up}");
-        // Unix upgrades in place (exec); Windows hands over to a new process (SPEC §4.5).
-        if cfg!(windows) {
-            assert_ne!(up["pid"], before["pid"]);
-        } else {
-            assert_eq!(up["pid"], before["pid"]);
-        }
+        // It upgrades in place (exec, SPEC §4.5).
+        assert_eq!(up["pid"], before["pid"]);
     } else {
         let msg = String::from_utf8_lossy(&up.stderr).into_owned();
         assert!(msg.contains("still starting"), "an unexplained failure: {msg}");
@@ -164,9 +159,6 @@ fn an_upgrade_during_a_slow_launch_waits_and_loses_nothing() {
 
 /// A refused handoff rolls back to `daemon.prev`; the daemon then runs from that very file, so
 /// the next upgrade must not copy it onto itself, and goes through.
-// Unix: the next binary is a sh wrapper, and rolling back to `daemon.prev` is Unix's upgrade
-// (Windows hands over to a new process: tests/win9.rs, its refused handover included).
-#[cfg(unix)]
 #[test]
 fn an_upgrade_after_a_rollback_works() {
     use std::os::unix::fs::PermissionsExt;
