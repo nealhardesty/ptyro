@@ -11,15 +11,12 @@ use ptyro_core::status::AgentStatus;
 use ptyro_protocol::{Reply, Request};
 use ptyro_testkit::TempDaemon;
 
-const BIN: &str = env!("CARGO_BIN_EXE_ptyro");
+mod common;
+use common::{BIN, World, listed, spawn};
+
 // Generous: auto-registration runs git a few times, which takes seconds on a loaded machine;
 // a wait ends as soon as what it waits for is true.
 const WAIT: Duration = Duration::from_secs(45);
-
-struct World {
-    home: tempfile::TempDir,
-    d: TempDaemon,
-}
 
 impl World {
     /// A daemon whose `claude` is the fake agent, and whose `$SHELL` is `shell` (a script).
@@ -45,10 +42,6 @@ impl World {
         let d = TempDaemon::start_with(BIN, &env, Some(&config)).unwrap();
         Self { home, d }
     }
-
-    fn home(&self) -> PathBuf {
-        ptyro_core::os::canonicalize(self.home.path()).unwrap()
-    }
 }
 
 /// ptyro under another name, so its process is called that: a hard link (the kernel names a
@@ -56,13 +49,6 @@ impl World {
 fn named(path: &std::path::Path) {
     if std::fs::hard_link(BIN, path).is_err() {
         std::fs::copy(BIN, path).unwrap();
-    }
-}
-
-async fn spawn(c: &Client, spec: SpawnSpec) -> SessionInfo {
-    match c.request(Request::Spawn { spec }).await.expect("spawn") {
-        Reply::Session { info } => info,
-        other => panic!("{other:?}"),
     }
 }
 
@@ -856,13 +842,6 @@ async fn quick(
     };
     match c.request(req).await? {
         Reply::Session { info } => Ok(info),
-        other => panic!("{other:?}"),
-    }
-}
-
-async fn listed(c: &Client) -> Vec<SessionInfo> {
-    match c.request(Request::List).await.unwrap() {
-        Reply::Sessions { sessions } => sessions,
         other => panic!("{other:?}"),
     }
 }

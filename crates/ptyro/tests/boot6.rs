@@ -12,7 +12,9 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
 
-const BIN: &str = env!("CARGO_BIN_EXE_ptyro");
+mod common;
+use common::{BIN, fed, text};
+
 /// The version under test: what a release built from this tree says it is.
 const V: &str = env!("CARGO_PKG_VERSION");
 const EXE: &str = "ptyro";
@@ -163,15 +165,7 @@ impl Box_ {
     }
 
     fn run(&self, args: &[&str], input: &str) -> Output {
-        let mut child = self
-            .cmd(args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
-        child.wait_with_output().unwrap()
+        fed(self.cmd(args), input)
     }
 
     /// What was fetched from the release server.
@@ -188,10 +182,6 @@ impl Box_ {
         v.sort();
         v
     }
-}
-
-fn text(o: &Output) -> String {
-    format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr))
 }
 
 fn executable(p: &Path) {

@@ -13,15 +13,12 @@ use ptyro_protocol::{ClientMsg, DomainEvent, Reply, Request, ServerMsg};
 use ptyro_testkit::TempDaemon;
 use serde_json::{Value, json};
 
-const BIN: &str = env!("CARGO_BIN_EXE_ptyro");
+mod common;
+use common::{BIN, Machine, fed, text};
+
 /// 2026-11-07 00:00 UTC, in ms: the fake clock's "now".
 const NOW: u64 = 1_793_923_200_000;
 const HOUR: u64 = 3600 * 1000;
-
-/// A fake machine with a fixture registry.
-struct Machine {
-    dir: tempfile::TempDir,
-}
 
 impl Machine {
     fn new(world: Value) -> Self {
@@ -32,10 +29,6 @@ impl Machine {
         std::fs::write(dir.path().join("fake/world.json"), world.to_string()).unwrap();
         std::fs::write(dir.path().join("clock"), NOW.to_string()).unwrap();
         Self { dir }
-    }
-
-    fn fake(&self) -> PathBuf {
-        self.dir.path().join("fake")
     }
 
     fn registry(&self) -> PathBuf {
@@ -93,15 +86,7 @@ impl Machine {
     }
 
     fn run(&self, args: &[&str], input: &str) -> Output {
-        let mut child = self
-            .cmd(args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
-        child.wait_with_output().unwrap()
+        fed(self.cmd(args), input)
     }
 
     fn lines(&self, file: &Path) -> Vec<String> {
@@ -133,10 +118,6 @@ impl Machine {
             serde_json::from_slice(&o.stdout).unwrap_or_else(|e| panic!("{e}: {}", text(&o)));
         all.into_iter().filter(|c| c["section"] == "updates").collect()
     }
-}
-
-fn text(o: &Output) -> String {
-    format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr))
 }
 
 /// Linux with Claude Code 2.1.300 and Codex 0.170.0; an update installs `versions`'.

@@ -5,19 +5,13 @@
 //! committed config; and the TUI's broadcast.
 
 use std::path::{Path, PathBuf};
-use std::process::Output;
 use std::time::Duration;
 
 use ptyro_testkit::TempDaemon;
-use ptyro_testkit::headless::Script;
 use serde_json::Value;
 
-const BIN: &str = env!("CARGO_BIN_EXE_ptyro");
-
-struct World {
-    home: tempfile::TempDir,
-    d: TempDaemon,
-}
+mod common;
+use common::{BIN, Drive, World};
 
 fn agents_config(min_work: &str, extra: &str) -> String {
     let mut c = format!("[attention]\nmin_work = \"{min_work}\"\n[worktrees]\nfetch = false\n");
@@ -49,30 +43,6 @@ impl World {
         let d = TempDaemon::start_with(BIN, &env, Some(&agents_config(min_work, extra_config)))
             .unwrap();
         Self { home, d }
-    }
-
-    fn home(&self) -> PathBuf {
-        ptyro_core::os::canonicalize(self.home.path()).unwrap()
-    }
-
-    fn cli(&self, args: &[&str]) -> Output {
-        self.d.cmd().args(args).env("HOME", self.home()).current_dir(self.home()).output().unwrap()
-    }
-
-    fn ok(&self, args: &[&str]) -> String {
-        let out = self.cli(args);
-        assert!(
-            out.status.success(),
-            "ptyro {args:?}: {}{}",
-            String::from_utf8_lossy(&out.stdout),
-            String::from_utf8_lossy(&out.stderr)
-        );
-        String::from_utf8_lossy(&out.stdout).into_owned()
-    }
-
-    fn json(&self, args: &[&str]) -> Value {
-        let out = self.ok(args);
-        serde_json::from_str(&out).unwrap_or_else(|e| panic!("ptyro {args:?}: {e}\n{out}"))
     }
 
     fn code(&self, args: &[&str]) -> i32 {
@@ -107,19 +77,6 @@ impl World {
         self.git(&root, &["commit", "-q", "-m", "init"]);
         self.git(&root, &["push", "-q", "origin", "main"]);
         root
-    }
-
-    fn tui(&self, args: &[&str]) -> Script {
-        let mut argv = vec![BIN.to_owned()];
-        argv.extend(args.iter().map(|a| (*a).to_owned()));
-        let mut s = Script::new(argv)
-            .size(110, 24)
-            .timeout(8.0)
-            .env("HOME", &self.home().to_string_lossy());
-        for (k, v) in self.d.env() {
-            s = s.env(&k, &v);
-        }
-        s
     }
 }
 

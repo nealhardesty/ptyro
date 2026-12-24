@@ -19,21 +19,10 @@ use ptyro_core::{ErrorCode, TermSize};
 use ptyro_protocol::{Reply, Request};
 use ptyro_testkit::TempDaemon;
 
-const BIN: &str = env!("CARGO_BIN_EXE_ptyro");
+mod common;
+use common::{BIN, fake_ssh, write_env};
+
 const WAIT: Duration = Duration::from_secs(30);
-
-fn fake_ssh(dir: &Path, name: &str, env: &Path) -> PathBuf {
-    ptyro_testkit::program::program(
-        dir,
-        name,
-        &format!("exec env $(cat '{}') PTYRO_NO_AUTOSPAWN=1 '{BIN}' proxy", env.display()),
-    )
-}
-
-fn write_env(path: &Path, d: &TempDaemon) {
-    let line: Vec<String> = d.env().into_iter().map(|(k, v)| format!("{k}={v}")).collect();
-    std::fs::write(path, line.join(" ")).unwrap();
-}
 
 /// Both machines have the profiles `work` and `home`, and fake agents that keep transcripts.
 fn config(machine: &str) -> String {

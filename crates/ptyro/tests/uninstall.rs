@@ -9,12 +9,8 @@ use ptyro_core::model::WorktreeSpec;
 use ptyro_protocol::{Reply, Request};
 use ptyro_testkit::TempDaemon;
 
-const BIN: &str = env!("CARGO_BIN_EXE_ptyro");
-
-struct World {
-    home: tempfile::TempDir,
-    d: TempDaemon,
-}
+mod common;
+use common::{BIN, World, text};
 
 fn git(home: &Path, dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
@@ -49,10 +45,6 @@ impl World {
         Self { home, d }
     }
 
-    fn home(&self) -> PathBuf {
-        ptyro_core::os::canonicalize(self.home.path()).unwrap()
-    }
-
     /// A repository cloned from a bare "remote" with one pushed commit, registered as a project.
     fn project(&self, name: &str) -> PathBuf {
         let h = self.home();
@@ -66,10 +58,6 @@ impl World {
         git(&h, &root, &["remote", "set-head", "origin", "main"]);
         self.ok(&["project", "add", root.to_str().unwrap()]);
         root
-    }
-
-    fn cli(&self, args: &[&str]) -> Output {
-        self.d.cmd().args(args).env("HOME", self.home()).current_dir(self.home()).output().unwrap()
     }
 
     fn ok(&self, args: &[&str]) -> String {
@@ -92,10 +80,6 @@ impl World {
             other => panic!("{other:?}"),
         }
     }
-}
-
-fn text(o: &Output) -> String {
-    format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr))
 }
 
 /// The plan names every directory, flags the worktree that has uncommitted work, and removes

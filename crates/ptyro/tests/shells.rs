@@ -15,13 +15,10 @@ use ptyro_core::window::SplitDir;
 use ptyro_protocol::{Reply, Request};
 use ptyro_testkit::TempDaemon;
 
-const BIN: &str = env!("CARGO_BIN_EXE_ptyro");
-const WAIT: Duration = Duration::from_secs(45);
+mod common;
+use common::{BIN, World};
 
-struct World {
-    home: tempfile::TempDir,
-    d: TempDaemon,
-}
+const WAIT: Duration = Duration::from_secs(45);
 
 impl World {
     fn new(extra: &str) -> Self {
@@ -40,10 +37,6 @@ impl World {
         let env = [("HOME", hs.as_str()), ("GIT_CONFIG_NOSYSTEM", "1"), ("SHELL", "/bin/bash")];
         let d = TempDaemon::start_with(BIN, &env, Some(&config)).unwrap();
         Self { home, d }
-    }
-
-    fn home(&self) -> PathBuf {
-        ptyro_core::os::canonicalize(self.home.path()).unwrap()
     }
 
     fn dir(&self, name: &str) -> PathBuf {

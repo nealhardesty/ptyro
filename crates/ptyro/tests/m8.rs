@@ -4,8 +4,7 @@
 //! replay, history deeper than the in-memory scrollback, dormant screens after a restart), frame
 //! compression and the health metrics.
 
-use std::path::PathBuf;
-use std::process::{Output, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use ptyro_client::{Client, ConnectOptions};
@@ -13,14 +12,11 @@ use ptyro_protocol::{ClientKind, Reply, Request, ScreenFormat};
 use ptyro_testkit::TempDaemon;
 use serde_json::Value;
 
-const BIN: &str = env!("CARGO_BIN_EXE_ptyro");
+mod common;
+use common::{BIN, Drive, World};
+
 const WAIT: Duration = Duration::from_secs(30);
 const TICKER: &str = "i=0; while :; do i=$((i+1)); echo tick $i; sleep 0.1; done";
-
-struct World {
-    home: tempfile::TempDir,
-    d: TempDaemon,
-}
 
 impl World {
     fn new(extra: &str) -> Self {
@@ -39,44 +35,8 @@ impl World {
         Self { home, d }
     }
 
-    fn home(&self) -> PathBuf {
-        ptyro_core::os::canonicalize(self.home.path()).unwrap()
-    }
-
-    fn cli(&self, args: &[&str]) -> Output {
-        self.d.cmd().args(args).env("HOME", self.home()).current_dir(self.home()).output().unwrap()
-    }
-
-    fn ok(&self, args: &[&str]) -> String {
-        let out = self.cli(args);
-        assert!(
-            out.status.success(),
-            "ptyro {args:?}: {}{}",
-            String::from_utf8_lossy(&out.stdout),
-            String::from_utf8_lossy(&out.stderr)
-        );
-        String::from_utf8_lossy(&out.stdout).into_owned()
-    }
-
-    fn json(&self, args: &[&str]) -> Value {
-        let out = self.ok(args);
-        serde_json::from_str(&out).unwrap_or_else(|e| panic!("ptyro {args:?}: {e}\n{out}"))
-    }
-
     fn status(&self) -> Value {
         self.json(&["daemon", "status", "--json"])
-    }
-
-    fn wait_screen(&self, s: &str, needle: &str) -> String {
-        let deadline = Instant::now() + WAIT;
-        loop {
-            let t = self.ok(&["read", s]);
-            if t.contains(needle) {
-                return t;
-            }
-            assert!(Instant::now() < deadline, "{s} never showed {needle:?}:\n{t}");
-            std::thread::sleep(Duration::from_millis(100));
-        }
     }
 
     /// The highest `tick N` on the ticker's screen.
