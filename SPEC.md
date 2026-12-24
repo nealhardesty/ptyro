@@ -882,15 +882,18 @@ that is turned off or the page is left. Whoever types last decides, as everywher
 - Local: Unix stream socket at `runtime/ptyro.sock` (§14.1), `0600`, peer uid checked via
   `SO_PEERCRED` / `getpeereid` on every accept.
 - Framing: `u32` big-endian length prefix + payload, max frame 16 MiB.
-- Remote (later): the same payloads as WebSocket binary messages (one message = one frame); or the
-  same framing tunnelled over `ssh host ptyro proxy` (stdio ⇄ socket bridge).
+- Remote (§16): the same payloads as WebSocket binary messages (one message = one frame) through
+  `ptyro serve`, or the same framing tunnelled over `ssh host ptyro proxy` (stdio ⇄ socket bridge).
+- A web client's message is at most 4.25 MiB (`MAX_CLIENT_MESSAGE`): the limit holds before login
+  too, so it is what an unauthenticated peer can make the server hold. Replies aren't limited by it;
+  one over 16 MiB is answered with an error instead.
 
 ### 6.2 Encoding **[decided]**
 
 - Payloads are **MessagePack with named fields** (`rmp_serde::to_vec_named`), enums internally
   tagged (`#[serde(tag = "t")]`), new fields always `#[serde(default)]`. Self-describing ⇒ additive
   evolution without breaking old clients; decodable in browsers (`@msgpack/msgpack`) and Swift/Kotlin.
-- `ptyro --json-wire` (debug) switches a connection to JSON payloads. **[built M1]** No
+- `ptyro --json-wire` (debug) switches a connection to JSON payloads. No
   negotiation is needed: every message is a map, so a JSON payload starts with `{` and a
   MessagePack map never does. Each frame identifies its own encoding, and the daemon answers in
   the encoding of the client's `Hello`.
@@ -898,758 +901,283 @@ that is turned off or the page is left. Whoever types last decides, as everywher
 ### 6.3 Handshake and versioning
 
 ```rust
-// first frame from client
-Hello { proto: Version { major: u16, minor: u16 }, client: ClientInfo, features: Vec<String>,
-        encoding: Encoding /* msgpack | json */ }
-// ClientInfo { kind: tui|cli|hook|web|mobile|proxy, version, pid, tty: Option<String>,
-//              outer_term: Option<OuterTermCaps> }
+// first frame from client, within 5 s
+Hello { proto: Version { major: u16, minor: u16 }, client: ClientInfo, features: Vec<String> }
+// ClientInfo { kind: tui|cli|hook|web|mobile|proxy|test|machine, version, pid,
+//              outer: Option<OuterTerm>,  // its terminal: fg, bg, kitty_keyboard
+//              token: Option<String>,     // a paired device's (§16)
+//              via: Option<String> }      // `ssh://host`, or `ws:<peer>` set by `ptyro serve`
 
 // daemon reply
-Welcome { proto: Version, daemon_version: String, client_id: ClientId,
-          features: Vec<String>, daemon_started_at: Timestamp }
-| Reject  { reason: String, daemon_version: String, upgrade_hint: Option<String> }
+Welcome { proto: Version, daemon_version: String, client_id: ClientId, features: Vec<String>,
+          started_ms: u64, scope: Option<Scope>,   // what a paired device may do; none: local, everything
+          machine: Option<String> }
+| Reject  { reason: String, daemon_version: String }
 ```
 
-- Different `major` ⇒ `Reject`. The CLI then offers `ptyro daemon restart` (or `upgrade` once §4.5
-  exists) and explains that running sessions will be hibernated/lost.
-- `minor` and `features` gate optional behaviour (e.g. `"scroll-op"`, `"acp-sessions"`).
+- Different `major` ⇒ `Reject`. The CLI then says how to restart the daemon, and that running
+  sessions end with it.
+- `web` and `mobile` clients, and any client that sends a token, must present a valid one or are
+  rejected before `Welcome`. A revoked device's open connections get `Goodbye`.
+- `features` gate optional behaviour: a client lists what it can do, the daemon lists back what it
+  will do. Two exist:
+  - `zstd`: frames of 512 bytes or more (`COMPRESS_MIN`) may come compressed instead of plain. The
+    two are told apart by the first four bytes (zstd's magic `28 b5 2f fd` can't start a MessagePack
+    map), so a decoder takes either, always, and decompression is capped at the 16 MiB frame limit.
+    Off by default (`PTYRO_COMPRESS=1` asks for it): on a local socket it costs a little CPU and
+    saves nothing. `ptyro-latency --compress` measures about the same latency.
+  - `input_seq`: numbered input, `Keys` and `Typed` (§6.4).
 
 ### 6.4 Message catalogue (protocol v1, **[decided]**; the current minor is `PROTO` in `ptyro-protocol`)
 
-Requests carry `id: u32`; the daemon answers with `Response { id, result: Ok(..) | Err(Error) }`.
-Push messages have no id.
+The types are in `crates/ptyro-protocol/src/lib.rs`; on the wire a message is tagged with its name
+in snake case (`{"t": "kb_search", …}`). Below, `?` marks a field that may be absent. Requests carry
+`id: u32`; the daemon answers `Response { id, outcome }`, `{t: "ok", reply}` or `{t: "err", error}`
+(§6.6), and `ptyro serve`'s `POST /api/request` answers the same shape. Push messages have no id.
 
-**Client → daemon**
+**Client → daemon** (`ClientMsg`)
 
 | Message | Purpose |
 |---|---|
-| `Request { id, req }` | see request list below |
-| `Subscribe { session, pane_size }` | start receiving `Screen` frames for a session |
-| `Unsubscribe { session }` | |
-| `Ack { session, seq }` | client finished painting up to `seq` (flow control) |
-| `Input { session, event }` | `Key`/`Mouse`/`Paste`/`Focus`/`RawBytes` (§5.5) |
-| `Keys { session, stream, keys: [SeqKey{n, event, token?, age_ms, typed_ms?, heard}], replay }` | 1.52: numbered input, each `n` typed at most once; a `replay` only while the session waits for what it did, live keys judged only when they arrive late (§16.4 WEB1.8, "Every key exactly once"); only to a daemon whose `Welcome` lists `input_seq` |
-| `Resize { session, size }` | only honoured from the controller |
-| `WatchEvents { filter }` | subscribe to the domain event stream |
+| `Hello{proto, client, features}` | the handshake (§6.3) |
+| `Request{id, req}` | see the requests below |
+| `Subscribe{session, size?, control}` | start receiving `Screen` frames for a session; a paired device's `size` counts only with `control` (§5.8) |
+| `Unsubscribe{session}` | |
+| `Ack{session, seq}` | client finished painting up to `seq` (flow control, §6.5) |
+| `Input{session, event}` | `Key`/`Mouse`/`Paste`/`Focus`/`Raw` (§5.5) |
+| `Keys{session, stream, keys, replay}` | numbered input: each `n` is typed at most once (§16.4 WEB1.8, "Every key exactly once") |
+| `Resize{session, size}` | only honoured from the controller |
+| `Focus{session, terminal_focused}` | what this client shows. A session counts as *watched* only in the focused pane of a client whose terminal has focus (mode 1004) |
+| `WatchEvents` | subscribe to the domain event stream |
 | `Ping` | keepalive (remote transports) |
 
-**Requests** (each also exposed in the CLI, §12):
-
-- Sessions: `Spawn(SpawnSpec)`, `List(filter)`, `Get(addr)`, `Rename`, `Stop{grace}`, `Kill{signal}`,
-  `Restart`, `Resume`, `Hibernate`, `SendText{text, enter, bracketed}`, `ReadScreen{format: plain|ansi|cells}`,
-  `ReadScrollback{range, format}`, `Wait{addr, until: StatusPredicate, timeout}`, `ClearAttention`,
-  `SetTag`, `Export{asciicast|text}`.
-- Workspaces: `WorkspaceCreate/List/Rename/Delete/AddProject/RemoveProject/Set` (profile, notify), `SaveView`, `LoadView`.
-- Profiles: `ProfileList`, `ProfileShow` (resolved, secrets redacted), `ProfileResolve` (which profile a spawn would get, and why), `ProfileLogin`, `ProfileSync`. Profiles are defined only in user config, so there is no create/update over the socket.
-- Projects: `ProjectAdd{path}`, `ProjectList`, `ProjectRemove`, `ProjectTrust{fingerprint}`,
-  `ProjectConfig` (effective merged config), `ProjectMove{addr, path}` (1.53, §10.1).
-- Worktrees: `WorktreeCreate(WorktreeSpec)`, `WorktreeList`, `WorktreeRemove{force}`,
-  `WorktreeStatus` (dirty/ahead/behind/diffstat), `WorktreeDiff{format}`, `WorktreeOpen{editor}`,
-  `RunScript{name}`.
-- Broadcast: `Broadcast{targets, text}`.
-- Hooks: `HookEvent{session, agent, event, payload: Value}` — from `ptyro hook` (§8.3).
-- Daemon: `Status`, `Reload` (config), `Shutdown{mode}`, `Upgrade`, `Doctor`.
-
-**Daemon → client**
+**Daemon → client** (`ServerMsg`)
 
 | Message | Purpose |
 |---|---|
-| `Response { id, result }` | |
-| `Screen(ScreenFrame)` | keyframe or delta for a subscribed session |
-| `Event(DomainEvent)` | `SessionCreated/Updated/StatusChanged/Exited/Removed`, `AttentionChanged`, `Notification`, `WorktreeChanged`, `ProjectChanged`, `RunChanged`, `ConfigReloaded`, `ControllerChanged`, `Bell`, `Clipboard{text}` (controller only) |
-| `Goodbye { reason }` | daemon shutting down / upgrading (clients reconnect) |
-| `Typed { session, stream, upto, refused: [Refused{from, to, why, reason}] }` | 1.52: every `Keys` number up to `upto` (at most the message's last) is settled; `refused` names those not typed (`changed`, `stale`, `unknown`, `scope`, `ended`, `offline`, `invalid`, `overflow`) |
-
-**[built M2] Protocol 1.1** (minor bump, additive):
-- Requests: `Resolve`, `Restart`, `ReadScrollback`, `SaveView`, `LoadView`, `History`.
-- Replies: `Scrollback`, `View`, `History`.
-- Client message: `Focus { session }`.
-- Events: `SessionRestarted` and `ConfigReloaded` (the latter goes to every client).
-- `RowUpdate.prompt`.
-
-**[built M3] Protocol 1.2** (additive):
-- Requests:
-  - `ProjectAdd/List/Get/Remove/Pin/Scripts/Trust{fingerprint}/Untrust` and `Discover{refresh}`;
-  - `WorkspaceList/New/Set/Rename/Remove/Member{remove}`;
-  - `WorktreeList/Get/New(WorktreeSpec)/Remove{opts}/Refresh/Run{script}/Lock/RenameBranch` and
-    `Gc`;
-  - `ProfileList/Env/Rename/Resolve(SpawnSpec)`;
-  - `ReloadConfig`, which the CLI sends after it edits the config file.
-- Replies:
-  - `Project{notes}`, `Projects`, `Scripts`, `Paths`, `Workspace(s)`, `Worktree(s)`;
-  - `WorktreeCreated{setup, agent, agent_pending, untrusted, notes}`, `Removed{notes}`, `Gc`;
-  - `Profiles`, `Env`, `Resolved{profile, reason, question}`.
-- Events go to every `WatchEvents` client: `ProjectUpdated/Removed`, `WorkspaceUpdated/Removed`,
-  `WorktreeUpdated/Removed` (including live repository status and the lock flag) and
-  `WorktreeProgress{step}`.
-- `SpawnSpec` gains `agent`, `worktree`, `profile`, `workspace`, `override_pin` and
-  `confirmed`.
-- `SessionInfo` gains `profile`, `worktree`, `project`, `workspace`, `agent`, `script` and
-  `ports` (removed 2026-11-17, protocol 1.45).
-- New error code `needs_confirmation` (exit code 5): the request would cross a profile guard or a
-  pin, and the client resends it with consent (the CLI asks on a TTY; the TUI shows a dialog).
-
-**[built M4] Protocol 1.3** (additive):
-- Requests:
-  - from the relays: `Hook{adapter, event, payload}`, `StatusLine{session, payload}` and
-    `Report{session, state, kind, msg, progress}` (`ptyro report`; removed 2026-11-17, protocol
-    1.46);
-  - `StatusExplain`, `Resume`, `Hibernate`, `ClearAttention`, `Answer{decision}`;
-  - `Inbox{workspace, unread}`, `InboxMark`, `Mute{target, until}`, `Usage`, `NotifyTest`.
-- Replies: `Explain{lines: [ExplainLine{at_ms, source, signal, applied, reason}]}`, `Inbox`,
-  `Usage`, `Notified{channels}`.
-- Events: `InboxAdded`, `Notify{title, body}` (the TUI writes OSC 777/9 to its own terminal) and
-  `UsageUpdated`. Status changes ride on `SessionUpdated`.
-- `ClientMsg::Focus` gains `terminal_focused` (serde default `true`, so 1.2 clients still
-  work): a session counts as *watched* only in the focused pane of a client whose terminal has
-  focus (mode 1004).
-- `SessionInfo` gains `status` (a `StatusRecord`), `attention`, `activity`, `conversation`,
-  `children` and `dangerous`. `ProcessState` gains `Dormant`. `SpawnSpec` and `WorktreeSpec` gain
-  `prompt`.
-
-**[built M5] Protocol 1.4** (additive):
-- `SendText` gains `wait_ready_ms`: the daemon waits (up to that long) until the session is
-  ready for input, using the same readiness test as prompt delivery (§8.2), then types and
-  replies; `timeout` otherwise.
-- New requests and replies:
-  - `Events{session, limit}` → `Events{events: [EventRecord{session, at_ms, kind, detail}]}`
-    (persisted `session_event`s, oldest first);
-  - `Doctor` → `Doctor{report: DaemonDoctor{leaked_vars, path, warnings, config_error}}`;
-  - `SelfTest{adapter}` → `SelfTest{result: SelfTestResult{adapter, ok, seen, detail}}`.
-- A new event, `EventsLost{count}`, goes only to a client whose event queue overflowed. The TUI
-  re-reads the session list on it, and `events --follow` passes it on.
-- `SessionInfo` gains `prompt_pending`, `last_prompt_ms`, `turns` and `last_output_ms`, which
-  `wait` needs (§12.2).
-
-**[built M6] Protocol 1.5** (additive; all of it but `WorktreeSpec.issue` was removed on
-2026-11-17: `WorktreePair` with pair mode, protocol 1.45, the rest with review, pull requests and
-landing, protocol 1.43):
-- **Requests:**
-  - `WorktreeDiff{against: base|upstream|last_turn|head}` → `Diff{doc: DiffDoc}`;
-  - `WorktreeLog` → `Commits`;
-  - `WorktreeCommit{message, paths, all}` → `Committed{sha}`;
-  - `WorktreeIntegrate{into, cherry_pick, push}` and `WorktreePair{off, refresh}` → `Notes`;
-  - `PrGet{refresh}`, `PrCreate{draft, title, body, base}` and `PrAutomerge{method, off}` →
-    `Pr{info}`;
-  - `PrFix`, `PrWatch{off}`, `PrReply{comment, text}`;
-  - `ReviewAdd{path, line, code, text}`, `ReviewList`, `ReviewRemove{id}` → `Comments`;
-  - `ReviewSend{session, note}` → `Session`;
-  - `ReviewQueue` → `ReviewQueue{items}`;
-  - `ReviewDone`.
-- **`Spawn`** of an agent can answer `Queued{position, unreviewed}` instead of `Session`
-  (`review.max_unreviewed`). `SpawnSpec.unqueued` skips that gate.
-- **Model changes:** `WorktreeInfo` gains `pr: PrInfo{number, url, title, state, draft, review,
-  checks: [CheckRun{name, bucket, link, workflow}], automerge, ours, at_ms}`. `WorktreeSpec`
-  gains `issue`.
-
-**[built M7] Protocol 1.6** (additive; the runs, recipes, gates, compare, mailbox, leases, radar
-and lead requests below were removed on 2026-11-17 with orchestration, protocol 1.42):
-- **Runs:** `RunList{active, limit}` → `Runs`; `RunGet`, `RunCancel`, `RunRetry{step}`,
-  `RunFork{from, set}` → `Run{run: RunInfo}`; `RunEvents` → `RunEvents{events: [(seq, at, event)]}`.
-- **Recipes:** `RecipeList{project}` → `Recipes`; `RecipeShow{name, project}` → `Recipe{info, src}`;
-  `RecipeRun{name|src, vars, project, base, trust}` → `Run`. `Fanout{spec: FanoutSpec}` → `Run`.
-- **Gates:** `GateList{all}` and `GateResolve{id, choice, note, key, by}` → `Gates`.
-- **Compare:** `Compare{run, refresh}` → `Compare{doc: CompareDoc}`; `Pick{run, candidate, mode,
-  into, paths, hunks}`, `Discard{run, candidate, force}` and `Iterate{run, candidate, text}` →
-  `Notes`.
-- **Mailbox:** `MsgPost{from, to, kind, body, run, in_reply_to, priority, ttl_ms, key}` →
-  `Posted{ids, to}`; `MsgCheck{me, since, wait_ms}` and `MsgList{run, limit}` → `Messages`;
-  `MsgAck{me, ids}`.
-- **Leases, radar, checkpoints:** `LeaseClaim{holder, patterns, exclusive, ttl_ms, reason}`,
-  `LeaseRelease{holder, patterns}` and `LeaseList` → `Leases{leases, refused}`;
-  `Radar{project}` → `Radar`; `CheckpointList{addr}` → `Checkpoints`; `CheckpointDiff{addr, n,
-  to}` → `Diff`; `CheckpointRestore{addr, n, turn}` → `Notes`.
-- **Agents** (`SetVerify` removed 2026-11-17 with verified-done, protocol 1.43):
-  `SetVerify{addr, check, max_bounces}` → `Session`; `LeadStart{addr, policy}` → `Run`;
-  `Lead{lead, op: LeadOp}` → `LeadResult{value}` (the `ptyro mcp` surface, §15.6).
-- **Hooks** may now be answered `HookOutput{stdout}`: the relay prints it for the agent (§8.3).
-- **Event:** `RunUpdated{run}` to every watcher.
-- **Model changes:** `SessionInfo` gains `verify` (`{check, max_bounces, bounces, state, last:
-  Evidence}`) and `run` (`r-7f3a2c/impl`), both omitted when unset. `SpawnSpec` and
-  `WorktreeSpec` gain `verify` and `lead`. `AttentionKind` gains `gate` and `run`.
-- **Who asks:** the daemon takes the connecting process's pid from the socket's peer credentials
-  and walks its ancestry to the session it runs in. Policy and "agents don't answer gates"
-  (§15.6) are decided on that, not on anything the client says.
-
-**[built M8] Protocol 1.7** (additive):
-- **Upgrade:** `Upgrade{binary}` → `Upgrading{from, to, binary, sessions}` (§4.5); agents can't
-  send it.
-- **Status:** `DaemonStatus` gains `generation`, `upgraded_ms`, `rolled_back` and `metrics:
-  Metrics{rss_kib, open_fds, tasks_alive, loop_lag_ms_max, loop_lag_ms_p99, pty_readers,
-  bytes_read, frames_sent, crashes, scrollback_bytes, sessions: [(name, bytes)]}` (§18.1).
-- **History:** `ReadScrollback{lines: Some(n)}` may reach past memory into the recording
-  (§7.6).
-- **zstd frames (M8.7):**
-  - A client that lists the feature `"zstd"` in `Hello` (the CLI and TUI do with
-    `PTYRO_COMPRESS=1`) gets it back in `Welcome`, and from then on the daemon may send frames
-    of 512 bytes or more as a zstd frame instead of MessagePack.
-  - The two are told apart by the first four bytes (zstd's magic `28 b5 2f fd` can't start a
-    MessagePack map), so a decoder takes either, always.
-  - Decompression is capped at the 16 MiB frame limit.
-  - It's off by default: on a local socket it costs a little CPU and saves nothing. It exists
-    for M9's remote links. `ptyro-latency --compress` measures about the same latency.
-
-**[built M9/M10] Protocol 1.8** (additive):
-- **Hello:** `ClientInfo` gains `token` (a paired device's) and `via` (`ssh://host`, or
-  `ws:<peer>` set by `ptyro serve`). `web`/`mobile` clients, or any client with a token, must
-  present a valid token or are rejected before `Welcome`.
-- **Devices:** `DevicePair{name, scope}` → `Paired{device, token}` (from this machine only);
-  `DeviceList` → `Devices`; `DeviceRevoke{id}`.
-- **Push:** `PushKey` → `PushKey{key}` (VAPID public key); `PushSubscribe{sub}`;
-  `PushUnsubscribe{endpoint}`; `PushTest` → `Notes`.
-- **Structured sessions:** `Convert{addr, structured, force}` → `Session`;
-  `ChatGet{addr}` → `Transcript{items}`; `ServerMsg::Chat{session, rev, reset, items, draft}`.
-  `SessionInfo` gains `structured` (the protocol) and `held` (a permission prompt held for an
-  exact answer). `SpawnSpec`, `WorktreeSpec`, `FanoutSpec` and recipe `spawn` gain
-  `structured`. Compare `Candidate` gains `tools`. (Starting and converting a session structured,
-  `ChatGet` and `ServerMsg::Chat` were removed 2026-11-17, protocol 1.46: chats run on it; the
-  rest went with chats on 2026-12-08, protocol 1.65.)
-- **Errors** keep their shape: `{t: "err", error: {code, message}}` (and so does `ptyro serve`'s
-  `POST /api/request`).
-
-**[built M11] Protocol 1.9** (additive):
-- **Change sets:** `Cs{op}` → `Cs{value}`, `RunKind::Changeset` and the run state and events
-  that carried a set. Removed on 2026-11-17 with change sets (§15.5).
-- `SpawnSpec` gains `mcp` (give the agent `ptyro mcp`); `WorktreeSpec` gains `path` (put the
-  worktree there instead of `worktrees.location`; removed 2026-11-17, protocol 1.45).
-
-**[built] Protocol 1.10** (security review, M2; *not* additive for pairing):
-- **Pairing:** `DevicePair{name, scope}` now answers `Pairing{device, code, expires_ms}`, a
-  single-use code (`ptp_…`) that works for 10 minutes, instead of the token.
-  `DeviceClaim{code, via}` trades it for `Paired{device, token}`, once; `ptyro serve` sends it
-  for `POST /api/pair`. Devices can't send either. `DeviceInfo` gains `pending` (not claimed
-  yet).
-
-**[built] Protocol 1.11** (additive):
-- A new event, `SessionResumed{session}`: the session's own process suspended itself on Ctrl-Z,
-  and the daemon resumed it (§5.1). Older clients skip events they can't read.
-
-**[built UX1] Protocol 1.12** (additive):
-- `SessionInfo` gains `task` (the first prompt, at most 200 characters), `last_reply` (the
-  agent's last message once its turn ended, at most 300) and `command`
-  (`ShellCommand{text?, started_ms, ended_ms?, exit?}`: a shell's running or last command, from
-  OSC 133 `C`/`D`). The TUI's sidebar rows show them (§11.2h).
-- `SessionInfo` gains `inner_agent`, `SpawnSpec` gains `resume`, and a new request, `Adopt{addr}`,
-  makes an agent started by hand in a shell a managed session (§8.7; `Adopt` and `resume` removed
-  2026-11-17, protocol 1.46).
-- Titles (§2.1): `SpawnSpec.title` and `WorktreeSpec.title`, `WorktreeInfo.title`, and
-  `Retitle{addr, title, worktree}` (what `rename --title` sends). `SessionInfo.title` now means the title people read (its own,
-  else its first prompt, else the window title), and the window title is `window_title`.
-- `WorktreeArchive{addr, stop_sessions}`, `WorktreeRestore{addr}`, `WorktreeArchives{project}`,
-  `WorktreeArchiveDelete{addr}` → `Notes`
-  → `Archives{entries}`, and `WorktreeFinish{addr, integrate}` (§10.8; removed 2026-11-17:
-  finishing in protocol 1.43, archives in 1.45).
-- `SessionInfo` gains `summary` (`Summary{text, turn, at_ms}`), and a new request,
-  `Summarize{addr}` (control scope), makes one now and replies `Session` (§11.2h; removed
-  2026-11-17, protocol 1.46).
-- `ProjectRemove` gains `release` (let the project's running sessions go instead of refusing),
-  and a new event, `ProjectAutoAdded{info, workspace, notes}`, says a repository registered on
-  its own (§10.1).
-- `WorktreeSpec.take_changes`, `Branches{project}` → `Branches{names}`, and
-  `ProjectSuggest{addr, apply}` → `Suggestions{suggestions}` (§10.3, §10.4; `take_changes` and
-  `ProjectSuggest` removed 2026-11-17, protocol 1.45).
-
-**[built UX1.25] Protocol 1.13** (additive): `SessionInfo.quick` and `SpawnSpec.quick`, and
-`QuickShell{worktree?, cwd, create, env, size?, workspace?}` → `Session`: a worktree's (or
-directory's) quick terminal, started when there's none and `create` is set (§11.2h).
-
-**[built WEB1] Protocol 1.15** (additive), for the web client (§16.4): `Welcome.scope` (what a
-paired device may do; absent for a local client); `Agents` → `Agents{agents:[{name, program,
-installed}], default}`; `Editors` → `Editors{names, default}`; `WorktreeOpen{addr, editor?}`
-(a terminal editor starts as a `Session`, any other on the daemon's machine: `Notes`; `control`);
-`ProjectConfig{addr}` → `Text{text}` (the merged config with where each value comes from);
-`Replay{addr}` → `Replay{replay:{size, duration_ms, steps:[{at_ms, keyframe, delta}], truncated}}`
-(a recording as screen frames, sampled to about 300 steps, at most about 6 MB; the web player
-applies them like a live screen); `Export{addr, format}` → `Text` (`asciicast` or `text`; both
-removed 2026-11-17, protocol 1.46).
-`Kill` and `Remove` (stopping what you started) are `control` scope, as the scope's description
-always said. A device with `full` scope may `DevicePair` and `DeviceRevoke` (a code is still only
-claimed by `ptyro serve`).
-
-**[built WEB1.9] Protocol 1.16** (additive), the web app's server as a setting (§16.3):
-`Web{on?, via?}` → `Web{web, notes}`. With `on` left out it asks how the server is; `Some(true)` or
-`Some(false)` turns `[remote] serve` on or off (`full` scope): the daemon edits the config file
-(`ptyro_core::config::set_serve`, comments and the rest kept), reloads it, starts or stops the
-server at once and waits up to 12 s for it to say where it listens. `via` (`localhost`,
-`tailscale`, `open`; `here` and `lan` are the old words) says who can reach it, else the config's
-own choice stands, else Tailscale when it is running on this machine, else this computer only
-(**[changed 2026-11-17]**, was `open`).
-`DaemonStatus.web` carries the same `WebServe{wanted, up, pid, url, listen, access, port,
-ca_fingerprint, since_ms, restarts, last_exit, by_hand, log}` (`access` and `port` are ACC1's).
-
-**[built WEB1.8] Protocol 1.17** (behaviour; no new message): a device with `control` scope may
-`Subscribe` with `control` and a `size`, and `Resize`; its `Input` takes control of the session
-(§5.8). Devices below `control` still watch at the session's size and their input is refused.
-
-**Protocol 1.18** (tried in v0.0.8/0.0.9, removed in v0.0.10; the number stays, it is never reused
-or lowered). It added an optional `pad` selector to every `Scratch*` request, a `ScratchPads`
-request and reply, `pad`/`name` on `PadDoc`, `pad` on `ScratchChanged`, `pad_project` on
-`SessionInfo`/`SpawnSpec` and `pad_sel` on `WorktreeSpec` (NOTE1.7, a pad per project). The owner
-dropped the feature (§13.6), so v0.0.10 has none of them, and **there is one scratchpad again**.
-How the wire stays compatible both ways, with nothing kept for the dead fields:
-
-- None of the wire types uses `deny_unknown_fields`, so a field a peer does not know is ignored.
-  A 0.0.8/0.0.9 client's `pad` on a request is dropped and the request acts on the one pad (a client
-  that asked for a project's pad gets the global one, which is the whole point of the change); a
-  `pad`/`name`/`pad_project`/`pad_sel` in a document, event, session or spec from such a daemon is
-  ignored (this includes a handoff image, whose sessions are `serde(default)` for the new fields).
-- A v0.0.10 peer sends none of them; a 0.0.8/0.0.9 one reads the missing ones as their defaults
-  (every one was `#[serde(default)]`: the global pad, no project).
-- The one removed message, `ScratchPads`, is, to a v0.0.10 daemon, a request it cannot read: it answers with an
-  `invalid` error ("the daemon couldn't read this request") and the connection survives
-  (`conn.rs`); a 0.0.9 TUI
-  or `ptyro doctor` ignores that error (its pad count then comes from `ScratchChanged`).
-- Not versioned further: removing fields is not additive, but it is invisible to a peer that
-  ignores unknowns, and `PROTO` stays 1.18 so nobody sees a downgrade. The test
-  `a_leftover_pad_selector_is_ignored_and_means_the_global_pad` pins it.
-- One edge: a project pad's editor session still running in a 0.0.9 daemon that hands off to
-  v0.0.10 becomes "the scratchpad's editor" and still shows the old project file; quit it
-  (`:q`) and the next `C-q ;` starts the global one.
-
-**[built 2026-12-18] Protocol 1.71** (additive; the first prompt as a draft): `SpawnSpec.draft?` and `WorktreeSpec.draft?` (type the first prompt without Enter, §8.2), and `Reply::Agents.draft` (the setting `ui.first_prompt`, so a client starts its sheet on it).
-**[built 2026-12-18] Protocol 1.70** (additive; MM1.D): `MachineAdd.device?` (the id of the device
-a claim made on the other machine, from `POST /api/pair`'s reply), kept in the machine's record so
-`MachineRemove` can send `DeviceRevoke` over the link while it is up (§16.4b). An older daemon
-ignores the field; an older client never sends it, so the machine keeps no id and `machine rm`
-says how to revoke it by hand.
-
-**[built 2026-12-14] Protocol 1.69** (additive; KB6: the Library's lens, GitHub accounts,
-cloning one's repository, whose a root is, and a removal that waits). Four parts:
-
-- *The lens* (KB6.1, §25.10, §25.14). `profile?` on `KbRecent`, `KbNotes` and `KbRoots` (as
-  `KbSearch.profile`: only what that profile may see; it narrows, never widens: an agent's
-  session is held to its own wall whatever it names). `KbSearch.by_profile` asks for
-  `KbHits.by_profile`: this machine's best `COUNT_DEPTH` (300) hits within the caller's own
-  wall, counted by their profile, `[KbProfileCount{profile?, items, today}]` (`today` is 0
-  there). With no lens that one search is the list too. `KbStatusInfo.profiles` counts the
-  items by profile, `today` those of the last 24 hours. An older daemon ignores the fields and
-  answers unfiltered, with no counts: the strip shows no numbers and the lens does not narrow.
-  An older client sends none and sees what it saw.
-
-- *GitHub accounts* (KB6.2, §25.6.6). `RootKind::Account`; a root's `options.github`
-  (`RootGithub{owner, repo?, only, except, listed_ms?, projects, url?, branch?, cloned?,
-  failure?}`, `failure` a `GhFailure`: `network`, `sign_in`, `access` or `stalled`). `KbIngest` of the
-  path `gh:OWNER` adds an account. `RootKind` reads a kind it doesn't know as `unknown` (an
-  older client is not broken by a newer daemon's kind). An older daemon refuses `gh:` as a
-  path that isn't there; an older client shows an account and its repositories as folders.
-
-- *Cloning one as a project* (KB6.3, §10.1a). New `ProjectClone{repo, into?, workspace?,
-  pin?, no_pin, plan}` → `Project` (cloned and registered), or with `plan` → `ClonePlan{into,
-  path?, pin?}` (where it would go and as whom). `no_pin` clones it unpinned whatever the
-  daemon would pin it to. Needs `full` from a device. An older daemon refuses
-  `project_clone` as unknown.
-
-- *Whose a root is, and a removal that waits* (KB6.4–6.7, §25.6.3, §25.9). New `KbPlace{root,
-  profile, machine?}` (a profile, `all`, or `auto`) → `KbPlaced{root}`; `KbSync` gains
-  `confirm_removal` (default false); `KbRootInfo` gains `seen_by` (a profile, `all`, or none
-  while held; held items carry the profile `(held)`, which no lens shows); a root's `options` carry `place` and the passes' `facts`
-  (`RootFacts{placed, held, owner, branch_read_ms, off_branch, waiting, confirmed}`). Both need
-  `full` from a device and are refused to an agent's session. An older daemon refuses
-  `kb_place` as unknown and ignores `confirm_removal`; an older client ignores the new fields.
-
-**[built 2026-12-11] Protocol 1.68** (additive): an agent's conversation as its scrollback
-(§5.4a). `ReadScrollback` gains `view` (`auto`, the default, | `terminal` | `conversation`), and
-`ScrollbackDoc` gains `source` (`terminal`, the default, | `conversation` | `stored`). An older
-client sends no `view` and gets `auto`; it draws a conversation like any document, without the
-switch. An older daemon ignores `view` and sends no `source`, which reads as `terminal`.
-
-**[built 2026-12-08] Protocol 1.65** (a removal): chats and structured sessions (§22, §7.1).
-Every chat request (`chat_new`, `chat_list`, `chat_read`, `chat_subscribe`, `chat_unsubscribe`,
-`chat_send`, `chat_retry`, `chat_edit`, `chat_update`, `chat_delete`, `chat_answer`, `chat_stop`,
-`chat_search`, `chat_find`, `chat_export`, `chat_task`, and the older `chat_get`) is in
-`RETIRED_REQUESTS`, answered "this ptyro no longer has chats (removed 2026-12-08)…"; each retired
-request now carries its own removal date. The replies `Chat`, `Chats`, `ChatTranscript` and
-`ChatHits`, the push `ServerMsg::ChatLive`, the events `ChatUpdated` and `ChatRemoved`, and the
-types `ChatInfo`, `ChatNode`, `ChatItem` and `ChatHit` were removed. `SessionInfo.structured`
-and `SessionInfo.chat` were removed (a newer client ignores the fields an older daemon sends), and
-so was the daemon's `AgentStart.structured`. `KbHit`'s kind `chat` was removed, and hits of kind `chat` from an older linked
-machine are dropped. `DaemonDoctor.chats` was removed; doctor's warning about a leftover `chat.db`
-(section `chats`, name `leftover`) takes its place. The MCP server (`ptyro mcp`) keeps only the
-knowledge base's tools (`recall`, `recall_read`, `remember`): its chat history tools
-(`chat_search`, `chat_read`, `chat_list`) and `--chat` / `PTYRO_CHAT_ID` are gone. The web gains
-the host operation `chats.delete` (full scope), which deletes a leftover `chat.db` and replies
-`{freed: bytes}`.
-
-**[built 2026-11-20] Protocol 1.63** (additive; the review of the knowledge base, §25 "As
-built", §25.14): `KbSearch` gained `session` and `worktree` (only that ptyro session's or that
-worktree's items: a search within a row's history, filtered in `kb.db`; with either, linked
-machines are asked only when one is named, and no chat is found). `KbNote` gained `base` and
-`KbNoteText` `version`: a note written again (`addr`) names the text it was read as, and is
-refused with `conflict` when its file has changed since. A 1.62 daemon ignores the new request
-fields (a search within a history then answers with everything that matches, and a note is
-written over as before) and sends no `version`, which a client reads as "none": it sends no
-`base`. A 1.62 client sends neither, and is answered as before.
-
-**[built 2026-11-23] Protocol 1.64** (additive; home, §26.7): `Home{trail?, dismiss?, restore,
-here}` → `Home{home: HomeView}`: everything, ranked, by the daemon asked. `read`; with
-`dismiss` or `restore`, `control`. A daemon before it answers "unknown request", which the
-clients say with the fix (upgrade the daemon).
-
-**[built 2026-11-20] Protocol 1.62** (additive; what is offered at a prompt, KB5, §25.9,
-§25.14): `KbStatusInfo` gained `inject` (`kb.inject`) and `offered` (the last 20 offers, each
-with its session and its pointers). A 1.61 daemon sends neither, which a client reads as
-"nothing is offered". `Hook`'s answer may now be `HookOutput` for a prompt's hook too.
-
-**[built 2026-11-20] Protocol 1.61** (additive; what is kept of shells, KB4, §25.6.5,
-§25.14): `KbStatusInfo` gained `shell` (`kb.shell`'s word: `off`, `commands` or `output`).
-A 1.60 daemon sends none, which a client reads as "says nothing of shells" and shows no
-switch for.
-
-**[built 2026-11-20] Protocol 1.60** (additive; roots on a linked machine, KB3.7, §25.11,
-§25.14): `KbRoots`, `KbIngest`, `KbSync`, `KbRemove` and `KbHistory` gained `machine?` (a
-linked machine's name: the request is answered there, for you only). `KbRoots` became a
-message with a field; an older client's `{"t":"kb_roots"}` still parses. A 1.59 daemon
-ignores the field and answers for itself.
-
-**[built 2026-11-20] Protocol 1.59** (additive; roots, `ingest` and the history's backfill,
-KB3, §25.6.3, §25.14): the requests `KbRoots` → `KbRoots{roots}`, `KbIngest{spec}` →
-`KbIngested{root, plan}`, `KbRemove{root, confirmed}` → `KbRemoved{name, items, chunks}`
-(unconfirmed: `needs_confirmation`), `KbHistory{agent?, profile?, since_ms?, dry_run}` →
-`KbHistory{plan}`; `KbSync` gained `roots[]` and `KbSynced` `roots`; the event
-`KbProgress{root, name, done, of}`; `KbStatusInfo.failing`. An older client's `{"t":"kb_sync"}`
-still parses (and now looks at the roots too).
-
-**[built 2026-11-20] Protocol 1.58** (additive; notes, KB2, §25.6.4, §25.14): the requests
-`KbNote{text, title?, project?, profile?, tags, replaces?, addr?}` → `KbNoted{item, path}`
-(write a note's file and index it; from inside an agent's session it is `remember`, and who
-wrote it is the daemon's word; with `addr`, write an existing note's whole file again, you
-only), `KbNotes{project?, writer?}` → `KbItems`, `KbNoteRead{addr}` → `KbNoteText{item, text,
-path}` (a note's file as it is, for editing) and `KbSync` → `KbSynced{notes, changed, removed}`
-(the notes folder read again); `KbRecent.writer` (only what you wrote, or what agents did);
-`KbStatusInfo.notes` (the notes folder). Scopes: `KbNotes` and `KbNoteRead` need `read`,
-`KbNote` and `KbSync` `control`. All four are answered by the machine asked. Compatibility: a
-1.57 daemon answers them "couldn't read this request", which `ptyro kb` turns into "the
-running daemon is older than this ptyro"; a 1.57 client never sends them.
-
-**[built 2026-11-19] Protocol 1.57** (additive; the knowledge base across linked machines,
-KB1.12, §25.11, §25.14): `KbSearch.machines` (every linked machine that is up searches its own
-too), `KbSearch.machine` (only that machine: a linked one's name, this one's, or `here`) and
-`KbSearch.profile` (only what that profile may see: one daemon asking another for an agent of
-its own); `KbHits.left_out` (the machines asked that are not in the answer, each with why);
-`KbRead.profile`; `KbRecent.machine` (a linked machine's history). An address under a linked
-machine's name (`laptop2:k:7f3k/12`) in `KbRead` and `KbForget` is acted on there.
-Compatibility: links are between equal versions (§16.4b: another version is `mismatch`, and
-is named in `left_out`); a 1.56 daemon asked by a 1.57 client ignores the new fields and
-answers its own; a 1.56 client never sets them, so its searches stay on the machine it asks.
-
-**[built 2026-11-19] Protocol 1.56** (additive; the Library, KB1.8, §25.10, §25.14):
-`DomainEvent::KbUpdated{kinds}` (`t: "kb_updated"`; the knowledge base changed: something new
-can be found, or something went; to every watcher, never mirrored), and `KbRecent.session`,
-`KbRecent.worktree` and `KbRecent.since_ms` (the history of one ptyro session, of one worktree,
-and no older than a time). Compatibility: a 1.55 client can't read the event and drops it (as
-any message it doesn't know); a 1.55 daemon ignores the three fields and answers the whole
-history, and never sends the event, so a Library over it is fresh when it is opened and after
-each thing done in it.
-
-**[built 2026-11-19] Protocol 1.55** (additive; private sessions, KB1.14, §25.7a):
-`SpawnSpec.private` and `WorktreeSpec.private` (`Option<bool>`; absent: as `kb.private` says),
-`SessionInfo.private`, `Reply::Agents.private` (what a new session starts as, for a form's
-switch), and `KbForget.session` (forget everything kept of a ptyro session and make it private).
-Compatibility: a 1.54 daemon ignores `private` on a spawn and starts the session not private
-(the session's row then shows no `◌`), and answers `KbForget` with a `session` as "say what to
-forget"; an older client never sends them, and reads `private` as absent.
-
-**[built 2026-11-19] Protocol 1.54** (additive; the knowledge base's commands, KB1.7, §25.14):
-`Request::KbSearch{query, project, kinds, since_ms, before_ms, limit, here}` → `Reply::KbHits{hits,
-words_only}`; `KbRead{addr, before, after}` → `KbDoc{item, chunks, at, stale}`; `KbRecent{kinds,
-project, before_ms, limit}` → `KbItems{items}`; `KbForget{addrs, query, confirmed}` →
-`KbForgotten{items, chunks}` (unconfirmed: `needs_confirmation`); `KbStatus` → `KbStatus{status}`.
-The types are `ptyro_core::kb::search::{KbHit, KbListed, KbStatusInfo}` and `ptyro_core::kb::{KbItem,
-KbChunk}`. `read` scope, `full` to forget; never routed to another machine. 1.54 also counts
-`DaemonDoctor.kb`, which 1.52 builds already sent. Compatibility: a 1.53 daemon can't read these
-requests and answers `invalid` ("the daemon couldn't read this request"), which `ptyro recall` and
-`ptyro kb` turn into "the running daemon is older than this ptyro … `ptyro daemon upgrade`"; an
-older client never sends them.
-
-**[built 2026-11-19] Protocol 1.53** (additive; UX3.10, a repository that moved, §10.1):
-`Request::ProjectMove{addr, path}` → `Reply::Project{info, notes}`, full scope, routed by `addr`
-to the project's machine; `ProjectInfo.moved_to` (skipped when empty; not a column: kept in kv
-`move:offered` so an offer survives a restart, and looked at again at start) says its main
-checkout is gone and the same repository was found there;
-`Request::ProjectAdd` gains `moved` (move that project here instead of registering) and
-`separate` (register it apart; that project isn't offered this place again), both skipped when
-false; `Again::Moved` (wire `"fix": "moved"`, label "Move P here"), the fix of `ProjectAdd`'s
-refusal when a missing project is the repository (`Request::with_fix` sets `moved`; `ProjectAdd`
-is `fixable`). Watchers hear `ProjectUpdated` when `moved_to` is set or cleared, and for a move
-`ProjectUpdated`, a `WorktreeUpdated` per worktree, `ProjectRemoved` and `WorktreeRemoved` for a
-duplicate folded in, `WorkspaceUpdated` and `SessionUpdated` for what followed. Compatibility: a
-1.52 daemon answers `ProjectMove` "unsupported request" and ignores `moved`/`separate` (it
-registers the duplicate, as before: accepted, a 1.53 client can't tell); a 1.52 client ignores
-`moved_to`, and its `ProjectAdd` refusal comes without the fix (it knows none) and with the
-commands in its message (`ptyro project move P PATH`, `ptyro project add PATH --separate`; the
-daemon knows the client's version from its Hello). `ProjectMove` and `ProjectAdd{moved}` are
-refused to agents (§17: moving projects is the person's call). The store keeps four kv keys,
-`repo:roots` (project id → root commits), `repo:seen` (project id → `{ms, mount}`: when its
-checkout was last seen, and its drive's mount point), `move:offered` (project id → place) and
-`move:declined` (`[project id, place]`); no migration.
-
-**[built 2026-11-19] Protocol 1.52** (additive; WEB2.3, every key exactly once, §16.4 WEB1.8):
-`ClientMsg::Keys{session, stream, keys: [SeqKey{n, event, token, age_ms, typed_ms, heard}], replay}`
-and `ServerMsg::Typed{session, stream, upto, refused: [Refused{from, to, why, reason}]}` (`why`
-includes `overflow`: the session's input queue was full; `upto` is never past the message's last
-number, so a refusal not said in it never reads as typed); the feature
-`input_seq` (`FEATURE_INPUT_SEQ`: a client lists it in `Hello`, the daemon lists it back in
-`Welcome` when it numbers input; `ptyro-client` always asks, and keeps `Welcome.features`);
-`SessionInfo.state_token` and `ScreenFrame.state_token` (16 hex digits, opaque; a frame's is taken
-before its screen, never newer than what it shows; when only the token moves, a status a hook set
-with nothing new drawn, a frame comes all the same: its seq unchanged, its delta empty) and
-`ScreenFrame.at_ms` (the daemon's clock as
-the frame was made; a key's `typed_ms` is that plus the time since the frame came, so no clocks
-need agree); `DaemonStatus.alt_digits` (`[shell] alt_digits`, for clients that can't read the
-settings); `Request::SendText.once` (a name: the same name from the same device and session within
-ten minutes types nothing twice); the constants `REPLAY_WINDOW_MS` (5000), `LATE_LIMIT_MS`
-(10 000) and `MAX_SEQ_KEYS` (4096).
-The handoff image's sessions gain `typed` (the stream table) and the image `sends` (named sends
-that went), both skipped when empty, so the committed fixture is unchanged. Compatibility: a 1.51
-daemon doesn't list `input_seq`, so the web app sends plain `Input` as before (and says keys
-typed offline weren't sent, as it did); a 1.51 web app never sends `Keys` and never gets `Typed`;
-an older daemon ignores `once` and the tokens. A mirroring daemon forwards `Keys` to a session's
-machine when that machine's `Welcome` listed `input_seq` and its `Typed` back
-(`relay_upstream`); to an older machine it sends live keys as `Input` (acknowledged once handed
-to that connection) and refuses a replay (`unknown`: it can't be checked there); an offline machine
-is `offline`. A watcher (scope below `control`) is told `scope`, where `Input` was dropped silently.
-
-**[built 2026-11-19] Protocol 1.51** (additive): `Request::GcKeep{worktree}` → `Reply::Notes`
-(§10.8, Keep it), full scope, routed to the worktree's machine. A 1.50 daemon answers it
-"unsupported request": an older daemon's clean-up keeps nothing, as before. gc's reasons gain
-"branch squash-merged into BASE" (a reason is text; doctor counts it as merged).
-
-**[built 2026-11-18] Protocol 1.50** (additive): quick new is back (owner, 2026-11-18: it was
-removed by mistake in 1.45). `last_launch` leaves `RETIRED_REQUESTS`; `Request::LastLaunch`,
-`Reply::LastLaunch`, `LastLaunch` and `SpawnSpec.again` return as they were in 1.26 (§11.2,
-quick new). The memory starts empty: store migration 10 deleted `kv` `last_agent`, so each
-worktree starts its project's default agent, else `[agents] default`, until it runs one. A 1.45–1.49
-daemon answers `last_launch` with "this ptyro no longer has quick new" and ignores `again` (it
-starts a shell): the TUI's label then falls back to the default agent.
-
-**[built 2026-11-18] Protocol 1.49** (a removal): the native Windows build (§16.2, §24.3). Setup
-loses its WSL/Windows sides: `Request::SetupPlan`/`SetupRun` lose `wsl_picks`; `Reply::SetupPlan`'s
-`Plan` loses `wsl`, its `Entry`, `LoginRow` and `checklist::Line` lose `side` (and `Line` loses
-`why`); `SetupProgress` and `SetupLogged` lose `side`. A newer client ignores the fields an older
-daemon still sends. An older client could need `Line.side` and `SetupLogged.side`, but only the web
-reads `SetupPlan`, and the daemon serves its own web; an older TUI reads `SetupProgress`, whose
-`side` had a default.
-
-**[built 2026-11-17] Protocol 1.48** (a removal): Gemini CLI and Antigravity as built-in agents
-(§8.5, §8.6b, §8.6d), `ptyro integrations`, the tour (§11.2h), `ptyro backup` (§14.5), and
-`ptyro init`, merged into `ptyro setup` (§12.3). No wire change: the web's host operations
-`integrations.ls`, `integrations.install`, `integrations.uninstall`, `backup.create`,
-`tour.start` and `tour.end` answer `unsupported`, saying they were removed. `ptyro_drive::launch_args`
-lost its adapter parameter (no built-in mapping is left to pick by it; an agent with `protocol =
-"acp"` gets the generic ACP path).
-
-**[built 2026-11-17] Protocol 1.47** (a removal): the chat trims (§22.7, §22.10, §22.14):
-comparing agents' answers, importing the agents' histories, tool presets, and branches, forks and
-side chats. The requests `chat_branch`, `chat_fork`, `chat_presets`, `chat_compare`, `chat_pick`
-and `chat_import` are in `RETIRED_REQUESTS`; the replies `ChatImported` and `ChatPresets`,
-`ChatTranscript.siblings`, `ChatLive.siblings`, the request fields `ChatNew.preset`, `.compare`
-and `.confirmed`, `ChatRead.all`, `ChatUpdate.preset` and `.keep`, and `ChatInfo`'s `forked`,
-`side_of`, `shell`, `comparing`, `source` and `source_dir` were removed. `Chats` gains
-`incognito`, the new-chat default `ChatPresets` carried. `ChatRetry` and `ChatEdit` stay, and now
-replace the last turn.
-
-**[built 2026-11-17] Protocol 1.46** (a removal): the session extras are gone (§7.1, §7.6, §8.7,
-§11.2h): starting or converting a session structured (chats still run on structured sessions,
-§22.2), session summaries, adopting an agent started by hand, `ptyro report`, and replaying and
-exporting recordings. The requests `convert`, `chat_get`, `summarize`, `adopt`, `report`,
-`replay` and `export` are in `RETIRED_REQUESTS`; the replies `Replay` and `Transcript`, the types
-`ReplayDoc` and `ReplayStep`, `ServerMsg::Chat` (a session's transcript; a chat's is
-`ChatLive`), `SessionInfo.summary` with `Summary`, and `SpawnSpec.structured`, `.resume` and
-`WorktreeSpec.structured` were removed. `Retitle` stays: `rename --title` sends it. A handoff
-image whose sessions carry `summary`, `summarizing` or a non-chat `structured` still decodes: such a
-session keeps running as it is, and resumes or restarts in its agent's own terminal UI, as a
-dormant one from the store does.
-
-**[built 2026-11-17] Protocol 1.45** (a removal): the worktree and project extras are gone
-(§10.3–§10.8): archived worktrees, pair mode, locking and renaming a branch by hand, setup
-suggestions, fixing line endings, ports and quick new (quick new came back in 1.50). The requests `worktree_archive`,
-`worktree_restore`, `worktree_archive_delete`, `worktree_archive_get`, `worktree_archives`,
-`worktree_pair`, `worktree_lock`, `worktree_rename_branch`, `project_suggest`,
-`project_line_endings` and `last_launch`, the replies `Archives`, `Suggestions` and `LastLaunch`,
-the types `ArchiveEntry`, `PortBlock` and `LastLaunch`, `WorktreeInfo.ports`, `SessionInfo.ports`,
-`WorktreeSpec.take_changes` and `.path`, and `SpawnSpec.again` were removed; each removed request
-is in `RETIRED_REQUESTS` ("this ptyro no longer has …"). `DaemonDoctor` adds `left_behind`
-(`Vec<String>`): notes on what the removed features left on disk (archives), which `ptyro doctor`
-lists. `WorktreeInfo.locked` stays: the daemon still locks a worktree while sessions run in it. A
-handoff image from an older daemon whose sessions carry `ports` still decodes; they are dropped.
-
-**[built 2026-11-17] Protocol 1.44** (a removal): the scratchpad and the inbox are gone (§13.6,
-§9.5). The requests `scratch_get`, `scratch_put`, `scratch_add`, `scratch_todo`, `scratch_mark`,
-`scratch_history`, `scratch_restore`, `scratch_pane`, `inbox` and `inbox_mark`, the replies
-`Scratch`, `ScratchPut`, `ScratchItems`, `ScratchLog` and `Inbox`, `DomainEvent::ScratchChanged`,
-`PadDoc`, `PadMark`, `SessionInfo.pad`, `SpawnSpec.pad` and `WorktreeSpec.pad_item` were removed;
-each removed request is in `RETIRED_REQUESTS`. `DomainEvent::InboxAdded{entry}` became
-`Alert{alert}` (`InboxEntry` without `id` and `read_ms`): nothing keeps it, it is how a linked
-machine's alerts reach the daemon that mirrors it (§16.4b). A session that wants you shows on its
-row (`SessionInfo.attention`) and in notifications. The browser's message limit stays 4.25 MiB.
-
-**[built 2026-11-17] Protocol 1.43** (a removal): pull requests, review, the diff inspector,
-landing and verified-done are gone (§10.8, §10.9, §15.6). The requests `worktree_diff`,
-`worktree_log`, `worktree_commit`, `worktree_integrate`, `worktree_finish`, `pr_get`, `pr_create`,
-`pr_fix`, `pr_automerge`, `pr_watch`, `pr_reply`, `review_add`, `review_list`, `review_remove`,
-`review_send`, `review_queue`, `review_done` and `set_verify`, the replies `Commits`, `Committed`,
-`Pr`, `Comments`, `ReviewQueue` and `Queued`, `WorktreeInfo.pr` and `.integrated`,
-`SessionInfo.verify`, `SpawnSpec.verify` and `.unqueued`, `WorktreeSpec.verify` and
-`DiffDoc.against` were removed. Each removed request is in `RETIRED_REQUESTS` ("this ptyro no
-longer has pull requests (removed 2026-11-17)…"). `Diff` stays, for `CheckpointDiff`.
-
-**[built 2026-11-17] Protocol 1.42** (a removal): orchestration is gone (§15). The requests
-`run_list`, `run_get`, `run_events`, `run_cancel`, `run_retry`, `run_fork`, `recipe_list`,
-`recipe_show`, `recipe_run`, `gate_list`, `gate_resolve`, `fanout`, `compare`, `pick`, `discard`,
-`iterate`, `msg_post`, `msg_check`, `msg_ack`, `msg_list`, `lease_claim`, `lease_release`,
-`lease_list`, `radar`, `lead_start` and `lead`, their replies, `DomainEvent::RunUpdated`,
-`SessionInfo.run`, `SpawnSpec.lead`, `WorktreeSpec.lead` and the fix kind `trust` were removed;
-`AttentionKind` loses `gate` and `run` (an older peer's `gate` or `run` reads as
-`notification`). Each removed request is in `RETIRED_REQUESTS`, so an older client is told "this
-ptyro no longer has runs (removed 2026-11-17)…" (or recipes, gates, fan-out, agent mail, file
-leases, the collision radar, lead agents), and `ptyro serve`'s POST answers `410 Gone`. The
-checkpoint type (`Checkpoint`) moved from `ptyro-run` into `ptyro-protocol`, unchanged on the wire.
-
-**[built 2026-11-17] Protocol 1.41** (a removal): change sets are gone (§15.5). `Request::Cs`,
-`Reply::Cs`, `RunKind::Changeset`, `RunEvent::LeadSet`, `SpawnSpec.mcp` and the fix kind
-`ignore_dependents` were removed. A request the daemon can't read is still answered (§6.3), and
-one an older ptyro had (`RETIRED_REQUESTS` in `ptyro-protocol`; `cs` first) says what went: "this
-ptyro no longer has change sets (removed 2026-11-17)…", with `ptyro update` for the older client.
-`ptyro serve`'s one-shot POST answers such a request `410 Gone` with the same words.
-
-**[built 2026-11-11] Protocol 1.40** (additive, §24.8a): `SelfUpdate` → `Session` (this machine
-updates its own ptyro in a session) and `MachineUpdate{name}` → `Session` (that machine is asked
-to, over a connection of its own, whatever its link's state). Both `full`. An older daemon can't
-read either (its error is said with the fix: update that machine there once).
-
-**[built 2026-11-11] Protocol 1.39** (additive): `DeviceClaim.name` (absent: none), what a
-machine claiming a `machine pair` code calls itself; its device is named after it (§16.4b). Ignored
-for a person's device. `POST /api/pair` takes it as `name`. An older daemon ignores it and names
-the device `machine` (and still replaces an earlier one: update the machine that makes the codes).
-
-**[built 2026-11-09] Protocol 1.38** (additive; the consistency pass, one version for all of it):
-- `WorktreeRename{addr, name}` → `Worktree{info}` and `ProjectRename{addr, name}` → `Project{info}`
-  (§2.3). Both are `full` scope, like `WorkspaceRename`. Watchers hear `WorktreeUpdated` (for a
-  project, one per worktree, carrying the new `project_slug`) and `ProjectUpdated`. An older daemon
-  answers "unsupported request".
-- `ArchiveEntry.id`, so archived worktrees that share a name can be told apart (§2.3). Clients send
-  it to `WorktreeRestore`/`WorktreeArchiveDelete`; an older daemon's entries have none (empty), and
-  the clients then send `project/name` as before. (Removed 2026-11-17 with archives, protocol 1.45.)
-- `ChatDelete` gains `confirmed` (default false). The daemon resolves its chat by an exact address
-  only (a title is refused, exit 4, its matches listed) and, unconfirmed, answers
-  `NeedsConfirmation` with the question every client asks ("Delete the chat “T”? It goes from every
-  list…", §12.1). The TUI and the web ask first and send it confirmed; `chat rm` asks through
-  `with_confirmation_as`. An older client's unconfirmed delete is asked about instead of done.
-- `Request::Remove` adds `stop` (absent: false): stop a running session, then forget it (`rm
-  --stop`, Stop and remove; §7.3). An older daemon ignores it and refuses a running session as
-  before.
-- `Error` adds `fix` (absent: none): a refusal's way through, `{fix: force|stop_sessions|stop|release,
-  label, fingerprint?}` (§6.6); an older client ignores it. The web's HTTP API passes it through.
-  A kind the client doesn't know decodes as no fix (the message still says what to do), so a
-  later kind never makes a reply unreadable.
-- `CsOp::Drop` adds `ignore_dependents` (absent: false): drop a member others depend on. `force`
-  now only discards unsaved work (before, it also overrode the dependency).
-- `WorktreeArchiveGet{addr}` → `Archives` with the one archive `addr` names (read scope), resolved as
-  restoring and deleting do, so `wt archive-rm` resolves before it asks. An older daemon answers
-  "unsupported request". (Removed 2026-11-17 with archives, protocol 1.45.)
-- `ChatUpdate.auto_title` asks for a new automatic title (§22.8). An empty `title` now clears a
-  chat's title (before 1.38 it asked for an automatic one), as `Retitle` does for a session or a
-  worktree. Clients send `auto_title` with an empty `title`, so an older daemon (which ignores
-  `auto_title`) still makes a new one; an older client's empty title now clears it.
-
-**[built SH.14] Protocol 1.37** (additive): `DomainEvent::HostLoad{load?}` (every watcher,
-when the 5 s sample changes; `None` once `[ui] load` is off) and `DaemonStatus.load?`:
-`HostLoad{avg: [1, 5, 15 min in hundredths], cpus}`. Never mirrored from another machine. An older
-client ignores both.
-
-**[built BOOT7] Protocol 1.36** (additive): moves to the recommended installer (§24.9). A setup
-entry installed another way carries `moves` (the offer: `from`, `to`, `uninstall`, `admin`,
-`keeps`) unless `updates.keep_installer` keeps it, and its state `system` when its folder is an
-administrator's (and `prefix`, npm's); a ticked one's `action.moving` is the move.
-`Request::SetupRun` adds `moves`: the agents installed another way to move (ticked where offered,
-or Move on Health). Every other one stays as it is, so a client that names none, or predates 1.36,
-never moves anything (its update runs that installer's own). `updates::Outdated` adds `move_to`.
-An older daemon sends no `moves` (nothing is offered) and ignores the field; an older client
-ignores them.
-
-**[built BOOT5] Protocol 1.35** (additive): out of date, offered (§24.7). A setup entry in the
-`other` state (installed another way: npm, Homebrew) adds `latest` when a newer version is out,
-and ticking it plans that installer's own update; `outdated` entries now arrive whenever the
-daemon remembers a newer version (`<state>/versions.json`), and ticking one runs its update.
-`Request::Updates{note}` → `Reply::Updates{offered, note}` (`read` scope): the agents out of date
-on the daemon's machine, and with `note` the start-up note's, marked said (`note: true` needs
-`full` scope: it uses up the owner's once-per-version note; `note: false` is `read`). `setup::Event::Failed`
-adds `in_use` (an update refused because the program runs: a client offers to try again). An
-older daemon sends no `latest` or `in_use` and refuses `Updates` (the TUI then offers nothing); an
-older client ignores them.
-
-**[built BOOT3] Protocol 1.34** (additive): the web's setup checklist (§24.6). `Reply::SetupPlan`
-adds `lines` (each entry's words, `checklist::Line`: `about`, `how`, `state`, as the TUI
-says them; 1.49 took out `why`), `default_agent`, `running` (`SetupRunning{run, plan, events}`: the run going now
-and its latest 500 events, each `SetupLogged{seq, event}`; 1.49 took out a `side`), and `held_by` (who holds the
-machine's setup lock when it isn't the daemon's run: a terminal's or the TUI's install); `DomainEvent::SetupProgress`
-adds `seq` (from 1 in its run). An older daemon sends none of them (no lines, nothing running,
-`seq` 0: every event counts); an older client ignores them.
-
-**[built BOOT4] Protocol 1.33** (additive): `SpawnSpec.unrecorded` (§7.6): a session that is never
-recorded to disk, for logins (§24.4). An older daemon ignores the field and records as before.
-
-**[built BOOT8] Protocol 1.32** (additive): setup's sides (§24.3). `SetupPlan` and `SetupRun`
-take `wsl_picks?` (what to tick in WSL's distro, on a Windows daemon); `Plan.wsl` says what WSL
-is (usable, unusable with why and the fix, or "this is WSL"); each entry's `side` is `windows`,
-`wsl` or `local`; `SetupProgress` carries `side`, and each side ends with its own `finished`. An
-older client sends neither and gets this computer's side only. (Windows' and WSL's sides went
-with the native Windows build on 2026-11-18: no daemon has them now.)
-
-**[built BOOT1] Protocol 1.31** (additive): setup (§24.2). `SetupPlan{picks?}` → `SetupPlan{plan}`
-(`read`), `SetupRun{picks}` → `SetupStarted{run, plan}` (`full`), and the event
-`SetupProgress{run, event}` to every watcher. An older daemon refuses the new requests.
-
-**[built SH.13] Protocol 1.30** (additive): SHELLS windows (§23.17). `ShellSplit{addr, dir,
-env, size?}`, `ShellJoin{addr, into?, dir}`, `ShellLayout{addr, layout}` → `Session`.
-`SessionInfo.pane/layout`. `%N.P` addresses a pane. An older daemon refuses the new requests.
-
-**[built SH] Protocol 1.29** (additive): SHELLS (§23.12). `ShellMove{addr, slot}`,
-`ShellPlace{addr, loose, worktree?}`, `ShellWatch{addr, watch?}` → `Session`. `SessionInfo.loose/slot/
-watch/scratch/lost` and `SpawnSpec.loose/slot/scratch`. `%N` and `ws%N` resolve wherever a session
-address goes.
-
-**[built WIN4] Protocol 1.27** (additive): `SpawnSpec.command`, a command line as typed. The
-daemon runs it through its own default shell (`$SHELL -c`), so a client no longer builds the
-shell's argv itself: the TUI's "run a command" used the *client's* `$SHELL` and the web `sh -c`. It needs full scope from a paired device, like any command line (§16.4), and `again`
-leaves it alone. An older daemon ignores the field and starts a shell.
-
-**[built UX3.7] Protocol 1.26** (additive): quick new is per worktree and always an agent.
-`LastLaunch` gains `worktree?` (an address) and answers what `again` starts there, always
-`Some`: the agent that worktree last started (agent, profile, argv), else its project's
-`default_agent`, else `[agents] default` (claude). `workspace` is no longer read. The daemon
-remembers the last agent per worktree id in `kv` (`last_agent`), from `Spawn` and `WorktreeNew`,
-never a shell, a command line, a tool or a quick terminal, and forgets a
-removed worktree's. `again` therefore always names an agent. An older client asking by workspace
-gets the default agent. (Quick new was removed 2026-11-17, protocol 1.45, and is back from 1.50.)
-
-**[built CHAT1] Protocol 1.22** (additive): chats (§22.14 as built). Requests `ChatNew`, `ChatList`,
-`ChatRead` (the draft's `ChatGet`: that name was a structured session's transcript already),
-`ChatSend`, `ChatAnswer`, `ChatStop`, `ChatUpdate`, `ChatDelete`, `ChatExport`; replies `Chat`,
-`Chats`, `ChatTranscript`; `ClientMsg::ChatSubscribe` / `ChatUnsubscribe` and `ServerMsg::ChatLive`;
-events `ChatUpdated`, `ChatRemoved`; `SessionInfo.chat`; `DaemonDoctor.chats`. (All removed with
-chats on 2026-12-08, protocol 1.65.)
-
-**[built TS1] Protocol 1.21** (additive): Tailscale's certificate (§16.3). `WebServe` gains `cert`
-(`tailscale`, `ptyro`, `own` or empty) and `cert_note` (why Tailscale's isn't in use, with the fix).
-There is no setting and no question: it is automatic over Tailscale (owner, 2026-10-29).
-
-**[built MM1.B] Protocol 1.20** (additive): many machines (§16.4b). `ClientKind::Machine`;
-`machine` on `SessionInfo`, `WorkspaceInfo`, `ProjectInfo`, `WorktreeInfo`, `ProfileInfo`,
-`InboxEntry` and `Usage` (absent here); `DevicePair.machine` and `DeviceInfo.machine`;
-`MachineList` → `Machines{machines}`, `MachineAdd` / `MachineHide` / `MachineRetry` → `Machine{info}`,
-`MachineRemove` → `Done`; events `MachineUpdated{info}`, `MachineRemoved{name}`. `MachineList` is
-`read` scope, the rest `full`. A daemon of 1.19 ignores the new fields and doesn't know the
-requests (answered as unreadable); a link needs the same version anyway.
-
-**[built UX3.2] Protocol 1.19** (additive): quick new. `SpawnSpec` gains `again` (fill in the
-agent, `argv` and `profile` from what its home workspace last started; the default agent when
-nothing has) and `tool` (a client's tool, not remembered). `LastLaunch{workspace}` →
-`LastLaunch{launch?: {agent?, profile?, argv?}}` (`read` scope). The daemon remembers the last
-`Spawn` per workspace, and a `WorktreeNew`'s agent, in `kv` (`last_launch`), never a tool, a quick
-terminal or the scratchpad's editor. `again` with no agent named is `full` scope (it may start a
-command line); the web asks `LastLaunch` and names the agent instead, which is `control`.
-(Quick new was removed 2026-11-17, protocol 1.45, and is back from 1.50.)
+| `Welcome{proto, daemon_version, client_id, features, started_ms, scope?, machine?}` / `Reject{reason, daemon_version}` | the handshake (§6.3) |
+| `Response{id, outcome}` | |
+| `Screen{frame}` | keyframe or delta for a subscribed session (§6.5) |
+| `Event{event}` | a domain event (below) |
+| `Goodbye{reason}` | daemon shutting down or upgrading (clients reconnect), or this device revoked |
+| `Pong` | |
+| `Typed{session, stream, upto, refused}` | every `Keys` number up to `upto` is settled; `refused` names those not typed, and why |
+
+**Numbered input.** A `SeqKey` is `{n, event, token?, age_ms, typed_ms?, heard}`. A `replay` types
+only while the session still waits for what it did; live keys are judged only when they arrive late.
+
+- `Typed.upto` is never past the message's last number, so a refusal not said in it never reads as
+  typed. Why a key was refused: `changed`, `stale`, `unknown`, `scope`, `ended`, `offline`,
+  `invalid`, `overflow` (the session's input queue was full). A watcher (scope below `control`) is
+  told `scope`; its plain `Input` is dropped silently.
+- `state_token` (in `SessionInfo` and frames) is 16 hex digits, opaque. A frame's is taken before its
+  screen, never newer than what it shows; when only the token moves (a hook set a status and nothing
+  new was drawn) a frame comes all the same, its `seq` unchanged and its delta empty. A key's
+  `typed_ms` is the frame's `at_ms` (the daemon's clock) plus the time since it came, so no two
+  clocks need agree.
+- The limits: `REPLAY_WINDOW_MS` (5000), `LATE_LIMIT_MS` (10 000), `MAX_SEQ_KEYS` (4096).
+- A mirroring daemon forwards `Keys` to a session's machine when that machine's `Welcome` listed
+  `input_seq`, and its `Typed` back. To an older machine it sends live keys as `Input` (acknowledged
+  once handed to that connection) and refuses a replay (`unknown`: it can't be checked there); an
+  offline machine is `offline`.
+
+**Requests** (`Request`). The reply is named where it isn't simply the thing acted on, `Notes` (what
+happened, in words) or `Done`.
+
+| Sessions | |
+|---|---|
+| `Spawn{spec}` | §7.2 → `Session` |
+| `List`, `Get{addr}`, `Resolve{addr}` | → `Sessions` / `Session`; `Resolve` expands selectors (§2.3) |
+| `Rename{addr, name}`, `Retitle{addr, title?, worktree}` | the name; the title (§2.3) |
+| `Kill{addr, signal?}`, `Remove{addr, stop}`, `Restart{addr}` | stop; forget (`stop`: stop it first); §7.3 |
+| `Resume{addr}`, `Hibernate{addr}` | §7.4 |
+| `SendText{addr, text, enter, wait_ready_ms?, once?}` | types text. `wait_ready_ms`: wait that long for the session to be ready (§8.2), else `timeout`. `once`: a name; the same name from the same device and session within ten minutes types nothing twice |
+| `SendBytes{addr, bytes}` | raw bytes |
+| `ReadScreen{addr, format}` | `plain` or `ansi` → `Screen` |
+| `ReadScrollback{addr, lines?, view}` | → `Scrollback` (§5.4, §5.4a); may reach past memory into the recording (§7.6) |
+| `Answer{addr, decision, expect?}`, `ClearAttention{addr}` | §8.2, §9.4; `expect` is the `since_ms` of the prompt that was seen: another one now is a `conflict` |
+| `StatusExplain{addr}` | → `Explain` (§9.3) |
+| `Events{session?, limit?}`, `History{limit?}` | the persisted `session_event`s, oldest first; the sessions the store remembers, earlier daemons' too, newest first |
+| `QuickShell{worktree?, cwd, create, env, size?, workspace?}` | a worktree's (or directory's) quick terminal, started when there is none and `create` is set (§11.2h) |
+| `LastLaunch{workspace, worktree?}` | what quick new would start there (§11.2) → `LastLaunch`. `workspace` is no longer read |
+| `SaveView{name, view}`, `LoadView{name}` | a client's saved layout → `View` |
+| `CheckpointList{addr}`, `CheckpointDiff{addr, n, to?}`, `CheckpointRestore{addr, n?, turn?}` | §15.6.6 → `Checkpoints`, `Diff` |
+
+| SHELLS (§23.12) | |
+|---|---|
+| `ShellMove{addr, slot}`, `ShellPlace{addr, loose, worktree?}`, `ShellWatch{addr, watch?}` | number it, place it, watch it for its command's end, output, silence or a match (§23.9) |
+| `ShellSplit{addr, dir, env, size?}`, `ShellJoin{addr, into?, dir}`, `ShellLayout{addr, layout}` | a window's panes (§23.17) |
+| `ShellScratchRemove{path}` | delete a scratch directory left behind (§23.8) → `Removed` |
+
+| Projects, workspaces, profiles (§10) | |
+|---|---|
+| `ProjectAdd{path, workspace?, moved, separate}` | `moved`: move the missing project here instead; `separate`: register it apart, and don't offer that move again |
+| `ProjectClone{repo, into?, workspace?, pin?, no_pin, plan}` | §10.1a → `Project`; with `plan` only looks → `ClonePlan` |
+| `ProjectList`, `ProjectGet{addr}`, `ProjectConfig{addr}` | the last is the merged config, each value with where it comes from → `Text` |
+| `ProjectRemove{addr, release}`, `ProjectRename{addr, name}`, `ProjectMove{addr, path}` | `release`: let its running sessions go |
+| `ProjectPin{addr, profile?}`, `ProjectTrust{addr, fingerprint}`, `ProjectUntrust{addr}`, `ProjectScripts{addr, worktree?}` | §10.10, §10.5; the last is the scripts as they'd run, with trust state |
+| `Discover{refresh}`, `Branches{project}` | → `Paths`, `Branches` |
+| `WorkspaceList`, `WorkspaceNew{name, profile?, notify?}`, `WorkspaceSet{name, profile?, notify?}`, `WorkspaceRename{name, new_name}`, `WorkspaceRemove{name}`, `WorkspaceMember{name, project, remove}` | §9.6, §10.10 |
+| `ProfileList`, `ProfileEnv{name}`, `ProfileRename{old, new}`, `ProfileResolve{spec}` | the last says which profile a spawn would get, and why → `Resolved`. Profiles are defined only in user config, so nothing creates one over the socket |
+
+| Worktrees (§10.3–§10.8) | |
+|---|---|
+| `WorktreeList{project?}`, `WorktreeGet{addr}`, `WorktreeRefresh{addr}` | |
+| `WorktreeNew{spec}` | → `WorktreeCreated` |
+| `WorktreeRemove{addr, opts}`, `WorktreeRename{addr, name}` | → `Removed`, `Worktree` |
+| `WorktreeRun{addr, script?, size?}`, `WorktreeOpen{addr, editor?}` | a terminal editor starts as a `Session`, any other on the daemon's machine |
+| `Gc`, `GcKeep{worktree}` | → `Gc` |
+
+| Agents and status (§8, §9) | |
+|---|---|
+| `Hook{session, adapter, event, payload, env}`, `StatusLine{session, payload}` | from the relays (§8.3); `Hook` may be answered `HookOutput`, which the relay prints for the agent |
+| `Agents`, `Editors` | what is configured and installed. `Agents` also says what a form starts on: `default`, `private`, `draft` |
+| `Mute{target, minutes?, unmute}`, `NotifyTest`, `Usage` | `target`: a session, `project:<slug>` or `workspace:<name>`. The last two → `Notified`, `Usage` |
+
+| The daemon and its machine | |
+|---|---|
+| `Status`, `Doctor`, `SelfTest{adapter}` | |
+| `Shutdown{force}`, `Upgrade{binary?}`, `ReloadConfig` | `Upgrade` → `Upgrading` (§4.5) |
+| `Web{on?, via?}` | the web app's server as a setting (§16.3); `on` left out only asks |
+| `SetupPlan{picks?}`, `SetupRun{picks, moves}` | §24 → `SetupPlan`, `SetupStarted` |
+| `Updates{note}`, `SelfUpdate`, `MachineUpdate{name}` | §24.7, §24.8a |
+| `MachineList`, `MachineAdd{name?, transport, token?, force, device?}`, `MachineRemove{name}`, `MachineHide{name, workspace, hidden}`, `MachineRetry{name}` | §16.4b |
+| `DevicePair{name, scope, machine}`, `DeviceClaim{code, via?, name?}`, `DeviceList`, `DeviceRevoke{id}` | `DevicePair` → `Pairing`, a single-use code; `DeviceClaim` trades it for `Paired`, once, and only `ptyro serve` sends it |
+| `PushKey`, `PushSubscribe{sub}`, `PushUnsubscribe{endpoint}`, `PushTest` | |
+
+| Knowledge base (§25.14) and Home (§26.7, §26.14) | |
+|---|---|
+| `KbSearch{query, project?, kinds, since_ms?, before_ms?, limit?, here?, machines, machine?, profile?, session?, worktree?, by_profile}` | → `KbHits` |
+| `KbRead{addr, before?, after?, profile?}`, `KbRecent{kinds, project?, session?, worktree?, since_ms?, before_ms?, limit?, machine?, writer?, profile?}` | → `KbDoc`, `KbItems` |
+| `KbForget{addrs, query?, confirmed, session?}`, `KbRemove{root, confirmed, machine?}` | unconfirmed: `needs_confirmation` → `KbForgotten`, `KbRemoved` |
+| `KbNote{text, title?, project?, profile?, tags, replaces?, addr?, base?}`, `KbNotes{project?, writer?, profile?}`, `KbNoteRead{addr}` | → `KbNoted`, `KbItems`, `KbNoteText` |
+| `KbRoots{machine?, profile?}`, `KbIngest{spec, machine?}`, `KbPlace{root, profile, machine?}`, `KbSync{roots, machine?, confirm_removal}`, `KbHistory{agent?, profile?, since_ms?, dry_run, machine?}` | → `KbRoots`, `KbIngested`, `KbPlaced`, `KbSynced`, `KbHistory` |
+| `KbStatus` | |
+| `Home{trail?, dismiss?, restore, here}`, `HomeActivity{session, filter?}`, `HomeRefreshBrief{session?}`, `HomeStandup{profile?, force}` | |
+| `FleetAsk{profile?, question}`, `SecondOpinion{session, agent?}` | → `FleetAnswer`, `SecondOpinion` |
+
+**Replies** (`Reply`). Most are the thing itself or a list of them (`Session`/`Sessions`,
+`Project`/`Projects`, `Workspace`/`Workspaces`, `Worktree`/`Worktrees`, `Machine`/`Machines`,
+`Devices`, `Profiles`, `Env`, `Scripts`). Those with more:
+
+- `Project{info, notes}`, `ClonePlan{into, path?, pin?}`, `Resolved{profile, reason, question?}`,
+  `Gc{entries, scratch}`, `Removed{notes}`.
+- `WorktreeCreated{info, setup?, agent?, agent_pending, untrusted?, notes, issue_prompt?}`.
+- `Agents{agents, default, private, draft}`, `Editors{names, default}`, `Web{web, notes}`.
+- `SetupPlan{plan, lines, default_agent, running?, held_by?}`, `SetupStarted{run, plan}`,
+  `Updates{offered, note}`, `Upgrading{from, to, binary, sessions}`.
+- `Pairing{device, code, expires_ms, replaces?}`, `Paired{device, token, replaced?}`.
+- `KbHits{hits, words_only?, left_out, by_profile}`, `KbDoc{item, chunks, at?, stale}`,
+  `KbNoteText{item, text, path, version}`, `KbSynced{notes, changed, removed, roots}`,
+  `KbForgotten{items, chunks}`, `KbRemoved{name, items, chunks}`, `KbIngested{root, plan}`.
+
+**Events** (`DomainEvent`), to every `WatchEvents` client:
+
+| Area | Events |
+|---|---|
+| Sessions | `SessionCreated{info}`, `SessionUpdated{info}` (a status change rides on it), `SessionExited{info}`, `SessionRemoved{id}`, `SessionRestarted{info}`, `SessionResumed{session}` (it suspended itself on Ctrl-Z, §5.1), `ControllerChanged{session, controller?}`, `Bell{session}`, `Notification{session, text}`, `Clipboard{session, text}` (the controller only) |
+| Projects, workspaces | `ProjectUpdated{info}`, `ProjectRemoved{id}`, `ProjectAutoAdded{info, workspace, notes}` (§10.1), `WorkspaceUpdated{info}`, `WorkspaceRemoved{id}` |
+| Worktrees | `WorktreeUpdated{info}`, `WorktreeRemoved{id}`, `WorktreeProgress{worktree, step}` |
+| Telling you | `Notify{session, kind, title, body, bell}` (the TUI writes OSC 777/9 to its own terminal), `Alert{alert}` (how a linked machine's alerts reach the daemon that mirrors it, §16.4b; nothing keeps it) |
+| Machine, daemon | `MachineUpdated{info}`, `MachineRemoved{name}`, `UsageUpdated{usage}`, `ConfigReloaded{error?}`, `SetupProgress{run, event, seq}`, `HostLoad{load?}` (averages in hundredths, when the 5 s sample changes; `None` once `[ui] load` is off; never mirrored) |
+| Knowledge base | `KbUpdated{kinds}` (never mirrored), `KbProgress{root, name, done, of}` |
+| Lost | `EventsLost{count}`: only to a client whose event queue overflowed. The TUI re-reads the session list on it, and `events --follow` passes it on |
+
+**Who asks.** The daemon takes the connecting process's pid from the socket's peer credentials and
+walks its ancestry to the session it runs in. What an agent may not ask for (§17) is decided on
+that, never on anything the client says. A paired device is held to its scope instead: read <
+approve < control < full. `devices.rs`'s `needed` names each request's scope, with no catch-all, so
+a new request doesn't compile until someone decides (§16.4).
+
+**Compatibility rules** **[decided]**
+
+- **Additive only within a major.** A new field is optional with a serde default; a new message is a
+  new minor. Every addition says what an older peer does with it.
+- **Numbers are never reused or lowered**, even for a feature that was dropped: 1.18 stayed 1.18.
+- **Nothing uses `deny_unknown_fields`.** A field a peer doesn't know is ignored, which is why
+  removing one is safe too: a leftover field from an older peer is dropped, and the missing one reads
+  as its default.
+- **An event a client can't read is skipped.** An unknown word in an enum that grows (`RootKind`, a
+  fix's kind) reads as `unknown` or none, so a later kind never makes a reply unreadable. Removed
+  words keep a reading: attention `gate` and `run` read as `notification`.
+- **A request the daemon can't read is still answered**, by its `id`, and the connection survives:
+  `invalid`, "the daemon couldn't read this request: …". `ptyro recall` and `ptyro kb` turn that
+  into "the running daemon is older than this ptyro". One that panics is answered `internal`.
+- **Retired requests say what went.** `RETIRED_REQUESTS` lists every request an older ptyro had and
+  this one doesn't, with what it was and when it was removed: "this ptyro no longer has runs (removed
+  2026-11-17); the client that asked is older than the daemon: update it (`ptyro update`)". `ptyro
+  serve`'s POST answers `410 Gone` with the same words. A removed request goes on that list in the
+  same change; one that comes back leaves it (`last_launch`, 1.50).
+- **Linked machines need the same version** (§16.4b: another is `mismatch`), so between daemons only
+  the user's own clients can be older or newer.
+- **The handoff image** (§4.5) is read with the same defaults: an older daemon's sessions may carry
+  removed fields (`ports`, `summary`, `structured`), which are dropped.
+
+**Versions**
+
+| 1.x | What it brought |
+|---|---|
+| 1 | `Resolve`, `Restart`, `ReadScrollback`, views, `History`, `Focus` |
+| 2 | projects, workspaces, worktrees, profiles; `needs_confirmation` |
+| 3 | agent status: `Hook`, `StatusLine`, `Answer`, attention, `Usage`; `Focus.terminal_focused` |
+| 4 | `SendText.wait_ready_ms`, `Events`, `Doctor`, `SelfTest`, `EventsLost` |
+| 5 | `WorktreeSpec.issue`; review and pull requests (removed in 1.43) |
+| 6 | checkpoints, `HookOutput`, who asks; orchestration (removed in 1.42) |
+| 7 | `Upgrade`, `DaemonStatus.metrics`, `zstd` |
+| 8 | device tokens, push, `SessionInfo.held`; structured sessions (removed in 1.46 and 1.65) |
+| 9 | change sets (removed in 1.41) |
+| 10 | pairing codes: `DevicePair` answers a code, not the token (not additive for pairing) |
+| 11 | `SessionResumed` |
+| 12 | titles, `task`, `last_reply`, `command`, `inner_agent`; `ProjectRemove.release`, `ProjectAutoAdded`, `Branches` |
+| 13 | `QuickShell` |
+| 14 | the scratchpad (removed in 1.44) |
+| 15 | for the web client: `Welcome.scope`, `Agents`, `Editors`, `WorktreeOpen`, `ProjectConfig` |
+| 16 | `Web` |
+| 17 | a device with `control` may size a session (no new message) |
+| 18 | a pad per project, tried in v0.0.8 and removed in v0.0.10; the number stays |
+| 19 | quick new: `LastLaunch`, `SpawnSpec.again`, `SpawnSpec.tool` |
+| 20 | linked machines |
+| 21 | `WebServe.cert`, `cert_note` |
+| 22–25 | chats (removed in 1.65); 1.24 also `AgentChoice.found` |
+| 26 | quick new per worktree |
+| 27 | `SpawnSpec.command`: the daemon runs it through its own shell, so a client no longer guesses one |
+| 28 | fixing line endings (removed in 1.45) |
+| 29, 30 | SHELLS; their windows and panes |
+| 31, 32 | setup; its Windows and WSL sides (removed in 1.49) |
+| 33 | `SpawnSpec.unrecorded` |
+| 34 | setup's checklist for the web: `lines`, `running`, `held_by`, `SetupProgress.seq` |
+| 35, 36 | `Updates`; `SetupRun.moves` (a client that names none never moves an installer) |
+| 37 | `HostLoad` |
+| 38 | `WorktreeRename`, `ProjectRename`, `Remove.stop`, `Error.fix` |
+| 39, 40 | `DeviceClaim.name`; `SelfUpdate`, `MachineUpdate` |
+| 41 | removal: change sets |
+| 42 | removal: runs, recipes, gates, fan-out, agent mail, file leases, the radar, lead agents |
+| 43 | removal: pull requests, review, the diff inspector, landing, verified-done |
+| 44 | removal: the scratchpad and the inbox; `InboxAdded` became `Alert` |
+| 45 | removal: archived worktrees, pair mode, setup suggestions, line endings, ports, quick new |
+| 46 | removal: structured sessions, summaries, adopting, `ptyro report`, replay and export |
+| 47 | removal: chat comparing, importing, presets, branches |
+| 48 | removal: Gemini CLI and (until 2026-12-08) Antigravity, integrations, the tour, backup (no wire change) |
+| 49 | removal: the native Windows build; setup's sides |
+| 50 | quick new is back, as in 1.26 |
+| 51 | `GcKeep` |
+| 52 | `Keys`, `Typed`, `input_seq`, `state_token`, `SendText.once` |
+| 53 | `ProjectMove`, `ProjectAdd.moved` and `separate`, `ProjectInfo.moved_to`, the fix `moved` |
+| 54 | the knowledge base's commands |
+| 55 | `private` on a session; `KbForget.session` |
+| 56 | `KbUpdated`; a session's and a worktree's history |
+| 57 | searching linked machines: `KbSearch.machines`, `KbHits.left_out` |
+| 58 | notes |
+| 59, 60 | roots, `KbIngest`, `KbHistory`; on a linked machine |
+| 61, 62 | `KbStatusInfo.shell`; `inject` and `offered` |
+| 63 | `KbSearch.session` and `worktree`; `KbNote.base`: a note changed since it was read is a `conflict` |
+| 64 | `Home` |
+| 65 | removal: chats and what was left of structured sessions |
+| 66, 67 | `HomeActivity`, `HomeRefreshBrief`; `HomeStandup`, `FleetAsk`, `SecondOpinion` |
+| 68 | `ReadScrollback.view`, `ScrollbackDoc.source` |
+| 69 | the Library's lens (`profile`, `by_profile`), GitHub accounts, `ProjectClone`, `KbPlace`, `KbSync.confirm_removal` |
+| 70 | `MachineAdd.device`: the device a claim made on the other machine, so `MachineRemove` can revoke it over the link. An older client sends none, and `machine rm` says how to revoke it by hand |
+| 71 | `SpawnSpec.draft`, `WorktreeSpec.draft`, `Agents.draft`: the first prompt typed without Enter (§8.2) |
 
 ### 6.5 Screen frames
 
@@ -1658,28 +1186,31 @@ struct ScreenFrame {
     session: SessionId,
     seq: u64,                    // this frame brings the client up to `seq`
     keyframe: bool,              // true: client must discard its cache first
+    delta: ScreenDelta,
+    state_token: Option<String>, // what the session waits for (§6.4, numbered input)
+    at_ms: Option<u64>,          // the daemon's clock as the frame was made
+}
+struct ScreenDelta {
     size: Option<TermSize>,      // cols, rows (present on keyframe or change)
-    styles: Vec<StyleDef>,       // new style-table entries for this connection
+    styles: Vec<StyleDef>,       // new style-table entries for this subscription
     rows: Vec<RowUpdate>,        // dirty rows only (all rows on keyframe)
     cursor: Option<CursorState>,
-    modes: Option<ClientVisibleModes>, // mouse mode on/off, alt screen, bracketed paste (for client UX)
+    modes: Option<ScreenModes>,  // mouse, alt screen, bracketed paste, focus events, kitty keyboard,
+                                 //   app cursor (for client UX)
     title: Option<String>,
-    scrollback: Option<ScrollbackInfo>, // len, epoch
 }
-struct RowUpdate { y: u16, runs: Vec<Run>, wrapped: bool }
+struct RowUpdate { y: u16, runs: Vec<Run>, wrapped: bool, prompt: bool }  // prompt: OSC 133 (§5.7)
 struct Run { style: u32, text: String, wide: bool,   // `wide`: every cell in the run is 2 columns
              clusters: Option<Vec<u8>> }           // chars per cell, only when a cell has combining chars
-struct StyleDef { id: u32, fg: Color, bg: Color, ul: Option<Color>,
-                  flags: StyleFlags /* bold dim italic underline(kind) blink inverse hidden strike */,
-                  link: Option<u32> /* hyperlink table id */ }
+struct StyleDef { id: u32, style: Style }          // fg, bg, ul (underline colour), flags
 ```
 
 - **Style table** is per subscription, append-only, cleared on keyframe; id 0 is always the default
   style and is never sent; typical screens use < 50 styles. Trailing default blanks are not sent;
   the client pads. The client never measures character widths itself (`wide` + `clusters`), so it
   can't drift from the daemon's emulator.
-- **Pacing:** the hub sends at most one frame per session per client per tick (default 8 ms,
-  configurable), and holds at most **one unacked frame** per session per client. A slow client
+- **Pacing:** the daemon sends at most one frame per session per client per tick (default 8 ms,
+  `[daemon] frame_interval_ms`), and holds at most **one unacked frame** per session per client. A slow client
   simply receives fewer, larger deltas — never an unbounded queue. **[built 2026-11-19, WEB2.4]**
   A client far away gets two or three: the daemon measures, per subscription, the smoothed time
   from a frame to its ack (`Inflight` in `conn.rs`; no protocol change, so every client gets it);
@@ -1691,14 +1222,16 @@ struct StyleDef { id: u32, fg: Color, bg: Color, ul: Option<Color>,
   never acks (no measurement) keep one, and nothing ever exceeds three.
 - **Synchronized output:** while the child has an open DEC 2026 batch, frames are held (bounded by
   the processor's timeout) so clients never paint half-drawn Claude/Neovim screens.
-- Optional `zstd` compression for frames > 8 KiB on remote transports (feature `"zstd"`).
+- Optional `zstd` compression (§6.3).
 
 ### 6.6 Errors
 
-`Error { code: ErrorCode, message: String, details: Value }` with stable codes:
+`Error { code: ErrorCode, message: String, fix: Option<…> }` with stable codes:
 `not_found`, `ambiguous`, `invalid`, `conflict`, `dirty_worktree`, `untrusted_project`,
-`permission_denied`, `unsupported`, `timeout`, `busy`, `internal`. CLI exit codes map from these
-(§12.4).
+`permission_denied`, `unsupported`, `timeout`, `busy`, `needs_confirmation`, `internal`, and two a
+client makes itself: `daemon_unavailable`, `protocol_mismatch`. CLI exit codes map from these
+(§12.4). `needs_confirmation`: the request would cross a profile guard or a pin, or deletes for
+good; the client asks and sends it again with consent.
 
 **A refusal says what to do in words every client shares** (owner, 2026-11-09). The CLI, the TUI
 and the web all show the daemon's message, so it never names a CLI flag or tells you to run a
@@ -1709,11 +1242,10 @@ the CLI adds the flag, the TUI and the web a button or a confirmation. A test
 
 **The way through is data, not words** (protocol 1.38). A refusal that has one carries
 `Error.fix`: `{fix, label, fingerprint?}`, where `fix` says what the same request says the
-second time: `force`, `stop_sessions`, `stop`, or `release` (`trust` went with recipes,
-2026-11-17). The daemon sets it exactly where that way applies (removing a running session: `stop`,
+second time: `force`, `stop_sessions`, `stop`, `release` or `moved`. The daemon sets it exactly where that way applies (removing a running session: `stop`,
 "Stop and remove"; a busy worktree's remove: `stop_sessions`; unsaved work, a daemon stop
 with sessions: `force`; forgetting a project with running sessions: `release`,
-"Let them go"), never for a refusal it doesn't undo (removing while it restarts, a restart while
+"Let them go"; adding a repository whose registered project is missing: `moved`, "Move P here"), never for a refusal it doesn't undo (removing while it restarts, a restart while
 it runs). The machine's own operations do the same (a profile in use: `force`, "Remove anyway"),
 and the web's HTTP API passes `fix` through. Clients act on `fix`, never on an error code that
 happens to go with it. The CLI prints "(again with `--force`: remove anyway)"
