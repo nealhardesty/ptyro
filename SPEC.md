@@ -3408,39 +3408,40 @@ Removed on 2026-11-17 (pare-down): the owner never used them.
 ### 11.1 Layout **[decided]**
 
 ```text
-┌ ptyro ─ main ───────────────────────────────────────────────── 3 working · 1 blocked ──┐
-│ WORKSPACE main            │ ● brisk-rook · claude · ptyro/brisk-rook · +42 −7 · :3001   │
-│ ▾ myrepo           +2 ⚠1  │┌───────────────────────────────────────────────────────────┐│
-│   ▾ @root (main)          ││                                                           ││
-│     ○ shell        idle   ││   (live Claude Code session, full fidelity)               ││
-│   ▾ brisk-rook     +42 −7 ││                                                           ││
-│     ● claude    working   ││                                                           ││
-│     ○ nvim                ││                                                           ││
-│   ▾ quiet-jackdaw         ││                                                           ││
-│     ◉ codex  ⚠ permission ││                                                           ││
-│ ▸ dotfiles                │└───────────────────────────────────────────────────────────┘│
-│                           │                                                             │
-├───────────────────────────┴─────────────────────────────────────────────────────────────┤
-│ C-q ? help · n new · a next attention · p peek · d detach        TERMINAL   12:41      │
-└──────────────────────────────────────────────────────────────────────────────────────────┘
+ main [work]                │ ● claude [work] · ptyro/brisk-rook +42 −7 · working Bash: test
+  all 5  running 5  active 3│┌─────────────────────────────────────────────────────────────
+  ▾ myrepo                  ││
+    ▾ @root (main)          ││   (live Claude Code session, full fidelity)
+      1 ○ claude            ││
+    ▾ brisk-rook     +42 −7 ││
+      2 ● claude            ││
+    ▾ quiet-jackdaw    ↑2   ││
+      3 ◉ codex  permission ││
+  ▸ dotfiles                ││
+  ▾ SHELLS                  ││
+    1  nvim                 ││
+────────────────────────────┴─────────────────────────────────────────────────────────────
+ ptyro  C-q p answer it    0.52 0.48 0.40  4 live · 1 working · 1 blocked  C-q ? help 12:41
 ```
 
-- **Sidebar** (collapsible, resizable): workspace → project → worktree → session tree with status
-  glyphs, diffstat, attention badges.
+- **Sidebar** (collapsible, resizable): every workspace → project → worktree → session, with
+  status glyphs, what is left to do, attention badges; then each workspace's SHELLS (§23.6).
 - **Main area**: one or more panes (each showing one session), with a header line: status, agent,
-  branch, diffstat, controller/size badge.
-- **Status bar**: global counts, mode indicator, key hints, clock. **[built SH.14]** The load
-  average of the daemon's computer (`0.52 0.48 0.40`, from `/proc/loadavg` or `getloadavg`), first on the right so it is the first to go on a narrow terminal; amber once the
-  1-minute load reaches the CPU count, red at twice it. `[ui] load = false` stops the daemon
-  sampling it, for every client. The web shows it beside the machine's name in its header.
-- Status glyphs: `●` working (animated pulse), `◉` blocked (colour: warning), `○` idle, `✓` done,
-  `✗` errored, `■` exited, `☾` dormant, `◌` low-confidence. Colours are theme tokens; respects
-  `NO_COLOR`.
+  branch, diffstat, size badge.
+- **Status bar**: the mode, a message or the next key, then on the right the load average of the
+  daemon's computer (`0.52 0.48 0.40`, from `/proc/loadavg` or `getloadavg`; first, so it is the
+  first to go on a narrow terminal), workspace, profile and its usage, counts, the clock. The load
+  is amber once the 1-minute load reaches the CPU count, red at twice it; `[ui] load = false` stops
+  the daemon sampling it, for every client. The web shows it beside the machine's name in its header.
+- Status glyphs: `●` working (pulsing with `◍`), `◉` blocked, `○` idle, `✓` done, `✗` errored,
+  `■` exited, `☾` dormant, `◌` a low-confidence guess, never drawn as certain, `•` no status yet.
+  Colours are theme tokens; respects `NO_COLOR`.
 
 ### 11.2 Modes and focus
 
 - **Terminal mode** (default when a pane is focused): every key goes to the session, except the
-  **prefix** keys (default `Ctrl-Q` and `Ctrl-Space`, configurable as one key or a list; §21.2).
+  **prefix** keys (default `Ctrl-Q` and `Ctrl-Space`, configurable as one key or a list; why these
+  two: §21, question 2).
   Any of them starts a command, and hints show the first. A prefix pressed twice focuses the
   sidebar (`focus.toggle`, like `prefix Tab`; every configured prefix gets this, and `[keys]` can
   rebind it). `prefix q` (`prefix.send`) sends the prefix key that started the command to the
@@ -3452,25 +3453,22 @@ Removed on 2026-11-17 (pare-down): the owner never used them.
 
 ### 11.2b What M2 built **[built M2]**
 
-- **Layout:** sidebar (sessions with 1–9 numbers, status glyphs, the foreground process, blocked
-  kind), up to **four panes** in a split tree with 1-cell dividers, a one-row header per pane, and
-  the status bar. The status bar shows the mode badge (PREFIX / COPY / SIDEBAR / VIEW ONLY /
-  RECONNECTING), toasts, counts (live · working · blocked), hints and a clock.
-- **Splits:** `v` side by side, `s` stacked (vim's sense). **[changed UX3.1]** A split starts a
-  clone of the session it splits (§11.2i); before, a picker offered existing sessions or "+ new
-  shell". Panes are focused with `h`/`l` (cyclic) or Shift-arrows
-  (geometric), resized with `< > + -` or by dragging a divider, zoomed with `z`, closed with `c`.
-  Every visible session is subscribed and **sized to its own pane**; hidden ones are unsubscribed.
-- **The view persists in the daemon** (`SaveView`/`LoadView "main"`, stored in `kv`, debounced
+- **Layout:** up to **four panes** in a split tree with 1-cell dividers, a one-row header per
+  pane, and the status bar. The status bar shows the mode badge (PREFIX / COPY / SIDEBAR / VIEW
+  ONLY / RECONNECTING), toasts, counts (live · working · blocked), hints and a clock.
+- **Splits:** `v` side by side, `s` stacked (vim's sense); what goes in one is §11.2i. Panes are
+  focused with `h`/`l` (cyclic) or Shift-arrows (geometric), resized with `< > + -` or by dragging
+  a divider, zoomed with `z`, closed with `c`. Every visible session is subscribed and **sized to
+  its own pane**; hidden ones are unsubscribed.
+- **The view persists in the daemon** (`SaveView`/`LoadView`, stored in `kv`, debounced
   500 ms and on detach): the layout, what each pane shows, focus, zoom and the sidebar. A plain
-  `ptyro` brings it back, even after a daemon restart. Panes whose session is gone come back
-  empty; empty panes are filled from unshown sessions. While attached, removing a session closes
+  `ptyro` brings it back, even after a daemon restart. While attached, removing a session closes
   the panes showing it (its sibling takes the space); the last pane is refilled from an unshown
   session instead. An exited session keeps its pane.
 - **Overlays:** help (generated from the live key map, filterable, also showing the terminal's
-  kitty-keyboard and colour support), the command palette (actions with their keys, sessions),
-  the session finder, a text prompt (new session: run through `$SHELL -c` so pipes and
-  quotes work; rename), and a confirmation for stop. A prompt is **checked as it's typed**,
+  kitty-keyboard and colour support), the command palette, the session finder, a text prompt (a
+  command line: run through `$SHELL -c` so pipes and quotes work; rename), and a confirmation for
+  stop. A prompt is **checked as it's typed**,
   mirroring the daemon's rules from what the TUI knows: name prompts (rename, new worktree, new
   workspace) say when the name is taken. While
   there's a problem ⏎ is refused and the text stays. Renaming a session to its own name does
@@ -3513,12 +3511,10 @@ Removed on 2026-11-17 (pare-down): the owner never used them.
   release). Mouse events pass through to programs that enabled mouse reporting. Shift-drag
   keeps the outer terminal's own selection in most terminals.
 - **Themes** `ptyro-dark`, `ptyro-light`, `high-contrast` (`ui.theme`, a pick of the three; one
-  it doesn't know, such as a theme of your own, is `ptyro-dark`, and `ptyro doctor` sets it).
-  Themes of your own (`[themes.<name>]`), `theme.next` and the settings panel's live preview
-  were removed on 2026-11-17 (pare-down): three built-ins cover dark, light and contrast.
-  **[built 2026-11-19]** The palette's theme lines are back (removed with them, though the
-  pare-down hadn't decided that): `theme ptyro-light` switches at once and, unlike before, keeps
-  it (writes `ui.theme`, as the panel does). `NO_COLOR` makes chrome monochrome, with emphasis by attributes. Every
+  it doesn't know, such as a theme of your own from before 2026-11-17, is `ptyro-dark`, and `ptyro
+  doctor` sets it). The palette's `theme ptyro-light` switches at once and keeps it (writes
+  `ui.theme`, as the panel does). Themes of your own went in the pare-down: three built-ins cover
+  dark, light and contrast. `NO_COLOR` makes chrome monochrome, with emphasis by attributes. Every
   colour, chrome and session content alike, is **downsampled** to what the outer terminal shows
   (truecolor / 256 / 16, detected from `COLORTERM`, `TERM` and `TERM_PROGRAM`).
 - **Reconnect:** if the daemon goes away, the TUI shows RECONNECTING, retries every 250 ms for
@@ -3526,60 +3522,44 @@ Removed on 2026-11-17 (pare-down): the owner never used them.
 
 ### 11.2c What M3 added **[built M3]**
 
-- **The sidebar tree** shows the workspace's projects, each with `@root` first and then the other
-  worktrees by creation, each with its sessions. Below them, under "other sessions" (**[to be
-  replaced by SHELLS, §23.3]**), are the
-  sessions whose home is this workspace but that aren't under one of its projects.
+- **The sidebar tree** shows each project with `@root` first and then the other worktrees by
+  creation, each with its sessions. Below them is the workspace's SHELLS (§23.6), which also holds
+  the sessions that aren't under one of its projects; with `[shell] section = "never"` those are
+  listed under "other sessions".
   - Rows show the pin's profile label (in its colour), the branch when it isn't the default
     `<name>` (or `ptyro/<name>`, the default before v0.0.13), what is left to do (`↑N` unpushed, `not pushed ↑N`, `● N` uncommitted, a
     quiet `✓ pushed`; the `+N −M` lines only while something is left, §10.9), the worktree state
-    when not ready. (Listening ports were shown until 2026-11-17.)
+    when not ready.
   - Folding: `⏎`/`Space`, `h`/`l`, or a click. `1`–`9` number the visible session rows. In the sidebar
     `j`/`k` move the selection; after the prefix they cycle every session of the workspace in
     tree order, skipping quick terminals (§11.2h).
-- **Workspaces:** **[changed MM1.B]** every workspace is in the sidebar at once and there is one
-  layout (§11.2j); `w` jumps to one. Before: `w` opened the switcher (each workspace's profile,
-  project and session counts, "+ new workspace"). Views are saved per workspace (`view:<name>`), and the last workspace is
-  stored under `_tui`. Opening on a session from another workspace switches to that workspace. A
-  plain `ptyro` reopens the last one.
-- **The wizard** (`n`):
-  1. **Agent:** the default agent first, then the other agents, `shell`, `command…`, and
-     `<default>@<profile>` for each defined profile.
-  2. **Target:** "+ new worktree in <project>" first, then the context worktree, its project's
-     worktrees, the others, and "here" (the focused session's directory).
-
-  The title shows `ProfileResolve`'s answer ("work — pinned by project · will ask first"). `N`
-  asks for a name, then an agent ("no agent" too). The *context* is the selected sidebar row,
-  else the focused session's worktree, else the workspace's first project.
+- **Workspaces:** all in the sidebar at once, with one layout (§11.2j); `w` jumps to one.
 - **Dialogs:**
   - Trust shows the scripts in full: `y` trusts and continues, `n` creates the worktree without
     them.
   - A `needs_confirmation` reply becomes a `[y/N]` dialog that resends with consent.
-  - A refused removal shows the safety report and offers to force.
-  - After `project.add` (the palette) pins a project, "keep the pin? [Y/n]".
+  - A refused removal says what would be lost: `y` removes it anyway, `n` keeps it.
+  - After `project.add` pins a project, "Keep the pin? [Y/n]".
+- **Where a new thing goes** (the *context*): the selected sidebar row, else the focused session's
+  worktree, else the workspace's first project. Forms show `ProfileResolve`'s answer ("work — pinned
+  by project · will ask first").
 - **Identity:**
-  - the `[label]` badge in its colour on the sidebar's workspace title, project rows and every
-    pane header (with branch and diffstat);
+  - the `[label]` badge in its colour on the sidebar's title, project rows and every pane header
+    (with branch and diffstat);
   - the focused session's profile and the workspace name in the status bar;
   - a session in a worktree pinned to another profile shows its own badge;
   - `ui.tint_borders` colours the dividers and a header marker with the focused session's profile
     colour.
 - **More keys:** `o` opens an editor picker: `inside` editors spawn as a session in the worktree,
   others are launched detached. `r` runs the default run script and `R` picks one; an untrusted
-  project gets the trust dialog first. Palette-only actions: `project.add`, `project.trust`,
-  `worktree.remove` and `session.command`.
+  project gets the trust dialog first.
 
 ### 11.2d What M4 added **[built M4]**
 
-- **Status glyphs** on sidebar rows and pane headers:
-  - working `●`, pulsing with `◍`; blocked `⚠` with its kind; idle `○`; done `✓`; errored `✗`;
-  - dormant `☾`;
-  - a low-confidence status is drawn `◌`, never as certain.
 - **Row badges:** `⚑` attention, `+N` child agents, `⚠` for `dangerous` agents. The header shows
   the current activity (`Bash: cargo test`) and a progress bar when one was reported.
-- **Status bar:** the focused profile's usage (`5h 42% · 7d 12%`, or `limited until 14:05`),
-  compact `⚑N` badges for other workspaces (an inbox count, `✉N`, went with the inbox on
-  2026-11-17).
+- **Status bar:** the focused profile's usage (`5h 42% 7d 12%`, or `claude limited 1h05m`) and
+  compact `⚑N` badges for other workspaces.
 - **`a`** jumps to the next attention. Order: blocked > errored > done > idle > exited >
   notification, oldest first, within `attention.scope`.
 - **`p` (peek)** pops up the screen and pending question of the session that needs you most
@@ -3588,7 +3568,6 @@ Removed on 2026-11-17 (pare-down): the owner never used them.
   nothing typed opens the session.
 - **`e`** (in the sidebar) explains the selected session's status (the engine's ring); elsewhere
   it is the palette's `session.explain`.
-- **Palette:** `session.resume`, `session.hibernate`, `session.mute`, `notify.test`.
 - **Dormant panes** show a resume card; `⏎` (or focus, with `resume_on_focus`) resumes.
 - The TUI reports its terminal's focus (mode 1004) with `Focus`, so watching only counts while
   you're actually looking.
@@ -3599,20 +3578,17 @@ Removed on 2026-11-17 (pare-down): the owner never used them.
   project or worktree row it still folds. `b` (in the sidebar, or after the prefix) opens one
   prompt for every marked session. Each gets it once it's ready (`wait_ready_ms`, never typed
   into a dialog), and the marks clear.
-- **Tour:** removed on 2026-11-17 (§11.2h).
-- `ptyro attach --workspace W` opens a workspace's own view.
+- `ptyro attach --workspace W` opens on that workspace.
 
 ### 11.2f What M6 added **[removed 2026-11-17]**
 
-The inspector (`D`: diff, comments, commit, PR, checks, ports, events), the review queue (`Q`)
-and the sidebar's PR badges were removed on 2026-11-17: ptyro makes and removes worktrees, git is
-the user's. `D` and `Q` are unbound; a session's events are `session.events` (§11.5).
+The inspector (`D`), the review queue (`Q`) and the sidebar's PR badges: ptyro makes and removes
+worktrees, git is the user's. `D` and `Q` are unbound.
 
 ### 11.2g What M7 added **[built M7]**
 
-- **The runs view** (`O`), its compare view and gates were removed on 2026-11-17 with
-  orchestration (§15); `O` is unbound.
-- **Verified-done** in the sidebar (`✔`, `◌`, `↩N`, `✘`): removed 2026-11-17 with verified-done.
+Removed 2026-11-17 with orchestration (§15): the runs view (`O`, unbound) and verified-done's marks
+in the sidebar.
 
 ### 11.2h What UX1 added **[built UX1]**
 
@@ -3637,8 +3613,7 @@ learning anything up front.
   agent as configured (`claude`, `claude-work`) whatever its process is called (a wrapper
   script, a launcher).
 - **An agent started by hand in a shell** (UX1.4, §8.7) reads `zsh › claude` with the `◌`
-  of a guess, and a detail line says so: `claude by hand, status off its screen` (it offered
-  adopting, `A`, until that was removed 2026-11-17; `A` is unbound).
+  of a guess, and a detail line says so: `claude by hand, status off its screen`.
 - **Rows say what's going on** (UX1.2). Under a session's first line (now with how long it has
   been working or blocked) come up to a few lines, each only when it has something to say:
   - blocked: `wants` what (the permission's tool, the question), then the keys that answer it;
@@ -3646,9 +3621,9 @@ learning anything up front.
   - errored: why;
   - an agent: `task`, its first prompt, and once its turn ends, `last`, its reply;
   - a shell: `now` its running command and for how long, or `last` the one that finished, with
-    its exit (`✓`, `✗101`), duration and age. The shell integration now sends the command line
+    its exit (`✓`, `✗101`), duration and age. The shell integration sends the command line
     with OSC 133 `C` (`cmdline=`; kitty's `cmdline_url=` is read too): zsh, fish and PowerShell
-    always, bash from 4.4 (`PS0`) and, since WIN1, older bash through a DEBUG trap;
+    always, bash from 4.4 (`PS0`), and older bash through a DEBUG trap;
   - exited: its exit and age, `⏎ restart`; dormant: `⏎ resumes it`.
 
   `[ui] sidebar_detail`: `auto` (the default) opens every row while they all fit, else only
@@ -3656,24 +3631,19 @@ learning anything up front.
   opens every row. The row in focus (and any that wants you) wraps its task and reply over two
   lines. Drawing, clicks and scrolling share one line layout, so a row is one target however
   many lines it takes.
-- **The tour** (UX1.22: a throwaway ptyro with a pretend agent and a coach): removed on
-  2026-11-17 (the pare-down), as `?` and the palette already teach the keys where they are used.
-  `ptyro tour` and `help.tour` are gone, and its pretend agent's task mode stays as a test knob
-  (`PTYRO_FAKE_TASK=1`, with `PTYRO_FAKE_PASTE`) for UX1's done-when test (`crates/ptyro/tests/ux1.rs`).
-- **Shipped worktrees** (UX1.12, UX1.22): removed 2026-11-17 with pull requests and integrating.
+- **The tour** (UX1.22) was removed on 2026-11-17: `?` and the palette already teach the keys where
+  they are used. Its pretend agent's task mode stays as a test knob (`PTYRO_FAKE_TASK=1`, with
+  `PTYRO_FAKE_PASTE`) for `crates/ptyro/tests/ux1.rs`.
 - **Short choices pick by key** (`Palette::with_hotkeys`): in the "open in" picker, `!` (a shell)
   picks its item while nothing is typed. In the palette, keys are only shown.
 - **Several lines in ptyro's own boxes** (UX1.26): in the task box, peek's reply and the
   prompts for free text (a broadcast), `Shift+Enter`,
-  `Alt+Enter` and `Ctrl+J` start a new line (`app::is_newline_key`; without the kitty keyboard
+  `Alt+Enter` and `Ctrl+J` start a new line (`is_newline_key`; without the kitty keyboard
   protocol only the last two can be told from Enter, and the hint says `C-j`). The box wraps and
   grows to a third of the screen, keeping its end in view (`ui::edit_rows`). A paste goes into
-  the open box, new lines kept where it takes several, and never on to the session behind it,
-  which it used to. Names, titles and command lines stay single-line. The daemon types a
+  the open box, new lines kept where it takes several, and never on to the session behind it.
+  Names, titles and command lines stay single-line. The daemon types a
   multi-line prompt as one bracketed paste, so the agent gets one prompt.
-- **Summaries** (UX1.3: a `≈` line from a small model after each turn, `ptyro summarize`) were
-  removed 2026-11-17. Their redaction (`crates/ptyro-daemon/src/redact.rs`) stays for the
-  knowledge base's titles (§25.15).
 - **`n` asks what to do** (UX1.9). One box, "What should it do?", with a preview under it:
   `→ fix-flaky-test · claude · new worktree in myrepo`. ⏎ starts the default agent on it in a
   new worktree named after it (here, with no project), the prompt also its title. What it does
@@ -3682,16 +3652,15 @@ learning anything up front.
   Enter and puts you in that pane to add detail and press Enter yourself; `send` sends it as
   before (§8.2). Tab edits the
   name, which starts from the suggestion and stops following the prompt; a bad name says why and
-  ⏎ waits. `C-o` opens the full wizard (agent, then where) with the prompt carried along. An
-  empty ⏎ is the old `n ⏎ ⏎`: the default agent in a new worktree with a random name.
+  ⏎ waits. `C-o` opens the form with every option (§11.5a), the prompt carried along. An empty ⏎
+  starts the default agent in a new worktree with a random name.
 - **Names and titles** (UX1.24, §2.1). Create dialogs offer a name, dimmed, that ⏎ takes and
   typing replaces: `N`'s worktree name (a friendly pair) and a new workspace's (a profile without
   one, else `workspace-2`). Rows and headers show the title: the session's `task` line and its
   header, a worktree's ` — title` when its name doesn't say it all. An agent named after its
   worktree shows as its program under it. `,` renames (the address); `C-t` there edits the title
   instead, what people read; `worktree.rename` the same for a worktree, and on the main checkout
-  (always `@root`) it asks for the title only. (`session.retitle` and `worktree.retitle`, separate
-  actions, merged into rename 2026-11-17.)
+  (always `@root`) it asks for the title only.
 - **Messages offer the next step** (`toast.act`, `u` after the prefix or in the sidebar): a
   message may carry one follow-up, shown with its key (`registered myrepo in main · C-q u
   undo`), kept up 10 s. **Errors offer the fix** (UX1.17): no message the TUI writes names a
@@ -3700,7 +3669,7 @@ learning anything up front.
   `$EDITOR` (`Then::Edit`); a hidden sidebar, showing it; "no session here", starting one; nothing
   marked for broadcast,
   the sidebar. A daemon error that
-  suggests a CLI command offers its TUI action when there is one (`app::SUGGESTED`).
+  suggests a CLI command offers its TUI action when there is one (`SUGGESTED`, `crates/ptyro-tui/src/app`).
 - **A repository registered on its own** (UX1.5, §10.1) says so with an undo; a profile pin its
   rules suggest still asks "keep the pin? [Y/n]". The sweep (every 2 s) places any session
   outside every project whose directory is in one now, a project added by hand since included,
@@ -3709,28 +3678,22 @@ learning anything up front.
   or a declined one is settled.
 - **No project? Pick one, then carry on** (UX1.6). `N`, `o`, `r`, `R` and `project.trust` with no
   project open the discovery picker ("No project here yet: pick one to add to main") and, once
-  the project is added and its main checkout has arrived, run as asked there. The wizard's
-  "where" step offers "+ add a project…" after "here" when there is none, then goes on to the
-  new project's targets. `project.add` has a key: `P` (after the prefix, or in the sidebar), and
+  the project is added and its main checkout has arrived, run as asked there. `project.add` has a key: `P` (after the prefix, or in the sidebar), and
   the empty sidebar names it.
 - **Which-key** (UX1.14): when no key follows the prefix within `[ui] which_key_delay` (400 ms;
   0: never), a menu of the next keys appears above the status bar, in five groups (start, go,
-  panes, work, this: including settings, broadcast, home, last session, shell here,
-  `G` clean up and `f` the sidebar filter), as bound now; keys typed before it work as always. The event loop wakes at
+  panes, work, this), as bound now; keys typed before it work as always. The event loop wakes at
   the deadline, not on its 250 ms tick.
 - **Everything the CLI does** (UX1.21): `docs/parity.md`'s TUI column has no gaps, and
-  `make tui-parity` (part of `make test`) fails on any. The frequent and visual ones are native:
-  `project.remove|untrust|pin|unpin|leave|mute`,
-  `workspace.rename|remove|profile|notify|mute`. The long tail is
+  `make parity` (part of `make test`) fails on any. The frequent and visual ones are native. The
+  long tail is
   `crates/ptyro-tui/src/cli_actions.rs`: a table of `ptyro …` templates whose words come from the
   selection (`{session}`, `{worktree}`, `{project}`), a pick (`{profile}`, `{agent}`) or a
-  question (`{ask:…}`, optional when left empty), then
-  run in a split: profiles (login included), checkpoints, a session's events,
-  serving, pairing (its QR code in the split),
-  devices, `config show`.
+  question (`{ask:…}`, optional when left empty), then run full sized (§11.2i): profiles (login
+  included), checkpoints, a session's events, the web app, devices, `config show`.
 - **About** (UX2.1, `crates/ptyro/src/about.rs`, `crates/ptyro-tui/src/about.rs`,
   `aboutView` in `web/src/settings.ts`). `ptyro about [--json]` is one document: the version and
-  protocol (`ptyro --version` prints the same version; **[UX3.5]** and every agent's known usage
+  protocol (`ptyro --version` prints the same version; and every agent's known usage
   limits per profile, `usage: [{label, text, limited}]` from the daemon's `Usage` meters, one
   line each by `Usage::summary`), the repository (`Cargo.toml`'s
   `repository`) and its `/issues` as where to report a problem, the licence, the build (commit and
@@ -3758,11 +3721,9 @@ learning anything up front.
   the status bar (red with a problem), announced once when there are more. `health` (`M`)
   lists them, ⏎ fixes one: a tmux option set now and offered for `~/.tmux.conf`; `chmod 600`;
   a line appended to a file (asked first); or the `` `ptyro …` `` command the finding names
-  (`<profile>` filled in from its section), run in a split; stale worktrees open the clean-up
-  list (`Fix::Action`, §10.8). `run_cli` (a `ptyro` command in a
-  split, its output kept) is also the TUI path of `doctor`, `daemon.status|logs|restart|
-  upgrade|service|unservice` (`integrations[.install|.uninstall]` went with `ptyro
-  integrations` on 2026-11-17).
+  (`<profile>` filled in from its section), run full sized; stale worktrees open the clean-up
+  list (`Fix::Action`, §10.8). `run_cli` (a `ptyro` command, its output kept) is also the TUI path
+  of `doctor` and `daemon.status|logs|restart|upgrade|service|unservice`.
 - **The first run and home** (UX1.19, `crates/ptyro-tui/src/onboard.rs`). When `ptyro` had to
   start the first session itself (`Options::welcome`):
   - with no config file (and `PTYRO_FIRST_RUN` not `0`): the first run, over everything. First
@@ -3771,38 +3732,32 @@ learning anything up front.
     repositories under `[discover] roots` (the one you're in ticked; it registers on its own
     anyway), desktop notifications (not ticked). Space ticks, ⏎ writes `config.toml` (0600,
     created only if absent, checked before writing) and registers the ticked repositories in
-    the current workspace (and installs what the checklist ticks, §24.5) (it offered the tour
-    until that was removed on 2026-11-17); `s` does the same without installing; Esc writes an
+    the current workspace (and installs what the checklist ticks, §24.5); `s` does the same without installing; Esc writes an
     empty config so it never comes back. `first.run` opens it again; `ptyro setup` is the
     terminal's version, with the terminal checks and shell extras (§12.3);
-  - else, when the workspace has no project: **home** (`home`, `H`), one list of who needs you,
-    projects (most recently used first; ⏎ starts a task
-    there), repositories found (⏎ adds one, then the task box), and a shell here.
-- **Clean up** (UX1.12, §10.8): `worktree.finish` (`F`) was removed on 2026-11-17, and `F` is
-  unbound. A removal refused for work it would lose asks `y: remove it anyway · n: keep it`.
-  `worktree.gc` (`G`; stale ones; ⏎ removes, asked) is in the palette. Archiving and restoring
-  (`worktree.archive`, `worktree.restore`, `worktree.archive_delete`, the web's Archived list) were
-  removed on 2026-11-17.
-- **A companion shell** (UX1.13, `shell.here`: `!` after the prefix or in the sidebar): your
-  shell in the selected worktree, under its profile. **[built UX1.25]** It is now the
-  **quick terminal**, below.
-- **The quick terminal** (UX1.25; **[changed UX3.4]** `!` is now `shell.new`, a new shell, and
-  the quick terminal is a worktree's only, §11.2i; `shell.drawer`: `C-t`, `shell.pane`: `T`,
-  `shell.here`: `⏎` on its line; `crates/ptyro-tui/src/quick.rs`, `crates/ptyro-daemon/src/quick.rs`):
-  - **One per worktree**, shared by its sessions; outside any worktree (an empty pane, a
-    session in a plain directory), one per directory. `QuickShell {worktree?, cwd, create, env,
+  - else home (`H`, §26.9), as any bare `ptyro`. `home.add` (`a` there) is the list of places to
+    start: projects (most recently used first; ⏎ starts a task there), repositories found (⏎ adds
+    one, then the task box), and a shell here.
+- **Clean up** (UX1.12, §10.8): `worktree.gc` (`G`; stale ones; ⏎ removes, asked, and work that
+  would be lost is said first). `F` (`worktree.finish`) and archiving were removed on 2026-11-17.
+- **The quick terminal** (UX1.13, UX1.25, UX2.3, UX3.4; `crates/ptyro-tui/src/quick.rs`,
+  `crates/ptyro-daemon/src/quick.rs`): your shell in the selected worktree, under its profile. Its
+  keys are `C-t` (`shell.drawer`), `T` (`shell.pane`) and `⏎` on its line (`shell.here`); `!` is a
+  new shell each time (§11.2i).
+  - **One per worktree**, shared by its sessions. It starts only in a worktree (UX3.4); one per
+    directory outside any, from before, is still found. `QuickShell {worktree?, cwd, create, env,
     size?, workspace?}` finds it (by address, else the worktree `cwd` is in, else `cwd`) and,
     with `create`, starts it: `$SHELL -l` under the worktree's profile, named
-    `<worktree>.shell` (`<project>.shell` for the main checkout, `<dir>.shell` outside one),
+    `<worktree>.shell` (`<project>.shell` for the main checkout),
     `SessionInfo.quick` and `Place.quick` set. Finding is `read` scope for paired devices,
     starting `full`.
-  - **Drawer or panel (UX2.3, 2026-10-26).** The same shell is shown one of two ways.
-    `shell.here` picks by `[ui] shell_style` (`pane` by default since UX3.1): `auto` puts it in a drawer
+  - **Drawer or panel.** The same shell is shown one of two ways.
+    `shell.here` picks by `[ui] shell_style` (`pane` by default): `auto` puts it in a drawer
     under a pane showing a session of the same project (the focused pane first, else the first
     in layout order; matched by project, or by directory outside any), and when no pane does
     (the focused pane is another project's, empty, or nothing is open) shows it as a **panel of
     its own**: it fills the focused pane as `session.new` does (`PaneState.last` keeps what it
-    replaced; a drawer's focus first moves to its host). `drawer` and `pane` make `!` always
+    replaced; a drawer's focus first moves to its host). `drawer` and `pane` make it always
     one. `shell.drawer` (`C-t`) forces the drawer, under a pane of the project even when another
     is focused, and falls back to the panel with a toast when none is open; `shell.pane` (`T`)
     forces the panel. Toggling: in its drawer the key hides it; in its panel it switches back
@@ -3823,21 +3778,21 @@ learning anything up front.
   - **In the sidebar** it's a line of its own, first under its worktree (`Row::Quick`): `›_ quick shell`
     and what runs in it (the command, else the foreground program, else the last command with
     `✓`/`✗`). It has no number, `j`/`k` skip it, and it never fills an empty pane. Its row menu
-    shows or hides it, adopts, renames, explains and stops it.
+    shows or hides it, renames, explains and stops it.
   - **Quick means brief:** the drawer goes away when another session
     or workspace shows: a pane that now shows a session it didn't (`App::tuck_away`, after every
     command, key, mouse event, reply and daemon message, compares what every pane shows; a reply
     counts because what a command asked for, a new shell, shows when the daemon answers,
     2026-11-24; a workspace's saved view doesn't, as it brings its drawer back); the shell and
-    the editor keep running. **[changed 2026-10-30]** Moving focus between panes that were already showing
-    (back up to the agent the drawer hangs from, say) leaves them open: they are used together.
-    Before, focus landing on another pane closed the drawer. Focus in the sidebar doesn't count
+    the editor keep running. Moving focus between panes that were already showing
+    (back up to the agent the drawer hangs from, say) leaves them open: they are used together
+    (2026-10-30). Focus in the sidebar doesn't count
     either, so you can pick the next thing. While its drawer is open the shell's sidebar line is
     tinted (`bar_bg`).
   - **Quiet:** `raise` drops its attention and notifications, except `blocked` (an agent started
     in it that waits for you). `exit` forgets it (no exited row; the name is free again), and the
     TUI closes its drawer.
-  - **It doesn't hold up its worktree:** removing and archiving refuse only
+  - **It doesn't hold up its worktree:** removing refuses only
     for sessions that are `busy()`. A quick terminal at its prompt (its shell is the PTY's
     foreground process group) isn't busy, and is stopped with the worktree; one running a
     command is.
@@ -3860,7 +3815,7 @@ learning anything up front.
   shows its key.
 - **The sidebar resizes** (UX1.7, UX1.8): drag its edge (the divider column), or press `<` / `>`
   with the sidebar focused (`sidebar.narrower` / `sidebar.wider`, a column at a time). The width
-  stays within 12–80 and leaves the panes at least 21 columns, and is saved with the workspace's
+  stays within 12–120 and leaves the panes at least 21 columns, and is saved with the workspace's
   view like the rest of the layout; `[ui] sidebar_width` is only the starting width.
 - **Quit ptyro** (`app.quit`, `C-d` after the prefix; the which-key menu's "this" group and the
   help list it beside detach): a confirmation names what stops (agents that can resume
@@ -3877,10 +3832,10 @@ learning anything up front.
 
 The daily loop (ROADMAP UX3, RESEARCH R-UX-34…37). `crates/ptyro-tui/src/screens.rs`.
 
-- **Full-sized panels; you choose what fills a split** (UX3.1, **[changed 2026-11-18]**). Two
+- **Full-sized panels; you choose what fills a split** (UX3.1, changed 2026-11-18). Two
   ways to show a session, by what it is:
   - **Something new** (`show(id, None)`, `place`): a session just started (`n`, `C-n`, `!`, the
-    wizard, a new worktree's agent), the quick terminal's panel, a tool. Where it already shows,
+    form, a new worktree's agent), the quick terminal's panel, a tool. Where it already shows,
     it is focused there; in a single pane (a drawer aside), it takes that pane
     (`PaneState.last` remembers what it replaced); in a split, it opens full sized in a fresh
     one-pane layout and **the split is kept** (`App.kept`, saved with the view as
@@ -3898,8 +3853,8 @@ The daily loop (ROADMAP UX3, RESEARCH R-UX-34…37). `crates/ptyro-tui/src/scree
     session from elsewhere still opens full sized, the window kept. (Until 2026-11-18 a pick
     opened full sized too, so a split could only ever hold clones.)
   - `` ` `` (`session.last`) goes back and forth: to the kept split, when there is one; else the
-    pane's previous session. The kept split was removed in the pare-down (2026-11-17) and came
-    back on 2026-11-18 (owner): it is the one way back to a layout after something new covers it.
+    pane's previous session. The kept split is the one way back to a layout after something new
+    covers it (removed 2026-11-17, back the next day, owner).
   - Tools open full sized (`spawn_tool`, `SpawnSpec.tool`): `$EDITOR` on a file and
     `config edit` give the screen back when they exit (`App.tool_back`); `run_cli` (the CLI's long
     tail, health fixes) keeps its output until `` ` ``.
@@ -3913,35 +3868,29 @@ The daily loop (ROADMAP UX3, RESEARCH R-UX-34…37). `crates/ptyro-tui/src/scree
     cloned beside or below it: an agent as the same agent and profile in the same worktree with a
     fresh conversation (`override_pin`/`confirmed`: its source already runs there); anything else
     as a shell in its directory; an empty pane a shell here. The pane count is checked first.
-    **[changed SH.13]** A shell of SHELLS is split by the daemon instead (`ShellSplit`, §23.17):
+    A shell of SHELLS is split by the daemon instead (`ShellSplit`, §23.17):
     the copy is a pane of its window, never a session placed in the worktree it stands in.
   - A split's pane whose session is removed closes; it never takes another session (UX1.23 still
     applies to a single pane). A restored view closes a split's empty panes and fills only a
     single one.
   - Unchanged: the drawer (`C-t`), asked for by name.
-- **Quick new** (UX3.2, **[changed UX3.7]**; `session.again`: `C-n` after the prefix and in the
+- **Quick new** (UX3.2, UX3.7; `session.again`: `C-n` after the prefix and in the
   sidebar, the row menus, which-key's `+ claude`): `SpawnSpec { again: true }` in the context's
   worktree (else here), full sized. It always starts an agent: the worktree's last one (with its
   profile and arguments), else the project's `default_agent`, else `[agents] default`; `!` is the
   shell key. The label comes from `LastLaunch { worktree }`, asked on attach, after each spawn,
   and from `tick` whenever the context moves to another worktree (`App.again_for`). The web has it
   as `+ claude` on a project's and a worktree's page and a session's ⋯ → Another …; the CLI as
-  `ptyro new --again`. (Removed 2026-11-17 by mistake, back 2026-11-18, protocol 1.50.)
+  `ptyro new --again`.
 - **Created means shown** (UX3.3, `reveal`): `show` unfolds the session's workspace, project and
   worktree and selects its row; a row the tree can't place yet is retried on each event for 5 s
   (`App.revealing`). A new worktree with no session shown is selected (`reveal_worktree`). A new
   workspace is upserted from `WorkspaceNew`'s reply.
 - **`!` is a new shell** (UX3.4, `shell.new`): another plain shell in the context's worktree,
-  every press, full sized. The quick terminal is `C-t`
-  (`shell.drawer`) / `T` (`shell.pane`), and `shell.here` (⏎ on its line) follows
-  `[ui] shell_style`, now `pane` by default. It belongs to a worktree: with no context worktree
-  the TUI opens the project picker and carries on there (`AfterAdd::Run`); `QuickShell` refuses
-  to start one outside a worktree (one per directory from before is still found).
-  **[amended 2026-11-04, owner; proposed SH.2, §23.6]** The project picker is for the quick
-  terminal only. `!` with no worktree around (an empty pane, home, a loose shell or the
-  SHELLS heading selected) starts a shell in the workspace's SHELLS instead. The quick terminal is
-  unchanged.
-
+  every press, full sized. With no worktree around (an empty pane, home, a loose shell or the
+  SHELLS heading selected) it starts one in the workspace's SHELLS (§23.6). The quick terminal
+  belongs to a worktree: with none, the TUI opens the project picker and carries on there
+  (`AfterAdd::Run`), and `QuickShell` refuses to start one.
 - **The sidebar filter** (UX4.1, `sidebar.filter`: `f` after the prefix or in the sidebar; or click a
   chip): a strip under the sidebar's title, `all 14  running 6  active 2`, picks what the tree lists.
   `sidebar.show_all`, `sidebar.show_running` and `sidebar.show_active` set one (the palette); the
@@ -3966,14 +3915,14 @@ The daily loop (ROADMAP UX3, RESEARCH R-UX-34…37). `crates/ptyro-tui/src/scree
   machine's first in the daemon's order, then each other machine's (`● laptop2 / work`, the dot in
   the machine's colour, then `offline 14:02`, `other version` with its fix, or `connecting…`, then
   its profile badge), each folding (`ws:<name>` in `collapsed`), with its projects → worktrees →
-  sessions and its other sessions under it. A project in several workspaces shows under each (since 2026-11-09, §11.5a), its
+  sessions and its other sessions under it. A project in several workspaces shows under each (§11.5a), its
   sessions under the one they started in. A session whose workspace isn't shown sits under its machine's `main`. Rows of another
   machine's sessions show their names without the machine (the header says it).
 - **The workspace you're in** is the selected row's in the sidebar, else the focused pane's
   session's (`enter_workspace`): `n`, `N`, the status bar and new
   workspace-wide things go by it. The sidebar title says this machine first: `● laptop1 · work`.
-- **One layout for every workspace**, saved as `view:_all` (`ALL_VIEW`); the last workspace's own,
-  from before, is taken over once. `w` jumps to a workspace's header, unfolded, and leaves the panes
+- **One layout for every workspace**, saved as `view:_all` (`ALL_VIEW`; the last workspace is under
+  `_tui`); the last workspace's own view, from before, is taken over once. `w` jumps to a workspace's header, unfolded, and leaves the panes
   alone; its picker groups by machine and says which are down. `+ new workspace` asks which
   machine when there are others.
 - **Machines:** `machine.add` (asks for `ssh://HOST` or the code, runs `machine add`),
@@ -4002,7 +3951,7 @@ and the web, like `Show` (§11.2i); the web mirrors it in TypeScript and keeps i
 - **Order:** `all` first; then this machine's tabs, then each other machine's, sorted by name (the
   sidebar's machine order, §11.2j); within a machine `default` first, then the other profiles
   alphabetically.
-- **`all`** is today's sidebar, and is not a `Tab` (a kept scope is `Option<Scope>`, `None` for
+- **`all`** is the whole sidebar, and is not a `Tab` (a kept scope is `Option<Scope>`, `None` for
   `all`). With one tab besides it (one machine, one profile) the strip is not drawn and nothing
   changes (`scope::drawn`).
 - **What a tab lists is the sessions that run as its profile** (`Scope::keeps_session`: same
@@ -4078,82 +4027,32 @@ and the web, like `Show` (§11.2i); the web mirrors it in TypeScript and keeps i
   completion `--machine` offers `here` and the linked machines, `--profile` the linked machines'
   profiles with their machine on (`laptop2:work`).
 
-### 11.3 Default key map (after prefix) **[built M2; differs from the proposal where noted]**
+### 11.3 Default key map (after prefix) **[built M2]**
 
-**[built M2]** The real table is generated: `C-q ?` lists it and the palette shows each
-action's key. Differences from the proposal below:
-- `c` closes a pane (`x` stops a session).
-- `C-r` restarts a session (`r`/`R` stay free for run scripts in M3).
-- `C-l` redraws.
-- `,` renames, `=` takes control, `` ` `` shows the previous session in this pane, `\` toggles
-  the sidebar, `]` pastes the last yank.
-- In the sidebar: `j/k/g/G` move, `⏎` opens, `x/X/R/,` act on the selected session.
+The key map (`crates/ptyro-tui/src/keymap.rs`: `ACTIONS` and `DEFAULTS`) is the one definition:
+`C-q ?` lists it, the palette shows each action's key, and [`docs/keys.md`](docs/keys.md) has every
+default, checked by a test. The sidebar has its own table, no prefix
+([there](docs/keys.md#in-the-sidebar)), and `Alt-1`…`Alt-9`, `Alt-0` (SHELLS, §23.6) are the only
+keys taken everywhere.
+
 - `[keys]` in config rebinds keys (`"key" = "action [arg]"`, `"global:key"`, `"nav:key"`, `"none"`
   unbinds); unknown actions or keys are reported by `ptyro config check` and as a toast naming
   `ptyro doctor`, which offers to unset bindings to removed actions (§12.2). Every
   default can be overridden or unbound; the settings panel lists them all (§13.7).
-
-**[built M3]**
-- `n` is the new-session wizard (§11.2c); a typed command line is the palette's
-  `session.command`.
-- `N`, `w`, `o`, `r` and `R` work as listed.
-- In the sidebar, `⏎`/`Space` fold or open, `h`/`l` fold and unfold, and `x` on a worktree row
-  removes it (with confirmation and the safety checks).
 - **Fold everything** (`Z` in the sidebar, `C-z` after the prefix; `sidebar.fold_all`): every key
-  the sidebar can fold (`Inputs::fold_keys`: `ws:<name>`, projects,
-  worktrees) goes into `collapsed`, so the sidebar is one line a workspace,
-  and opening one by hand shows its levels folded too. The set folded before is kept
+  the sidebar can fold (`Inputs::fold_keys`: `ws:<name>`, projects, worktrees, SHELLS) goes into
+  `collapsed`, so the sidebar is one line a workspace, and opening one by hand shows its levels
+  folded too. The set folded before is kept
   (`folded_before`) until `Z` puts it back or you fold or open a row by hand (`fold_by_hand`; a
   workspace's header folds like a project's, by key or click): folding again after going to a
   session (which opens its workspace) keeps the first fold's. Pressed again while every foldable
   row *on screen* is folded (`Row::fold_key`), that set comes back; with none kept (folded by
-  hand), only the rows on screen open and the folds under them stay. What arrived under a folded row meanwhile (a worktree) isn't on screen, so it doesn't count, and it opens with the rest. Going to a session
-  unfolds its workspace to show it (`reveal`). The selection moves to the nearest row above it
-  that still shows. TUI only: the CLI has no tree to fold, and the web's session list is flat
-  (sorted by who needs you), so there is nothing there to fold.
-
-**[built M6]** `D` opened the inspector and `Q` the review queue; removed 2026-11-17, both
-unbound.
-
-**[built M7]** `O` opened the runs view; removed 2026-11-17 with orchestration, so `O` is unbound.
-
-**[built M4]** `a`, `i` and `p` work as listed (`p` after the prefix peeks at the session that
-needs you most). In the sidebar, `a`/`i`/`p` work without the prefix, and `e` explains the
-selected session's status; `e` has no key after the prefix (palette: `session.explain`).
-
-**[built M10]** `t` toggled a structured session between the chat view and the terminal view;
-removed 2026-11-17 with structured sessions as a user feature (and structured sessions entirely on
-2026-12-08), so `t` is unbound.
-
-The full sidebar table (no prefix) is in [`docs/keys.md`](docs/keys.md#in-the-sidebar).
-
-| Key | Action |
-|---|---|
-| `?` | help overlay (searchable) |
-| `:` / `Ctrl-p` | command palette (every command, fuzzy) |
-| `n` | new session (wizard: agent → target worktree/new worktree) |
-| `N` | new worktree (+ agent) wizard |
-| `j` / `k`, `↑` / `↓` | next / previous session in sidebar order |
-| `1`…`9` | focus session by sidebar index |
-| `a` | jump to next session needing attention |
-| `p` | **peek**: popup with the last screen + pending question of the session that needs you most (in the sidebar: the selected one); reply inline without switching |
-| `/` | fuzzy find a session |
-| `Tab` | toggle focus sidebar ↔ pane |
-| prefix again (`C-q C-q`) | the same as `Tab` |
-| `s` / `v` | split horizontal / vertical with a picked session |
-| `h`/`l` (in split) | move focus between panes |
-| `z` | zoom pane |
-| `[` | copy/scroll mode (vi keys, `/` search, `y` yank via OSC 52, `]` / `[` prompt jumps via OSC 133; on a full-screen agent, its conversation, and `Tab` switches to the terminal's lines, §5.4a) |
-| `o` | open worktree in editor (picker of configured editors; `nvim` opens *inside ptyro* as a session) |
-| `r` | run default run script; `R` picker |
-| `x` | stop session (confirm); `X` kill |
-| `Alt-1`…`Alt-9`, `Alt-0` (no prefix) | **[proposed SH, §23.6]** show shell N of the workspace's SHELLS; an empty number starts one there |
-| `C-c` / `e` | **[proposed SH]** a new shell in SHELLS (tmux's `c`) / the shells menu (a digit picks one) |
-| `b` | broadcast prompt to selected sessions (multi-select with `space` in sidebar) |
-| `w` | workspace switcher (shows each workspace's profile label and attention badges) |
-| `d` | detach (TUI exits, everything keeps running) |
-| `C-d` | quit ptyro (`app.quit`): after a yes, stop the daemon and every session, then exit |
-| `q` | send the prefix key itself to the program (`prefix.send`) |
+  hand), only the rows on screen open and the folds under them stay. What arrived under a folded
+  row meanwhile (a worktree) isn't on screen, so it doesn't count, and it opens with the rest.
+  Going to a session unfolds its workspace to show it (`reveal`). The selection moves to the
+  nearest row above it that still shows. TUI only: the CLI has no tree to fold, and the web's
+  session list is flat (sorted by who needs you), so there is nothing there to fold.
+- **Unbound since their features went:** `A`, `D`, `F`, `O`, `Q`, `i` and `t`.
 
 Mouse: click to focus panes/sidebar items, wheel scrolls scrollback (unless the child grabbed the
 mouse), drag to select (copy mode), drag split borders.
@@ -4167,15 +4066,13 @@ mouse), drag to select (copy mode), drag split borders.
 - Wide chars/graphemes: the cache stores clusters; the painter uses `unicode-width` consistent with
   the daemon's emulator to avoid drift.
 - Colours: truecolor passthrough; downsampled to 256/16 when the outer terminal lacks support.
-- Themes: built-in `ptyro-dark`, `ptyro-light`, `high-contrast` (§11.2).
+- Themes: §11.2b.
 
 ### 11.5 Overlays and views
 
-- **Peek** (above), **Command palette**, **Help**.
-- **New session/worktree wizard** (fast path: `n`, `Enter`, `Enter` = the default agent in a new worktree of
-  the current project with a random name).
-- **Events** (`session.events`): a session's persisted events in a split (`ptyro events
-  --session S`). The inspector (M6) was removed on 2026-11-17.
+- **Peek** (§11.2d), **Command palette**, **Help**, the settings panel (§13.7), the Library
+  (§25.10), home (§26.9), the setup checklist (§24.5).
+- **Events** (`session.events`): a session's persisted events (`ptyro events --session S`).
 
 ### 11.5a The creation form **[decided 2026-11-09 (owner); built 2026-11-09]**
 
@@ -4191,7 +4088,7 @@ holding every option of the matching CLI command (§1.3, "Creating shows every o
 - **What it makes.** Native requests where the TUI had them (workspace,
   project, its workspaces, a SHELLS shell, a session or worktree), else the CLI's own
   command run full sized (`Make::Cli`: each field is a positional word, `--flag value`,
-  repeated flags from a comma list, a switch, or a subset such as `--gates`/`--no-gates`).
+  repeated flags from a comma list, or a switch).
 - **Where.** `+ new workspace` (name, profile (the one named like it chosen) or
   `+ new profile…`, which makes it and comes back to this form, notifications);
   `profile.new` (name, label, colour, each agent's directory to adopt, git identity, SSH
@@ -4205,8 +4102,7 @@ holding every option of the matching CLI command (§1.3, "Creating shows every o
   box's own `⏎` still makes a new worktree named after the task), then the worktree in context
   and the project's others, then "a new worktree of <project>"; every other project the same
   way (checkout, worktrees, a new one); "here" last. `N` (a free name already in the form)
-  still starts on the new worktree. The wizard's "where" step (`open_targets`) and the web's
-  sheet (`placeOptions`) use the same order; with no project in context, here is the default.
+  still starts on the new worktree. The web's sheet (`placeOptions`) uses the same order; with no project in context, here is the default.
 - **Quick creates stay quick.** `n` ⏎ (the task box), `C-q C-c` (a shell, at once) and
   `Alt-N` keep their one-key paths; their form is one key away (`C-o`, `shells.command`).
 - **A project in several workspaces** shows under each in the sidebar; a session is listed
