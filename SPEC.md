@@ -12361,234 +12361,154 @@ exclude = []              # more paths never to ingest (globs)
 - Help text says what each switch stores: `shell = "output"` says that it keeps what your
   commands print, and `code` that it makes the index large.
 
-### 25.14 Protocol (additive; all of it is built, 1.54 to 1.63, and 1.69)
+### 25.14 Protocol
 
-- **As built (KB6.1), protocol 1.69: the lens.** `KbRecent`, `KbNotes` and `KbRoots` take
-  `profile?`, as `KbSearch` and `KbRead` did (1.57): only what that profile's agents may see,
-  its items and those of no profile (`KbScope{profile}`); a root is shown when its files are.
-  The daemon makes the scope the caller's own wall when it has one (an agent's session), else
-  the profile asked for: a request only ever narrows. An agent's session still may not name
-  another machine; your lens may (it is passed on, so the machine shows what that profile sees
-  there). `KbSearch.by_profile` (off unless asked; the Library asks, the CLI and the agents'
-  tool don't) searches once more, deeper than any list, for the best `COUNT_DEPTH` (300) hits
-  within the caller's own wall, and counts them by the profile they are stamped with:
-  `KbHits.by_profile`, `[KbProfileCount{profile?, items, today}]` (`today` 0 here),
-  `profile: None` for those of no profile. With no lens (everything) that one search is the
-  list as well, cut to its `limit`: one search, one embedding. This machine's hits only (the
-  Library doesn't ask while another machine alone is searched). A tab's number is
-  `KbProfileCount::seen_by`, its own and those of no profile (everything's is all of them),
-  shown up to the list's length (30) and `30+` beyond: what that lens's list would show. A
-  search with no hits counts 0 on every tab. `KbStatusInfo.profiles` is the same by profile over
-  the whole of `kb.db`, with `today` (an item's own time, its end, else its start, else when
-  it was read, in the last 24 hours); empty for an agent that asks.
+Additive, 1.54 to 1.63 and 1.69 (the number after a field is the version that brought it). On the
+wire a request is `t: "kb_search"`… (§6.4). Every knowledge base request is `here_only` for the
+general router: `handle_kb` answers it, or sends it on to the linked machine it names (§25.11). A
+caller inside an agent's session is answered within the wall (§25.9). The types are in
+`ptyro_core::kb` and `ptyro_core::kb::search`.
 
-- `KbSearch{query, project?, kinds?, since?, before?, limit, machines, here}` → `KbHits{hits}`
-  (`KbHit`, §25.8). An agent's tool call carries no profile: the daemon takes it from the
-  caller's session. *As built (KB1.5)*: the types are in `ptyro_core::kb::search` (`KbSearch`
-  without `machines`, `KbHits{hits, words_only}`, `KbHit`, `KbDoc{item, chunks, at, stale}`),
-  serializable, and the daemon answers them (`Daemon::kb_search`, `kb_read`, `kb_recent`). The
-  messages themselves are KB1.7's.
-- `KbRead{addr, before, after}` → `KbDoc{item: KbItem, chunks, at}`.
-- `KbRecent{kinds?, project?, before_ms?, limit}` → `KbItems{items}` (the history, paged).
-  *As built (1.56)*: also `session?`, `worktree?`, `since_ms?`.
-- **As built (KB1.7), protocol 1.54** (§6.4; requests are `t: "kb_search"`… on the wire):
-  - `KbSearch{query, project?, kinds[], since_ms?, before_ms?, limit?, here?}` →
-    `KbHits{hits: [KbHit], words_only?}`. `limit`: 20 when absent, 100 at most. `here`: a
-    project's id or name, or a path (a boost; a place that is no project's is nothing).
-    `KbHit` gained `project_name` and `workspace_name`.
-  - `KbRead{addr, before?, after?}` → `KbDoc{item: KbListed, chunks: [KbChunk], at?, stale}`.
-    For `k:7f3k/12`, 2 neighbours each side when absent; for `k:7f3k`, the item from its
-    start, all of it when `after` is absent.
-  - `KbRecent{kinds[], project?, before_ms?, limit?}` → `KbItems{items: [KbListed]}`.
-    `KbListed{addr, item: KbItem, project_name?, workspace_name?}`.
-  - `KbForget{addrs[], query?, confirmed}` → `KbForgotten{items, chunks}`; not confirmed,
-    the error `needs_confirmation` with what would go (§25.12).
-  - `KbStatus` → `KbStatus{status: KbStatusInfo{enabled, sessions, retain_days, error?, path,
-    bytes, kinds: [{kind, items, chunks}], vectors, meaning?, roots, forgotten, queued,
-    skipped: [{uri, why, at_ms}]}}`, answered when the knowledge base is off too.
-  - Scopes: the first three and the status need `read`, forgetting `full`. All five are
-    answered by the machine asked (`here_only`). A caller inside an agent's session is
-    answered within the wall (§25.9).
-  - **1.55 (KB1.14)**: `SpawnSpec.private?` and `WorktreeSpec.private?` (absent: as
-    `kb.private` says), `SessionInfo.private`, `Reply::Agents.private` (the default), and
-    `KbForget.session?` (a ptyro session: everything kept of it goes and it is private from
-    then on; unconfirmed, `needs_confirmation`).
-  - **1.56 (KB1.8)**: the event `KbUpdated{kinds: [ItemKind]}`, to every watcher (a client
-    that asked to watch), never mirrored from another machine. Sent
-    when an item was written and a piece of it was added, changed or removed (one event a
-    write, so about one a turn of a session), after `KbForget` deleted something, and after a
-    retention pass that did. `kinds` are the kinds of the items touched, sorted, each once. It
-    carries nothing of what they hold and no `root` yet (roots are KB3's): a client showing
-    the knowledge base asks again (`KbStatus`, and its list). And `KbRecent` gained
-    `session?` (a ptyro session's id), `worktree?` (a worktree's id) and `since_ms?`.
-  - **1.57 (KB1.12)**: `KbSearch.machines` (every linked machine too), `.machine?` (only
-    that one: a linked machine's name, this one's, or `here`) and `.profile?` (only what that
-    profile may see; it narrows); `KbHits.left_out: [String]`; `KbRead.profile?`;
-    `KbRecent.machine?`. `KbRead` and `KbForget` take an address under a linked machine's
-    name. The requests stay `here_only` for the general router: `handle_kb` sends them on.
-  - **1.58 (KB2)**: `KbNote{text, title?, project?, profile?, tags[], replaces?, addr?}` →
-    `KbNoted{item: KbListed, path}`; `KbNotes{project?, writer?}` → `KbItems`;
-    `KbNoteRead{addr}` → `KbNoteText{item, text, path}`; `KbSync` → `KbSynced{notes, changed,
-    removed}`; `KbRecent.writer?`; `KbStatusInfo.notes`. `project`: a project's name, id or a
-    path in it, `_global` for none. `KbNote.addr`: write that note's whole file again (you
-    only; then nothing else of the request is read). `read` for the two that read, `control`
-    for the two that write; here only.
-  - **1.59 (KB3)**: `KbRoots` → `KbRoots{roots: [KbRootInfo]}` (a `KbRoot`'s fields, and
-    `project_name?`, `files`, `commits`, `chunks`, `progress?: [done, of]`, `removing?`);
-    `KbIngest{spec: RootSpec{path, name?, project?, profile?, options}}` → `KbIngested{root,
-    plan: KbPlan{existing, git, files, documents, sources, comments, code, commits, over?}}`
-    (no `confirmed`: "As built"); `KbRemove{root, confirmed}` → `KbRemoved{name, items,
-    chunks}`, or `needs_confirmation`; `KbHistory{agent?, profile?, since_ms?, dry_run}` →
-    `KbHistory{plan: KbHistoryPlan{found, known, old, chats, new, places, reading}}`;
-    `KbSync{roots[]}` (empty: the notes and every root; `KbSynced.roots`: how many passes
-    were asked for); the event `KbProgress{root, name, done, of}`, a few a second while a
-    pass writes, to every watcher; `KbStatusInfo.failing` (the roots that are missing or in
-    error, a line each). `KbRoots` needs `read`, `KbIngest`, `KbHistory` and `KbSync`
-    `control`, `KbRemove` `full`; all here only. `KbUpdated` still carries no `root`.
-  - **1.60 (KB3.7)**: `machine?` on `KbRoots` (now `KbRoots{machine?}`; `{"t":"kb_roots"}`
-    still parses), `KbIngest`, `KbSync`, `KbRemove` and `KbHistory`: a linked machine's
-    name, and the request is answered there (this machine's own name, or `here`, is this
-    one). You only: from inside an agent's session it is `permission_denied`. The scopes
-    are unchanged, and the general router still leaves all five alone (`here_only`).
-  - **1.61 (KB4)**: `KbStatusInfo.shell` (`off`, `commands`, `output`; empty from a daemon
-    before it). No request is new: a shell's commands are kept by the daemon itself, read,
-    listed and forgotten as every item is, and switched by the setting.
-  - **1.62 (KB5)**: `KbStatusInfo.inject` (`kb.inject`) and `KbStatusInfo.offered`
-    (`KbOffer{at_ms, session, name, pointers: [KbPointer{addr, kind, title?, at_ms,
-    project?}]}`, newest first, at most 20; empty for an agent that asks, and from a daemon
-    before it). No request is new: an offer is the answer to `Hook`, as `HookOutput` (§8.3).
-  - **1.63 (the review)**: `KbSearch.session?` and `.worktree?` (ids; a filter in the store,
-    as `KbRecent`'s; this machine only unless `machine` names one);
-    `KbNote.base?` with `KbNoteText.version` (a hash of the file's text: a note written
-    again from a text that is no longer the file's is `conflict`, and nothing is written).
-  - `Features.kb` is dropped ("As built", KB1.7).
-- `KbRoots` → `KbRoots{roots}` (`KbRoot`: name, path, kind, options, counts by tier, state,
-  error, times).
-- `KbIngest{spec: RootSpec, confirmed}` → `KbRoot`, or `NeedsConfirmation` with the plan (files
-  by tier, commits). `KbHistory{agent?, profile?, since?, dry_run}` → `KbPlan` / `Ok`.
-- `KbSync{roots}`, `KbRemove{root}`, `KbForget{addrs | query, confirmed}`.
-- `KbNote{text, title?, project?, tags, replaces?}` → `KbItem`; `KbNotes{project?}` → `KbItems`
-  (built as above, 1.58).
-- `KbStatus` → `KbStatus{enabled, sizes, counts, vectors, roots, skipped}`.
-- Events: `KbUpdated{root?, kinds}` (something new is searchable), `KbProgress{root, done, of}`.
-- `SpawnSpec` gains `private`, and `SessionInfo` gains `private` (§25.7a). `KbForget` of a
-  session's item sets it.
-- ~~`Features` gains `kb`~~ (dropped: nothing needs it). (The chat requests went with chats on
-  2026-12-08, protocol 1.65.)
+| Request | Answer | Scope |
+|---|---|---|
+| `KbSearch{query, project?, kinds[], since_ms?, before_ms?, limit?, here?, machines (1.57), machine? (1.57), profile? (1.57), session? (1.63), worktree? (1.63), by_profile (1.69)}` | `KbHits{hits: [KbHit], words_only?, left_out[] (1.57), by_profile[] (1.69)}` | `read` |
+| `KbRead{addr, before?, after?, profile? (1.57)}` | `KbDoc{item: KbListed, chunks: [KbChunk], at?, stale}` | `read` |
+| `KbRecent{kinds[], project?, before_ms?, limit?, session? (1.56), worktree? (1.56), since_ms? (1.56), machine? (1.57), writer? (1.58), profile? (1.69)}` | `KbItems{items: [KbListed]}` | `read` |
+| `KbForget{addrs[], query?, confirmed, session? (1.55)}` | `KbForgotten{items, chunks}`, or `needs_confirmation` | `full` |
+| `KbStatus` (1.54) | `KbStatus{status: KbStatusInfo}`, also when it is off | `read` |
+| `KbNote{text, title?, project?, profile?, tags[], replaces?, addr?, base? (1.63)}` (1.58) | `KbNoted{item: KbListed, path}` | `control` |
+| `KbNotes{project?, writer?, profile? (1.69)}` (1.58) | `KbItems` | `read` |
+| `KbNoteRead{addr}` (1.58) | `KbNoteText{item, text, path, version (1.63)}` | `read` |
+| `KbRoots{machine? (1.60), profile? (1.69)}` (1.59) | `KbRoots{roots: [KbRootInfo]}` | `read` |
+| `KbIngest{spec: RootSpec{path, name?, project?, profile?, options}, machine? (1.60)}` (1.59) | `KbIngested{root, plan: KbPlan}` | `control` |
+| `KbSync{roots[] (1.59), machine? (1.60), confirm_removal (1.69)}` (1.58) | `KbSynced{notes, changed, removed, roots}` | `control`; `full` to confirm |
+| `KbPlace{root, profile, machine?}` (1.69) | `KbPlaced{root}` | `full` |
+| `KbRemove{root, confirmed, machine? (1.60)}` (1.59) | `KbRemoved{name, items, chunks}`, or `needs_confirmation` | `full` |
+| `KbHistory{agent?, profile?, since_ms?, dry_run, machine? (1.60)}` (1.59) | `KbHistory{plan: KbHistoryPlan{found, known, old, new, places, reading}}` | `control` |
+
+- **`KbSearch`**: `limit` is 20 when absent, 100 at most. `here` is a boost; a place that is no
+  project's is nothing. `profile` only narrows. **`by_profile`** (off unless asked; the Library
+  asks, the CLI and the agents' tool don't) searches once more, deeper than any list, for the best
+  `COUNT_DEPTH` (300) hits within the caller's own wall, and counts them by the profile they are
+  stamped with (`KbProfileCount{profile?, items, today}`, `today` 0 here, `profile: None` for those
+  of no profile). With no lens (everything) that one search is the list as well, cut to its
+  `limit`: one search, one embedding. This machine's hits only. A tab's number is
+  `KbProfileCount::seen_by`, its own and those of no profile (everything's is all of them).
+- **`KbRead`**: for `k:7f3k/12`, 2 neighbours each side when absent; for `k:7f3k`, the item from
+  its start, all of it when `after` is absent.
+- **`KbListed{addr, item: KbItem, project_name?, workspace_name?}`**: names stand beside the ids
+  where the daemon still knows them, in a hit too.
+- **The lens** (`profile` on `KbRecent`, `KbNotes`, `KbRoots`): only what that profile's agents may
+  see (`KbScope{profile}`); a root is shown when its files are. The daemon makes the scope the
+  caller's own wall when it has one, else the profile asked for: a request only ever narrows. An
+  agent's session may not name another machine; your lens may (it is passed on).
+- **`KbStatusInfo{enabled, sessions, shell (1.61), retain_days, error?, path, bytes, notes (1.58),
+  kinds: [{kind, items, chunks}], vectors, meaning?, roots, failing[] (1.59), forgotten, queued,
+  skipped: [{uri, why, at_ms}], inject (1.62), offered[] (1.62), profiles[] (1.69)}`**. `failing`: the
+  roots that are missing or in error, a line each. `offered`: `KbOffer{at_ms, session, name,
+  pointers: [KbPointer{addr, kind, title?, at_ms, project?}]}`, newest first, at most 20.
+  `profiles`: the items by profile, with `today` (an item's own time, its end, else its start, else
+  when it was read, in the last 24 hours). An agent that asks gets `failing`, `skipped`, `offered`
+  and `profiles` empty.
+- **`KbNote`**: `project` is a project's name, id or a path in it, `_global` for none. `addr`:
+  write that note's whole file again (you only; then nothing else of the request but `base` is
+  read).
+- **`KbRootInfo`** is a `KbRoot`'s fields, and `project_name?`, `files`, `commits`, `chunks`,
+  `progress?: [done, of]`, `removing`, `seen_by?` (1.69). **`KbPlan{existing, git, files, documents,
+  sources, comments, code, commits, over?, account? (1.69)}`**. `KbSync` with no roots is the notes
+  and every root; `KbSynced.roots` is how many passes were asked for.
+- **Events**, to every client that asked to watch, never mirrored from another machine:
+  `KbUpdated{kinds: [ItemKind]}` (1.56) when a write added, changed or removed a piece (one event a
+  write, so about one a turn of a session), after a forgetting, and after a retention pass that
+  deleted something; it carries nothing of what the items hold, and a client asks again.
+  `KbProgress{root, name, done, of}` (1.59), a few a second while a pass writes.
+- **1.55** also brought `SpawnSpec.private?`, `WorktreeSpec.private?`, `SessionInfo.private` and
+  `Reply::Agents.private` (§25.7a).
+- An offer at a prompt is no request: it is the answer to `Hook`, as `HookOutput` (§8.3). There is
+  no `Features.kb`: `Features` are what a connection negotiates, and a client learns that the
+  knowledge base is off from `KbStatus`, or from the error every other request answers.
 
 ### 25.15 Where the code goes
 
 Within §3.3's boundaries: only `ptyro-store` talks SQL, only `ptyro-agents` knows an agent.
 
-| Crate | What it gains |
+| Crate | What it has |
 |---|---|
-| `ptyro-core` | `kb`: the types (`KbHit`, `KbItem`, `KbRoot`, `RootSpec`), the query's new words, the chunkers (messages, Markdown, the comment table, paths), `redact`, the ranking, the card. **Built: `kb::{KbItem, KbChunk, KbRoot, ItemKind, ChunkKind, Writer}`, `kb::ingest` (the gate, `Source`, `Stamp`, `Plan`, the never list), `kb::chunk` (`split`, `markdown`, `plain`, `message`), `kb::redact`, `kb::comments`, `kb::card`, `kb::search` (`KbSearch`, `KbHits`, `KbHit`, `KbDoc`, `HitKind`, `rank` and its weights, `parse_kb_query`, `take_machine`); (KB2) `kb::note` (a note's header, title, URI and its `Source`); (KB4) `kb::shell` (`Ran`, `left_out`, `hide`, `anchor`, `parts`)**; it now depends on `regex`. (`ptyro-term` gained `capture`, KB4: what a command printed, bounded.) |
-| `ptyro-store` | `kb/`: the schema and migrations, `KbDb` (its writer thread), the search SQL, forget. **Built: `kb.rs` (`session_facts` for a session's card), `kb/search.rs` (`KbFilter`, `search_words`, `search_meaning`, `MATCH_CAP`, the vectors' upkeep: `vec_todo`, `vec_todo_of`, `put_vecs`, `vec_counts`, `drop_other_vecs`)** |
-| `ptyro-agents` | `Adapter::transcript` and `read_transcript`; `claude::transcript`, `codex::transcript`; the MCP launch arguments. **Built: `transcript.rs` (`Transcript`, `TranscriptAt`, the readers `claude` and `codex`, where each agent keeps its file), `Adapter::{transcript, hook_transcript, read_transcript, transcript_title}`; the example `transcript` prints what a reader makes of a file; (KB5) `Adapter::{hook_prompt, hook_context}` and `adapter::{prompt_hook, prompt_context}`: the hook whose answer is added to a prompt, and the line it must print** |
-| `ptyro-git` | listing files (`ls-files`), the commit log since a head. **Built (KB3): `log.rs` (`Git::ls_files`, `history_tip`, `log`, `parse_log`, `Commit`)** |
-| `ptyro-meaning` | `fuse` over several lists; nothing else changes. **Built: `fuse_lists` (`fuse` is it for two lists), and `score` in eight running sums** |
-| `ptyro-daemon` | `kb.rs` (the ingest actor and queue; **built**, with `kb_db`, `kb_gate`, `kb_ingest`, `kb_doctor`), `kb/sessions.rs` (**built**: `kb_hook`, `kb_hooked`, `kb_session_changed`, `kb_catch_up`, the read from a cursor, the card), `kb/roots.rs` (walk and sync), `kb/offer.rs` (**built**, KB5: `kb_offer`, the answer to a prompt's hook; `kb_pointers`, the floor; `kb_offered`, the trace), `kb/notes.rs` (**built**, KB2: the watcher, `kb_notes_sync`, `kb_note`, `kb_notes`, `kb_note_read`, `kb_note_forget`), `kb/shells.rs` (**built**, KB4: `kb_shell_ran`, `kb_shell`, `kb_output_switch`, `kb_shell_output_pass`; the session's side is `Feed::Ran` in `session.rs`); `meaning.rs` backfills `chunk_vec` (**built**, with `kb_embed`, `meaning_vector`); `kb/search.rs` (**built**: `kb_search`, `kb_read`, `kb_recent`, `KbScope`), `kb/requests.rs` (**built**: `handle_kb`, `kb_caller_scope`, `kb_forget`, `kb_status`, the retention pass) and `kb/golden.rs` (the golden set, a test); the fan-out in `kb/machines.rs` (**built**, KB1.12: `kb_machine`, `kb_split`, `kb_far`, `kb_search_far`; interleaved by `interleave_by` in `kb/requests.rs`). `redact.rs` keeps only what titles need and calls `ptyro_core::kb::redact` |
-| `ptyro-protocol` | the messages of §25.14. **Built (1.54): `KbSearch`, `KbRead`, `KbRecent`, `KbForget`, `KbStatus` and their replies; (1.56): `DomainEvent::KbUpdated`; (1.57): `machines`, `machine`, `profile`, `left_out`; (1.58): `KbNote`, `KbNotes`, `KbNoteRead`, `KbSync`** |
-| `ptyro` | `recall`, `ingest`, `kb`; `mcp.rs`'s three tools. **Built: `kb.rs` (`recall`, `kb status`, `kb show`, `kb recent`, `kb forget`; KB2: `kb note`, `kb notes`, `kb sync`), `mcp.rs` (all three tools)** |
-| `ptyro-tui` | `library.rs` (the panel, the reader), the ingest and note forms. **Built (KB1.8): `library.rs` (`Library` and its read-only reader), `clock::local_ms`; (KB3.7): `library/sources.rs` (the Sources tab, the ingest form and the history's, `Make::KbIngest`, `Make::KbBackfill`)** |
-| `web/` | `library.ts`, its `ACTIONS`. **Built (KB1.9): `library.ts` (the list and the reader) and `libkit.ts` (its logic with no DOM, tested by `web/test/library.mjs`)** |
-
-No new dependency is needed: `regex`, `sha2`, `notify` and `rusqlite` are in the workspace.
+| `ptyro-core` | `kb`: the types (`KbItem`, `KbChunk`, `KbRoot`, `ItemKind`, `ChunkKind`, `Writer`), `ingest` (the gate, `Source`, `Stamp`, `Plan`, the never list), `chunk`, `redact`, `comments`, `file` (a file's tiers), `card`, `note`, `shell`, `offer`, `search` (`KbHit`, `parse_kb_query`, `rank` and its weights) |
+| `ptyro-term` | `capture`: what a command printed, bounded |
+| `ptyro-store` | `kb.rs`: the schema and migrations, `KbDb` and its writer thread, forgetting; `kb/search.rs`: `KbFilter`, the search SQL, `MATCH_CAP`, the vectors' upkeep |
+| `ptyro-agents` | `transcript.rs`: the readers and where each agent keeps its file (the example `transcript` prints what one makes of a file); the `Adapter`'s transcript and prompt-hook methods; the MCP launch arguments |
+| `ptyro-git` | `log.rs`: listing files, the commit log since a head, files' dates |
+| `ptyro-meaning` | the model, `score`, `fuse_lists` |
+| `ptyro-daemon` | `kb.rs` (the ingest actor, the gate) and `kb/`: `sessions.rs`, `history.rs`, `roots.rs` and `roots/github.rs`, `notes.rs`, `shells.rs`, `offer.rs`, `search.rs`, `requests.rs` (`handle_kb`, the caller's scope, forgetting, status, retention), `machines.rs`, `golden.rs` (a test); `meaning.rs` |
+| `ptyro-protocol` | the messages of §25.14 |
+| `ptyro` | `kb.rs`, `ingest.rs`, `mcp.rs` |
+| `ptyro-tui` | `library.rs`, `library/sources.rs` |
+| `web/` | `library.ts`, and `libkit.ts`, its logic with no DOM |
 
 ### 25.16 Budgets and testing
 
-**Budgets** (targets; KB0.1 measured the first two on 2026-11-19, `make spike-kb`, §25.8's
-table; the benches of §18.3 the rest):
+**Budgets** (`make spike-kb`; §25.8's table has the search in full; the benches of §18.3 the rest):
 - `recall`: 150 ms at the 95th percentile, 500k chunks, meaning on; 50 ms by words alone.
-  **Measured: 42 ms and 6 ms** as KB1.5 was to build it (90 ms and 5 ms done as chat search did it),
-  and 75 ms and 10 ms at a million chunks. One kind of query missed both: a single word
-  that a large part of all chunks hold, 108 ms by words alone and 166 ms merged at the 95th
-  percentile (17 and 59 ms at the median).
-  **As built (KB1.5, `make spike-kb`, 2026-11-19): 58 ms and 3 ms at 500k chunks, and
-  102 ms and 4 ms at a million; that one kind of query now takes 13 ms
-  by words and 75 ms merged** (15 and 118 at a million): no more
-  than 20,000 matches are ranked (§25.8).
+  **Measured: 58 ms and 3 ms** (102 and 4 at a million); a single word that a large part of all
+  chunks hold, 75 ms and 13 ms.
 - A turn's ingest: under 50 ms of the writer's time per 100 chunks, and none of the session's.
   **Measured: 2.5 ms** (6 at the 95th percentile, 17 at worst) with one transaction an item,
   rows and the words' index; their 51 vectors, written later, 0.1 ms. The same at a million.
-- Forgetting an item: no budget was set. **Measured: 165 ms per 100 chunks** with FTS5's
-  `secure-delete` (§25.12), which is the writer's time and nobody's wait.
+- Forgetting an item: no budget was set. **Measured: 165 ms per 100 chunks** (§25.12), which is the
+  writer's time and nobody's wait.
 - A sync pass that finds nothing changed: under 200 ms per 10,000 files (stat only).
 - Idle: no work between passes; the model is in memory only while used (30 MB, dropped after 5
-  idle minutes, as now).
-- The three tools' descriptions: under 400 tokens.
+  idle minutes).
+- The three tools' descriptions: under 400 tokens (§25.9).
 
 **Tests**
-- **Parsers:** real transcripts of the pinned Claude and Codex versions as fixtures
-  (`crates/ptyro-agents/tests/fixtures/`), with the expected turns; a fuzz target
-  (`kb_transcript`) proves they never panic on any bytes. *Built*
-  (`crates/ptyro-agents/src/transcript/tests.rs`): the parts expected of each of the eight
-  fixtures; what is never taken (the account's email, the prompt's repeats, thinking, results,
-  wrappers, side chains); an older Codex's calls; a torn last line; every fixture read in two
-  pieces at every byte (or every 53rd) against the whole; where each agent's file is and when
-  a hook's path is refused. The fuzz target is `kb` (one target for all of the way in): on any
-  bytes the readers don't panic, stop at a whole line's end, and two pieces at any cut say
-  what the whole says.
-- **Idempotence** (a property test): ingesting any source twice, or in pieces at any cut
-  points, gives the same rows as ingesting it once. *Built* (`crates/ptyro-store/src/kb/tests.rs`,
-  proptest): a transcript in pieces cut between any of its turns, each piece possibly read
-  twice, against the transcript at once; a document twice, then changed, against a new file
-  given only the second text.
-- **Redaction:** a corpus of made-up credentials in every shape of §25.7, in prose, JSON, shell
-  and code; none survives into `chunk.text`. The 25-hit rule and the never list each have a test.
-  *Built* (`crates/ptyro-core/src/kb/redact/tests.rs`, `ingest.rs`): the corpus also in YAML;
-  **the look-alikes that must stay** (a git SHA, a SHA-256, a UUID, inline base64 data, "the
-  bearer of", `token = get_token()`, `max_tokens=4096`, `password: &str`, `$TOKEN`, a long
-  test name); the titler's stricter rules; and 1 MiB timed.
-- **Forgetting:** after `forget` and a checkpoint, the item's text is found nowhere in the
-  bytes of `kb.db`, its WAL or its index; a sync and a backfill afterwards don't bring it back.
-  *Built* (`forgetting_leaves_no_byte_of_the_text`): a session of 250 chunks among thirty other
-  items, with a word of its own in its text, its heading, its title, its files and a chunk
-  that was rewritten; every file in the folder is read for each word; a write of the URI
-  afterwards is refused. A replaced chunk of a re-read file has its own test.
-- **The way in never panics** (`make fuzz-smoke`, target `kb`; `fuzz/fuzz_targets/kb.rs`):
-  redaction, the never list, the cutters and the plan on any bytes; no chunk passes 2,000
-  characters, a cutter loses nothing but white space, and the same source gives the same plan.
-- **The file** (`crates/ptyro/tests/kb1.rs`): made private at the daemon's start; named by
-  `doctor`, `about` and the uninstall plan; open again after a live upgrade; not made while
-  switched off; one that is no database is a reason with its fix while the daemon runs.
-- **Private:** a private agent session and a private shell run a turn and commands; `kb.db`
-  has no row and no byte of them, across a session restart, a resume, a daemon restart and a
-  live upgrade; `kb forget` of an ordinary session makes it private and nothing more arrives.
-- **The wall:** a session of profile A calls every tool and every filter and never sees an item
-  of profile B, on this machine and through a link.
-- **Comments** (built in KB0.4, `crates/ptyro-core/src/kb/comments/tests.rs`): each language
-  family with the comments expected, including the traps (a URL in a string, a `#` in a shell
-  string, `#[derive]` and `#!`, code switched off and prose that looks like it, a licence
-  header, docstrings and the strings that are not, nested and unterminated blocks, CRLF, bytes
-  that are not UTF-8), and 10 MB of each shape that could make the scan quadratic.
-- **End to end** (`crates/ptyro/tests/kb1.rs` … `kb5.rs`, with the fake agent, no real agent
-  installed): the fake agent writes a transcript and fires `Stop`; `ptyro recall` finds the turn;
-  the TUI's Library opens it; the fake agent's `recall` tool call returns it; a note it
-  `remember`s is found by the next session (*built, KB2: `kb2.rs`*). *Built (KB1.4)*: the fake Claude and Codex keep a
-  transcript as the real ones do (`PTYRO_FAKE_TRANSCRIPT=1`,
-  `crates/ptyro-testkit/src/fake_transcript.rs`: the lines a reader must not take are in it,
-  and Claude's last line comes after `Stop`). `kb1.rs` then reads `kb.db`: a Claude session's
-  item, card and messages after one turn, with no byte of the account's email or a tool's
-  result in the file; a second turn appended; a compaction's summary with the next turn; a
-  resume in the same item; lines written while the daemon was down, and lines unread at a
-  live upgrade, found at the start; every message once at the end. A Codex session with what
-  its tools ran, across a resume. A reply written 800 ms after `Stop` read with no further
-  turn. A rewind doubling nothing and keeping its rows. OpenCode's card. A profile's secret and a token redacted in what was typed, run and answered,
-  in the title and the card, with the transcript found in the profile's own folder. In the daemon (`kb/sessions/tests.rs`): the read from a cursor, a shorter
-  file, another file, a cut and regrown one, a file longer than a read.
-- **The golden set, `make kb-eval`** (built, KB1.6: `crates/ptyro-daemon/src/kb/golden.rs`):
-  a made-up corpus of 300 items of every kind and two profiles, and 62 questions, each with
-  the addresses that must be among the first five and those that must never appear (the other
-  profile's, a forgotten one, what a filter rules out). It reports recall at 5 and the mean
-  reciprocal rank, by words alone and with meaning (the synthetic model in CI; `make
-  kb-eval-real` with the real one). The numbers are committed; CI fails when one drops by
-  more than two points. Every ranking change in §25.8 is made against it.
-  - **Where and how**: a test of the daemon (`kb::golden::the_golden_set`, so `make test`
-    and CI run it; `make kb-eval` runs it alone and prints, `KB_EVAL_VERBOSE=1` every
-    question with its first five). Each item goes through `Daemon::kb_ingest` (the gate,
-    redaction, the cutters, the write, the embed step) and each question through
-    `Daemon::kb_search`: nothing is mocked but the model. About a second.
+- **Parsers** (`crates/ptyro-agents/src/transcript/tests.rs`): real transcripts of the pinned
+  agents as fixtures (`crates/ptyro-agents/tests/fixtures/`), with the parts expected of each,
+  what is never taken (the account's email, the prompt's repeats, thinking, results, wrappers, side
+  chains), and every fixture read in two pieces at any cut against the whole.
+- **The way in never panics** (`make fuzz-smoke`, target `kb`; `fuzz/fuzz_targets/kb.rs`, one
+  target for all of it): on any bytes the readers stop at a whole line's end, and two pieces at any
+  cut say what the whole says; redaction, the never list, the cutters and the plan hold; no chunk
+  passes 2,000 characters, a cutter loses nothing but white space, and the same source gives the
+  same plan.
+- **Idempotence** (a property test, `crates/ptyro-store/src/kb/tests.rs`): ingesting any source
+  twice, or in pieces at any cut points, gives the same rows as ingesting it once.
+- **Redaction** (`crates/ptyro-core/src/kb/redact/tests.rs`): a corpus of made-up credentials in
+  every shape of §25.7, in prose, JSON, YAML, shell and code, none of which survives; and **the
+  look-alikes that must stay** (a git SHA, a SHA-256, a UUID, inline base64 data, "the bearer of",
+  `token = get_token()`, `max_tokens=4096`, `password: &str`, `$TOKEN`, a long test name).
+- **Forgetting** (`forgetting_leaves_no_byte_of_the_text`): after `forget` and a checkpoint, the
+  item's text, heading, title and files are found nowhere in the bytes of any file in the folder,
+  and a write of the URI afterwards is refused.
+- **Private, and the wall** (`crates/ptyro/tests/kb1.rs`, `kb_wall.rs`, `kb_machines.rs`): no row
+  and no byte of a private session across a restart, a resume, a daemon restart and a live upgrade;
+  a session of profile A calls every tool and every filter and never sees an item of profile B, on
+  this machine and through a link, whatever its client says it is.
+- **Search** (`crates/ptyro-store/src/kb/search/tests.rs`): every filter by words and by meaning,
+  which must agree; the wall when a vector's own columns are wrong; no typed text is an FTS5 syntax
+  error.
+- **Comments** (`crates/ptyro-core/src/kb/comments/tests.rs`): each language family with its traps,
+  and 10 MB of each shape that could make the scan quadratic.
+- **End to end** (`crates/ptyro/tests/kb1.rs` to `kb5.rs`, `kb6_github.rs`, with the fake agents,
+  no real agent installed): the fake Claude and Codex keep a transcript as the real ones do
+  (`PTYRO_FAKE_TRANSCRIPT=1`, `crates/ptyro-testkit/src/fake_transcript.rs`: the lines a reader must
+  not take are in it, and Claude's last line comes after `Stop`). The clients' own:
+  `crates/ptyro-tui/src/library/tests.rs`, `web/test/library.mjs`, `web_e2e`.
+- **Against the real agents** (`make verify-kb`, a few cents): the hooks, the transcripts and
+  ptyro's own reader over them, that each is handed the tools, and what is offered at a prompt
+  **[verified 2026-11-19 and 2026-11-20, Claude Code 2.1.329, Codex 0.167.1]**.
+- **At size**: `make spike-kb` (`CHUNKS=1000000` for the larger run), `make spike-kb-comments`
+  (the comment table over any folder), `make bench-kb-redact`, `make bench-kb-offer`.
+- **The golden set, `make kb-eval`** (`crates/ptyro-daemon/src/kb/golden.rs`; `make test` and CI run
+  it too; `KB_EVAL_VERBOSE=1` shows every question with its first five): a made-up corpus of 300
+  items of every kind and two profiles, and 62 questions, each with the addresses that must be
+  among the first five and those that must never appear. It reports recall at 5 and the mean
+  reciprocal rank, by words alone and with meaning. The numbers are committed, and the run fails
+  when one drops by more than two points. **Every ranking change in §25.8 is made against it.**
+  - Each item goes through `Daemon::kb_ingest` and each question through `Daemon::kb_search`:
+    nothing is mocked but the model. It is a test of the daemon because only there do the gate,
+    redaction, the cutters, the embed step and the ranking meet. About a second.
   - **The corpus** is made from 30 topics, each with two telling words, three words that
     mean it and are nowhere in the corpus, and three sentences (what was asked, what was
     done, what was decided). A topic is seven items: a session (card, messages, a tool), a
@@ -12599,97 +12519,40 @@ table; the benches of §18.3 the rest):
   - **The questions**: 30 by a topic's two words (the note must be among the first five; for
     a forgotten note, the document, and the note never); 16 in the words that mean a topic
     (found by meaning or not at all); 9 from behind the wall (the commit is found, nothing of
-    the other profile is, in either file); 8 with a filter (`kind:`, `since:`, `before:`,
+    the other profile is); 7 with a filter (`kind:`, `since:`, `before:`,
     `wrote:`, `file:`), each with what the filter must keep out.
   - **The synthetic model** puts a topic's words, and the words that mean it, along one axis
     of 31, with a little noise. It is the best case for meaning: what it proves is the
     plumbing and the ranking, not the model.
   - **The committed numbers** (2026-11-19, `COMMITTED` in `golden.rs`): **with meaning, recall
-    at 5 1.000 and mean reciprocal rank 0.761; by words alone 0.746 and 0.576.** By words
-    every question that words can answer is answered (47 of 63). A never row fails the run
-    whatever the numbers.
-  - **`make kb-eval-real`** copies `potion-base-8M` from where it already is
-    (`PTYRO_KB_EVAL_MODEL`, by default ptyro's own data folder), runs the same questions and
-    prints the same two lines. It downloads nothing, says so when the model isn't there, and
-    gates nothing: its numbers are the model's. **Not run: the model was not on the machine
-    this was built on [unverified].**
-- **Search** (built, KB1.5). In `ptyro-core`: the query's new words; the ranking by kind, age
-  and place; two hits an item and neighbours as one. In `ptyro-meaning`: the fusion of
-  several lists; eight sums against one for every length. In `ptyro-store`
-  (`kb/search/tests.rs`): what words find and mark, a heading's weight; **every filter by
-  words and by meaning, which must agree**; the wall when a vector's own columns are wrong; a
-  forgotten item from its tombstone on, before its chunks are gone, and that no vector is
-  made for it; the cap on a word most chunks hold; the vectors' upkeep (a changed chunk, an
-  item that changes hands); and **a property test that no typed text is an FTS5 syntax
-  error**. In the daemon (`kb/search/tests.rs`): one search with its order,
-  its addresses and each opening; every filter of the query and of the caller; the wall for
-  `profile`, `workspace` and `all`, the caller's own session, in search, read and
-  history; a forgotten item; by words alone and why (off, the model not here), `by:meaning`
-  refused, the knowledge base off; an address with its neighbours, a stale one,
-  a handle; the history's pages.
-- **The commands, the switches and retention** (built, KB1.7 and KB1.11). In `ptyro-protocol`:
-  every message each way round, and as a page writes them. In the daemon
-  (`kb/requests/tests.rs`): the requests with names and addresses, `here` in each form,
-  forgetting (asked first, then for good, nothing named), each switch at the
-  gate with its reason, `kb.max_file`, the status on and off, a retention pass. In `kb1.rs`,
-  through the real CLI and a real daemon: a fake Claude session's turn found by `recall` (the
-  line, `--json`, the filters as flags and in the query, nothing found, by meaning while it
-  is off), read by `kb show`, listed by `kb recent` and `kb`, forgotten by `kb forget` (refused
-  with nobody to ask; then no byte of its words in the file, and its next turn not kept);
-  **each switch keeping a session out** (`[agents.codex] kb = false`, a repository's
-  `[knowledge] enabled = false`, `kb.sessions`, `kb.enabled`, each set while the daemon runs)
-  with what `ptyro kb` says of it; **retention** deleting a session of 40 days ago when
-  `kb.retain_days` is set and leaving a newer one and a document; and **the wall**: a fake
-  agent of another profile runs `ptyro recall`, `kb show`, `kb recent` and `kb forget` in its
-  own session and finds, reads, lists and forgets nothing, while one of the same profile
-  finds it (and still can't forget). In the browser (`web_e2e`, `library`): the page lists a
-  kept session, finds it, opens it and forgets it.
-- **`make spike-kb`** (KB0.1, built: `crates/ptyro-store/examples/kb_spike.rs`; `CHUNKS=1000000`
-  for the larger run): 500k and 1M synthetic chunks, the search's cost by words, by meaning
-  with each filter, each fallback of §25.8 with its recall, the merged search, **the same
-  through the search as built** (KB1.5: `KbDb`'s lists, the fusion, the ranking), the file's
-  size by part, an ingest, and a forget with a look through the file's bytes for what was
-  forgotten. **`make spike-kb-comments`** (KB0.4): the comment table over any folder, with
-  counts by rule and a sample of each. **`make verify-kb`**: against the real
-  agents, that each is handed the tools and that a real transcript parses: ptyro's own reader
-  is run over the transcripts the turns leave **[verified 2026-11-19, Claude Code 2.1.329,
-  Codex 0.167.1]**.
-- **Offered at a prompt (KB5, built).** `ptyro_core::kb::offer::tests` (which prompt asks for
-  anything, the telling words, the search's expression, the cap whatever the titles hold, a
-  title that tries to close the fence); `kb/offer/tests.rs` (one pointer an item, never one
-  seen, never its own, two words are not enough by words); **the golden set's prompts**
-  (`golden.rs` `prompts`, in `make kb-eval`): each of the 30 topics asked again as it was
-  asked and asked about loosely, which must be offered that topic's items only, never over
-  the wall, never a forgotten note, a shell or a source file, and 12 prompts that must be
-  offered nothing (too short, a slash command, ptyro's own message, everyday requests, one
-  telling word of a topic among words that are nowhere). Committed: 1.000 of the prompts
-  that ask are offered something, by words (the 30 asked again; the 30 loose ones are
-  offered nothing by words, which is asserted) and with meaning (all 60). `kb5.rs`, with the
-  fake agents running the prompt's hook and keeping its answer as the real ones do: nothing
-  while `kb.inject` is as it comes; on, a fenced pointer within the cap that `recall_read`
-  opens; never twice; the floor; the wall; a private session; Codex as Claude; the trace in
-  `ptyro kb` and its going when the item is forgotten; that the asking session's item holds
-  none of what was offered; `[agents.X] kb = false` and `kb.tools = false`. **`make
-  bench-kb-offer`**: the search's time at size. **`make verify-kb ARGS=--offer`** and
-  **`ARGS=--offer-built`**: the real agents (above).
+    at 5 1.000 and mean reciprocal rank 0.761; by words alone 0.746 and 0.576.** By words every
+    question that words can answer is answered (46 of 62; the committed 0.746 is 47 of 63, from
+    when a question about a chat was among them). What costs rank: a session's card and a note an
+    agent wrote weigh the same, and the card, found both ways, comes first. A never row fails the
+    run whatever the numbers.
+  - **The prompts** (§25.9's floor): 60 that must be offered their own topic's items and nothing
+    else (each topic asked again as it was asked, and asked about loosely), 12 that must be offered
+    nothing (too short, a slash command, ptyro's own message, everyday requests, one telling word
+    among words that are nowhere). Committed: 1.000 of those that ask, by words (the 30 asked
+    again; the loose ones are offered nothing by words, which is asserted) and with meaning (all
+    60).
+  - **`make kb-eval-real`** runs the same questions with `potion-base-8M` from where it already is
+    (`PTYRO_KB_EVAL_MODEL`, by default ptyro's own data folder). It downloads nothing, says so when
+    the model isn't there, and gates only the never rows: its numbers are the model's. **Not run
+    [unverified].**
 
 ### 25.17 Order of building
 
-ROADMAP KB has the tasks. In short: **KB0** the spikes; **KB1** the store, the way in,
-redaction, live agent sessions, the merged search, the Library, `recall` and `recall_read`, the
-golden set; **KB2** notes and `remember`; **KB3** `ptyro ingest`, projects by themselves, the
-four tiers, commits, the history backfill; **KB4** shells; **KB5** pointers offered at the
-prompt. Each is useful without the next.
+ROADMAP KB has the tasks, KB0 (the spikes) to KB6 (the lens, placement, GitHub accounts), all
+built.
 
 ### 25.18 Not here, unverified, and open
 
-**Open, for the owner:** nothing. The four questions asked here on 2026-11-19 were answered
-the same day (§25.1): the defaults stand, a private session is in KB1 (§25.7a), the names
-stand, and notes stay in ptyro's data folder.
+**Open, for the owner:** nothing.
 
-**Unverified** (each belongs to the task that needs it):
+**Unverified:**
 - OpenCode's MCP configuration and how to read its sessions: read from its docs only (§20.4),
-  which no longer match what §8.6 was built from; nothing run (after KB1).
+  which no longer match what §8.6 was built from; nothing run.
 - What a rewind leaves in Claude's transcript, and what a compaction leaves in Codex's rollout
   (§25.6.1): neither could be made without the agents' TUIs.
 - **The one-bit sketch's recall on the real model** (§25.8): measured on the synthetic one
@@ -12697,20 +12560,18 @@ stand, and notes stay in ptyro's data folder.
   arithmetic whatever the vectors hold.) `sqlite-vec`'s state, which nothing needs yet.
 - How large `kb.db` is with real text: §25.4's sizes are for made-up chunks of assumed lengths.
 - The 0.3 cosine floor, set on the synthetic model (§21.11), and every weight of §25.8.
-- ~~A `UserPromptSubmit` hook's added context on Claude and Codex (KB5).~~ Verified
-  2026-11-20 on both (§25 "As built", KB5). Still unverified there: **what the agents'
-  terminals show of it**, and **whether what is offered helps more than it distracts on real
-  work**: the golden set says the floor is quiet on made-up prompts, the two real turns say
-  a model uses a pointer when told to, and nothing measured says an agent is better for it
-  unprompted. That is why it is off as it comes.
+- What the agents' terminals show of what is offered at a prompt (§25.9), and **whether it helps
+  more than it distracts on real work**: the golden set says the floor is quiet on made-up
+  prompts, the two real turns say a model uses a pointer when told to, and nothing measured says
+  an agent is better for it unprompted. That is why it is off as it comes.
 - Whether a resumed conversation keeps its id in *every* version: it does in Claude Code 2.1.329
-  and Codex 0.167.1 (KB0.2); `make verify-kb` says so again for a new one.
+  and Codex 0.167.1; `make verify-kb` says so again for a new one.
 
 **Not here** (later, each with its own decision):
 - **A digest pass**: a model turns finished sessions into notes and checks notes against each
   other (orphans, contradictions, stale claims). Allowed by the owner for later; it would run
-  visibly on the profile's own account (once planned as a chat; chats were removed 2026-12-08),
-  never silently (R-KB-12, §1.2, §21.9).
+  visibly on the profile's own account, never silently (R-KB-12, §1.2, §21.9). (A Home brief,
+  §26.13, does put a model's summary of a live session in its item.)
 - **More kinds of source:** web pages, PDFs and Office files, issues and pull requests, mail.
 - **Code by meaning:** a code-trained embedding model (§25.8).
 - **Sub-agents' transcripts**, and tool results as a searchable tier.
