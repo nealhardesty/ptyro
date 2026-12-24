@@ -3,8 +3,6 @@
 //! dormant sessions and resume across daemon restarts, hibernation, usage meters, notifications
 //! with signed approve links, self reports, and the TUI's `a` / `p`.
 
-use std::path::PathBuf;
-use std::process::Output;
 use std::time::{Duration, Instant};
 
 use ptyro_client::Client;
@@ -13,15 +11,11 @@ use ptyro_core::session::{ProcessState, SessionInfo, SpawnSpec};
 use ptyro_core::status::{AgentStatus, AttentionKind, Confidence, SignalSource};
 use ptyro_protocol::{ClientMsg, Reply, Request};
 use ptyro_testkit::TempDaemon;
-use ptyro_testkit::headless::{Report, Script};
 
-const BIN: &str = env!("CARGO_BIN_EXE_ptyro");
+mod common;
+use common::{BIN, Drive, World, get, run};
+
 const WAIT: Duration = Duration::from_secs(15);
-
-struct World {
-    home: tempfile::TempDir,
-    d: TempDaemon,
-}
 
 /// Every adapter's agent is the fake agent in that adapter's mode.
 fn agents_config(extra: &str) -> String {
@@ -50,14 +44,6 @@ impl World {
         Self { home, d }
     }
 
-    fn home(&self) -> PathBuf {
-        ptyro_core::os::canonicalize(self.home.path()).unwrap()
-    }
-
-    fn cli(&self, args: &[&str]) -> Output {
-        self.d.cmd().args(args).env("HOME", self.home()).current_dir(self.home()).output().unwrap()
-    }
-
     fn ok(&self, args: &[&str]) -> String {
         let out = self.cli(args);
         assert!(
@@ -67,19 +53,6 @@ impl World {
             String::from_utf8_lossy(&out.stderr)
         );
         format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
-    }
-
-    fn tui(&self, args: &[&str]) -> Script {
-        let mut argv = vec![BIN.to_owned()];
-        argv.extend(args.iter().map(|a| (*a).to_owned()));
-        let mut s = Script::new(argv)
-            .size(110, 24)
-            .timeout(8.0)
-            .env("HOME", &self.home().to_string_lossy());
-        for (k, v) in self.d.env() {
-            s = s.env(&k, &v);
-        }
-        s
     }
 }
 
@@ -93,13 +66,6 @@ async fn agent(c: &Client, name: &str, agent: &str, prompt: Option<&str>) -> Ses
         ..SpawnSpec::default()
     };
     match c.request(Request::Spawn { spec }).await.expect("spawn") {
-        Reply::Session { info } => info,
-        other => panic!("{other:?}"),
-    }
-}
-
-async fn get(c: &Client, name: &str) -> SessionInfo {
-    match c.request(Request::Get { addr: name.into() }).await.unwrap() {
         Reply::Session { info } => info,
         other => panic!("{other:?}"),
     }
@@ -816,10 +782,6 @@ async fn approve_links_refuse_a_public_address() {
     let _c = w.d.client().await.unwrap();
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_err(), "it listened on 0.0.0.0");
-}
-
-async fn run(s: Script) -> Report {
-    ptyro_testkit::headless::run(s).await.expect("headless run")
 }
 
 #[tokio::test]

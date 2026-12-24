@@ -4,8 +4,7 @@
 //! replay, history deeper than the in-memory scrollback, dormant screens after a restart), frame
 //! compression and the health metrics.
 
-use std::path::PathBuf;
-use std::process::{Output, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use ptyro_client::{Client, ConnectOptions};
@@ -13,14 +12,11 @@ use ptyro_protocol::{ClientKind, Reply, Request, ScreenFormat};
 use ptyro_testkit::TempDaemon;
 use serde_json::Value;
 
-const BIN: &str = env!("CARGO_BIN_EXE_ptyro");
+mod common;
+use common::{BIN, Drive, World};
+
 const WAIT: Duration = Duration::from_secs(30);
 const TICKER: &str = "i=0; while :; do i=$((i+1)); echo tick $i; sleep 0.1; done";
-
-struct World {
-    home: tempfile::TempDir,
-    d: TempDaemon,
-}
 
 impl World {
     fn new(extra: &str) -> Self {
@@ -39,44 +35,8 @@ impl World {
         Self { home, d }
     }
 
-    fn home(&self) -> PathBuf {
-        ptyro_core::os::canonicalize(self.home.path()).unwrap()
-    }
-
-    fn cli(&self, args: &[&str]) -> Output {
-        self.d.cmd().args(args).env("HOME", self.home()).current_dir(self.home()).output().unwrap()
-    }
-
-    fn ok(&self, args: &[&str]) -> String {
-        let out = self.cli(args);
-        assert!(
-            out.status.success(),
-            "ptyro {args:?}: {}{}",
-            String::from_utf8_lossy(&out.stdout),
-            String::from_utf8_lossy(&out.stderr)
-        );
-        String::from_utf8_lossy(&out.stdout).into_owned()
-    }
-
-    fn json(&self, args: &[&str]) -> Value {
-        let out = self.ok(args);
-        serde_json::from_str(&out).unwrap_or_else(|e| panic!("ptyro {args:?}: {e}\n{out}"))
-    }
-
     fn status(&self) -> Value {
         self.json(&["daemon", "status", "--json"])
-    }
-
-    fn wait_screen(&self, s: &str, needle: &str) -> String {
-        let deadline = Instant::now() + WAIT;
-        loop {
-            let t = self.ok(&["read", s]);
-            if t.contains(needle) {
-                return t;
-            }
-            assert!(Instant::now() < deadline, "{s} never showed {needle:?}:\n{t}");
-            std::thread::sleep(Duration::from_millis(100));
-        }
     }
 
     /// The highest `tick N` on the ticker's screen.
@@ -132,12 +92,8 @@ fn done_when_an_upgrade_mid_turn_is_invisible() {
 
     let up = w.json(&["daemon", "upgrade", "--json"]);
     assert_eq!(up["rolled_back"], false, "{up}");
-    // Unix re-execs in place; Windows hands over to a new process (SPEC §4.5).
-    if cfg!(windows) {
-        assert_ne!(up["pid"], before["pid"], "a new daemon process took over");
-    } else {
-        assert_eq!(up["pid"], before["pid"], "re-exec keeps the pid");
-    }
+    // It re-execs in place (SPEC §4.5).
+    assert_eq!(up["pid"], before["pid"], "re-exec keeps the pid");
     assert_eq!(up["sessions"], 3);
 
     let after = w.status();
@@ -179,11 +135,7 @@ fn done_when_an_upgrade_mid_turn_is_invisible() {
     }
     // A second upgrade works from an upgraded daemon.
     let up2 = w.json(&["daemon", "upgrade", "--json"]);
-    if cfg!(windows) {
-        assert_ne!(up2["pid"], up["pid"]);
-    } else {
-        assert_eq!(up2["pid"], before["pid"]);
-    }
+    assert_eq!(up2["pid"], before["pid"]);
     assert_eq!(w.status()["generation"], 2);
 }
 

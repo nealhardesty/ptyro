@@ -4,7 +4,6 @@
 //! leaks in.
 
 use std::path::{Path, PathBuf};
-use std::process::Output;
 use std::time::{Duration, Instant};
 
 use ptyro_client::Client;
@@ -14,15 +13,12 @@ use ptyro_core::model::{RemoveOpts, WorktreeInfo, WorktreeSpec, WorktreeState};
 use ptyro_core::session::{SessionInfo, SpawnSpec};
 use ptyro_protocol::{Reply, Request};
 use ptyro_testkit::TempDaemon;
-use ptyro_testkit::headless::{Report, Script};
+use ptyro_testkit::headless::Script;
 
-const BIN: &str = env!("CARGO_BIN_EXE_ptyro");
+mod common;
+use common::{BIN, Drive, World, run};
+
 const WAIT: Duration = Duration::from_secs(15);
-
-struct World {
-    home: tempfile::TempDir,
-    d: TempDaemon,
-}
 
 impl World {
     fn new(config: &str) -> Self {
@@ -47,24 +43,6 @@ impl World {
         Self { home, d }
     }
 
-    fn home(&self) -> PathBuf {
-        ptyro_core::os::canonicalize(self.home.path()).unwrap()
-    }
-
-    fn git(&self, dir: &Path, args: &[&str]) -> String {
-        let out = std::process::Command::new("git")
-            .arg("-C")
-            .arg(dir)
-            .args(args)
-            .env("HOME", self.home())
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env_remove("GIT_DIR")
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
-        String::from_utf8_lossy(&out.stdout).into_owned()
-    }
-
     /// A repo cloned from a bare "remote", with one pushed commit.
     fn repo(&self, name: &str, files: &[(&str, &str)]) -> PathBuf {
         let h = self.home();
@@ -82,10 +60,6 @@ impl World {
         self.git(&root, &["push", "-q", "origin", "main"]);
         self.git(&root, &["remote", "set-head", "origin", "main"]);
         root
-    }
-
-    fn cli(&self, args: &[&str]) -> Output {
-        self.d.cmd().args(args).env("HOME", self.home()).current_dir(self.home()).output().unwrap()
     }
 
     /// The TUI, inside the headless emulator.
@@ -181,7 +155,7 @@ copy = ["config/local.yml"]
 share = ["node_modules"]
 
 [scripts]
-# POSIX shell lines: bash everywhere (Git Bash on Windows, where `auto` would be PowerShell).
+# POSIX shell lines: bash everywhere.
 shell = "bash"
 setup = "echo setup-ran port=$PTYRO_PORT name=$PTYRO_WORKTREE_NAME conductor=$CONDUCTOR_WORKSPACE_NAME > setup.out"
 
@@ -564,12 +538,7 @@ async fn profiles_pins_guards_and_environments() {
         &w.d,
         &c,
         &s.name,
-        // (Windows: a path with `\\` is quoted for the shell git runs it in.)
-        &if cfg!(windows) {
-            format!("ssh=ssh -i '{}' -o IdentitiesOnly=yes", h.join(".ssh/id_me").display())
-        } else {
-            format!("ssh=ssh -i {}/.ssh/id_me -o IdentitiesOnly=yes", h.display())
-        },
+        &format!("ssh=ssh -i {}/.ssh/id_me -o IdentitiesOnly=yes", h.display()),
     )
     .await;
 
@@ -839,17 +808,11 @@ async fn removals_ask_first_and_project_rm_can_let_sessions_go() {
     assert_eq!(info.name, free);
 }
 
-async fn run(s: Script) -> Report {
-    ptyro_testkit::headless::run(s).await.expect("headless run")
-}
-
 #[tokio::test]
 async fn tui_wizard_fast_path_trusts_sets_up_and_follows_the_agent() {
-    // (A Windows path starts with its drive: `C:/…/proj` is `**/proj` there.)
-    let pin = if cfg!(windows) { "**/proj" } else { "/**/proj" };
-    let w = World::new(&format!(
-        "[worktrees]\nfetch = false\n[profiles.work]\nlabel = \"wrk\"\ncolor = \"blue\"\nmatch = {{ paths = [\"{pin}\"] }}\n",
-    ));
+    let w = World::new(
+        "[worktrees]\nfetch = false\n[profiles.work]\nlabel = \"wrk\"\ncolor = \"blue\"\nmatch = { paths = [\"/**/proj\"] }\n",
+    );
     let root =
         w.repo("proj", &[(".ptyro.toml", "[scripts]\nsetup = \"echo setup-ran; sleep 1\"\n")]);
     w.ok(&["project", "add", root.to_str().unwrap()]);
@@ -875,8 +838,7 @@ async fn tui_wizard_fast_path_trusts_sets_up_and_follows_the_agent() {
         .send(2.4, "\\r")
         .snapshot(3.4)
         .send(3.6, "y")
-        // Setup runs, then the pane follows the agent: as long as that takes (a cold PowerShell
-        // on a loaded Windows runner overran a fixed 6.5 s).
+        // Setup runs, then the pane follows the agent: as long as that takes.
         .until("profile=work")
         .timeout(40.0))
     .await;
@@ -1107,7 +1069,6 @@ async fn scripts_run_in_their_shell_and_crlf_scripts_are_found() {
         size: None,
     };
     let Reply::Session { info } = c.request(run("which")).await.unwrap() else { panic!() };
-    // Git Bash by its full path on Windows (SPEC §8.7).
     let shell = std::path::Path::new(&info.argv[0]).file_stem().unwrap().to_string_lossy();
     assert_eq!((shell.as_ref(), info.argv[1].as_str()), ("bash", "-c"), "[scripts] shell = bash");
     screen_with(&w.d, &c, &info.name, "bash-says-yes").await;
