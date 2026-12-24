@@ -8170,8 +8170,9 @@ agent sessions, the documents, comments, file names and commits of your projects
 and (if you want) shell commands. You search it from the CLI, the TUI and the web; your agents
 search it through three tools. It runs out of the box, on this computer only, with no model call
 at ingest, no vector database and no graph. The ideas and what other products do are RESEARCH
-section I and R-KB-01…13; the tasks are ROADMAP KB0…KB6. (The list "As built" that ROADMAP cites
-here is folded into the subsections it was about.)
+section I and R-KB-01…13; the tasks are ROADMAP KB0…KB6. (The lists "As built" that
+`docs/roadmap-archive.md` cites here, in §22 and in §23 are folded into the subsections they were
+about.)
 
 ### 25.1 Decided by the owner (2026-11-19)
 
@@ -9068,8 +9069,9 @@ Redaction runs inside the ingest function, before chunking, so no source can ski
     is.
   - **Cost** [measured 2026-11-19, `make bench-kb-redact`, an M4 Pro]: 4.7 ms for 1 MiB of
     ordinary text and code (63 ms in a debug build).
-  - The same redactor cleans what a brief, a standup, a second opinion and the Activity X-Ray
-    are made of and show (§26.12, §26.13), and a transcript shown to a paired device (§5.4a).
+  - The same redactor cleans what a brief, a standup and a second opinion are made of and show
+    (§26.13), and a transcript shown to a paired device (§5.4a). The Activity X-Ray (§26.12) gets
+    the built-in shapes only: neither the profile's exact secrets nor `kb.redact`.
 - **A file, a note or a commit with more than 25 hits is skipped whole**: it is probably a
   keystore or a fixture of credentials, and its path is named in `ptyro kb status`. **In a
   conversation the rule is each message's**: a turn with more than 25 hits is left out and the
@@ -10315,7 +10317,8 @@ transcript's tail, at no cost in tokens:
   with its `tool_result` by call id, and the subagents' own transcripts are merged in (Claude's
   `<conversation>/subagents/*.jsonl`, Antigravity's sibling `brain/<id>/…/transcript_full.jsonl`,
   strictly inside `brain/`; the newest 8 files, 512 KiB each), their entries marked with
-  `subagent`. At most 120 entries, each with the last 1.5 KiB of its output, redacted (§25.7).
+  `subagent`. At most 120 entries, each with up to 400 characters, on one line, from
+  the last 1.5 KiB of its output, redacted by §25.7's built-in shapes only.
   `ActivityXRay{session, available, reason?, counts, entries}`, filtered by `all`, `commands`,
   `files` or `attention`. A shell step shows the actual command (without its `cd` and environment),
   never the agent's description of it; a risky command (`git push`, `git reset --hard`, `gh pr
@@ -10354,7 +10357,8 @@ nothing else in reach (`crates/ptyro-daemon/src/briefs.rs`):
 - **When** (`[home] briefs = "auto"`): a substantive turn's end (two tool calls or more, 30 s or
   longer, or no brief yet); a session that becomes blocked; your return after 20 minutes away (only
   sessions active since); and when you ask (`HomeRefreshBrief`, TUI `S`, the web's button, `ptyro
-  home --refresh`). At most one in 20 s a session, two running at once.
+  home --refresh`). By itself at most one in 20 s a session (asked for by hand,
+  at once); two running at once.
 - **Guardrails**: it runs under the **session's own profile**, never another; never for a private or
   an unrecorded session (§25.7a); never for a session with nothing said or done yet (one blocked on
   the folder-trust prompt), so no model invents a goal that `kb.db` would keep; and not by itself
