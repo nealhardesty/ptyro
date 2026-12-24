@@ -445,7 +445,7 @@ export function switchScroll(id: string): boolean {
 }
 
 /// A frozen row as HTML spans, coloured as the terminal had it.
-function rowEl(doc: any, styles: Map<number, any>, runs: any[]): HTMLElement {
+function rowEl(styles: Map<number, any>, runs: any[]): HTMLElement {
   const line = h("div", { class: "sl" });
   for (const r of runs) {
     const st = styles.get(r.style) ?? {};
@@ -490,7 +490,7 @@ function scrollView(id: string): HTMLElement {
     const hits = q ? lines.filter((l) => l.text.toLowerCase().includes(q)) : [];
     const pre = h("div", { class: "scrollback" });
     for (const l of lines) {
-      const el = rowEl(doc, styles, l.r.runs);
+      const el = rowEl(styles, l.r.runs);
       if (q && l.text.toLowerCase().includes(q)) el.classList.add("hit");
       // (A conversation has its own rule over the live screen.)
       if (l.i === doc.history && (doc.source ?? "terminal") === "terminal") pre.append(h("div", { class: "sl-split" }, "── screen now ──"));
