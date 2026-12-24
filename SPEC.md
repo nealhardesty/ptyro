@@ -5875,7 +5875,7 @@ confine that.
 - `tracing` everywhere; daemon logs to `state/daemon.log` (daily rotation, 7 files). `PTYRO_LOG`
   (env-filter syntax) overrides level.
 - `ptyro daemon status`: uptime, sessions, clients, memory per session, frame stats.
-  **[built M8]** It shows the watchdog's health:
+  It shows the watchdog's health:
   - RSS, open fds, live tokio tasks, PTY readers;
   - event-loop lag (max and p99 of a 1 s tick over the last minute);
   - bytes read, frames sent, crashes;
@@ -5887,7 +5887,7 @@ confine that.
   are kept). A panic inside a session's emulator is caught: the report includes the bytes it
   choked on, and the session gets a fresh emulator, a notification and a redraw nudge, while the
   child keeps running.
-- `ptyro status --explain <s>`: the last 20 status signals and which one won.
+- `ptyro status --explain <s>`: the last 64 status signals (`EXPLAIN_KEEP`) and which one won.
 - `ptyro doctor` (§12.2).
 
 ### 18.2 Testing strategy **[decided]**
@@ -5898,20 +5898,18 @@ confine that.
 | Input encoding | table tests per mode (xterm/app-cursor/kitty flags) |
 | Protocol | round-trip tests msgpack/json; compatibility test decoding frames from the previous minor version (fixtures) |
 | Status engine | pure reducer tests: signal sequences → expected states; regression fixtures from real hook payloads |
-| Daemon integration | `ptyro-testkit` spawns a daemon with `PTYRO_HOME=tmpdir`, uses `ptyro-fake-agent` — a scriptable fake agent binary that emits OSC 7501, calls `ptyro hook`, asks fake permission prompts, prints colours, uses alt screen — so status/attach tests never need real agents or network |
+| Daemon integration | `ptyro-testkit` spawns a daemon with `PTYRO_HOME=tmpdir`, uses the fake agent — ptyro's hidden `fake-agent` subcommand, scriptable, which emits OSC 7501, calls `ptyro hook`, asks fake permission prompts, prints colours, uses alt screen — so status/attach tests never need real agents or network |
 | Git | temp repos; worktree create/remove safety matrix (dirty, untracked, unpushed, stash, locked) |
-| End-to-end | scripted TUI runs in a headless PTY (the testkit attaches a client, sends keys, asserts on cell cache). **Built in M1:** `ptyro-headless` (dev tool in `ptyro-testkit`) runs a program, even the ptyro TUI itself, inside the emulator with timed `--send`/`--resize`/`--snapshot`/`--expect`/`--record`; `make smoke` runs it in CI. `crates/ptyro/tests/e2e.rs` drives a real daemon in a temp `PTYRO_HOME` with the built-in fake agent. |
+| End-to-end | scripted TUI runs in a headless PTY (the testkit attaches a client, sends keys, asserts on cell cache). `ptyro-headless` (dev tool in `ptyro-testkit`) runs a program, even the ptyro TUI itself, inside the emulator with timed `--send`/`--resize`/`--snapshot`/`--expect`/`--record`; `make smoke` runs it in CI. `crates/ptyro/tests/e2e.rs` drives a real daemon in a temp `PTYRO_HOME` with the built-in fake agent. |
 | Manual compatibility matrix | `docs/compat.md`: Claude Code, Codex, OpenCode, nvim, vim, htop/btop, less, fzf, lazygit, tig, bash/zsh/fish readline, `vttest` sections — checked per release in Ghostty, kitty, WezTerm, Alacritty, iTerm2, Terminal.app, and inside tmux |
 
-**The fake agent behaves as the real ones do where ptyro looks [2026-11-07, the flakes task]:**
+**The fake agent behaves as the real ones do where ptyro looks:**
 - As Claude does, the fake Claude empties its input box when it takes a prompt (the prompt
   moves up into the conversation), and draws what it took itself: its terminal doesn't echo,
   as Claude's raw one doesn't, so a line typed ahead while it works can't land where the box is
-  redrawn. It used to leave the prompt in the box, so ptyro's WIN8 check ("this very prompt
-  still sits there unsent", §8.2) saw it unsent while a slow hook still left the status idle,
-  and pressed Enter again; the permission dialog that came next took that Enter as "no". This
-  was the `send --wait` flake of ROADMAP WIN13 (m5 on macOS: "a1 isn't waiting on a prompt",
-  "a1 matched answer: no"). The product's guard against it is in §8.2.
+  redrawn. A fake that leaves the prompt in the box makes ptyro's check ("this very prompt still
+  sits there unsent", §8.2) press Enter again while a slow hook still leaves the status idle, and
+  the permission dialog that comes next takes that Enter as "no" (the `send --wait` flake, 2026-11-07).
 - So the fake Claude never shows a typed-but-unsent draft: a dropped Enter on Claude's box
   isn't modelled (Codex's is, `PTYRO_FAKE_DROP_FIRST_ENTER`). A test that needs one would draw
   the draft from a raw-mode reader.
@@ -5927,11 +5925,8 @@ confine that.
 - A test that asserts which source a status came from first waits for the agent's first
   reliable word: before it, the output heuristic may guess "working" from start-up output (§9.3).
 
-CI: GitHub Actions on Linux + macOS runs `make check` (fmt-check, clippy `-D warnings`, tests,
-spike smoke) plus cargo-deny (`deny.toml`: licenses, advisories, bans, sources); release artifacts
-are built on tags later. CI only ever calls make targets.
+CI runs on GitHub Actions (below) and only ever calls make targets.
 
-**[built WIN13]**
 - **The flake budget.** `make test` runs every test binary through `ptyro-flaky` (a binary in
   `ptyro-testkit`): it builds the tests (`cargo test --no-run`, cargo's JSON names each binary
   and its package), runs each in its package's folder as cargo would, and runs any test that
@@ -5943,11 +5938,8 @@ are built on tags later. CI only ever calls make targets.
 - **Two tests at a time on macOS** (`RUST_TEST_THREADS=2`: its three-core runners ran m7's nine
   at once in 102 s and missed their windows, each alone 14 s). Stand-in programs on `PATH` (`gh`,
   `claude`, `ssh`, `tailscale`, an editor) go through `ptyro_testkit::program`, a `#!/bin/sh`
-  script. (CI's `windows` job, native tests in ConPTY, `make check-windows` and the debug
-  `ptyro.exe` shims went with the native Windows build on 2026-11-18; CI's `wsl` job stays.)
-
-**[built M8]**
-- **Fuzzing.** Ten targets live in `ptyro-testkit::fuzz`:
+  script. CI's `wsl` job runs the tests inside WSL.
+- **Fuzzing.** Eleven targets live in `ptyro-testkit::fuzz`:
   - `sniff`: the same findings however the reads are split;
   - `emulator`: random bytes, resizes and image round trips;
   - `protocol`: the decoder, with or without zstd;
@@ -5960,10 +5952,11 @@ are built on tags later. CI only ever calls make targets.
   - `hostjson`: arbitrary JSON as `Request`, `Reply`, `ClientMsg` and `ServerMsg` and the host
     API's parsing helpers;
   - `handoff`: arbitrary bytes as a live-upgrade image and as one session's compressed emulator;
-  - `parsers`: every config and project parser, and `names`.
+  - `parsers`: every config and project parser, and `names`;
+  - `kb`: the knowledge base's cutting, redaction, ignore globs and transcript readers.
 
   They're shared by two front ends. `ptyro-fuzz`, a stable-Rust mutation runner with seeds,
-  replay and saved crashes, runs 20 s per target in CI (`make fuzz-smoke`, about four minutes). `fuzz/` is a
+  replay and saved crashes, runs 20 s per target in CI (`make fuzz-smoke`). `fuzz/` is a
   cargo-fuzz crate (`make fuzz`, nightly). First long run (2026-10-21): 240 s per target, about
   1.05 billion runs, no crash.
 - **Benchmarks.** `make criterion` covers parse, frame build, scrollback, handoff image and TUI
@@ -5991,9 +5984,7 @@ are built on tags later. CI only ever calls make targets.
   won't run is removed by the script itself, with its completions. The installer is a release
   asset (in `SHA256SUMS` and the provenance), so the documented URL is
   `https://github.com/nealhardesty/ptyro/releases/latest/download/install.sh`, the installer of
-  the release it installs. (The two Windows zips and `scripts/install.ps1`, WIN3, were removed on
-  2026-11-18 with the native Windows build: releases from then on carry no Windows download, so an
-  old `ptyro.exe update` finds none.) Run by hand with `dry_run`, the workflow rehearses all of it on
+  the release it installs. Run by hand with `dry_run`, the workflow rehearses all of it on
   any branch and publishes nothing (`gate`'s tag checks and `publish` are skipped). Only then `publish` (the one job with a write token,
   in the `release` environment) writes `SHA256SUMS`, the bill of materials (`make sbom`,
   `scripts/sbom.py`: CycloneDX 1.5 from `Cargo.lock`, deterministic), release notes from
@@ -6022,8 +6013,9 @@ are built on tags later. CI only ever calls make targets.
   workspace entries in `Cargo.lock`; it refuses a version whose tag exists and never commits or tags.
 - **CI (`ci.yml`)** runs the same make targets on every push: `check` on the three platforms above
   (with Node installed and `PTYRO_REQUIRE_NODE=1`, so the web app's logic tests can't be skipped),
-  `msrv` (the oldest compiler `rust-version` claims), `fuzz-smoke`, `web`, `deny` (`make tools
-  deny`) and `installer`. `make check` is `fmt-check lint doc lock-check ratchet test smoke`:
+  `wsl`, `msrv` (the oldest compiler `rust-version` claims), `fuzz-smoke`, `web` (`make web-check
+  web-test`, then `make web-e2e`), `deny` (`make tools deny`: licences, advisories, bans, sources)
+  and `installer`. `make ci` runs it all here. `make check` is `fmt-check lint doc lock-check ratchet test smoke`:
   rustdoc warnings and an out-of-date `Cargo.lock` fail, and so does a crate gaining
   `unwrap()`/`expect()` in non-test code beyond `scripts/unwrap-baseline.txt` (`make ratchet`;
   the count only goes down).
@@ -6041,8 +6033,7 @@ are built on tags later. CI only ever calls make targets.
   live-upgrade image has a committed fixture (`PTYRO_UPDATE_FIXTURES=1` regenerates it, on
   purpose), and an upgrade begun during a slow launch waits for it (`tests/upgrade_race.rs`).
   Notification sinks that fail or hang don't hold up status and leak no secret into a log
-  (`tests/sinks.rs`); `land` waits for CI to exist and merges only what it checked
-  (`tests/land.rs`). The web app runs in a real
+  (`tests/sinks.rs`). The web app runs in a real
   headless Chrome driven from Node over the DevTools protocol, with no packages
   (`make web-e2e`, `web/test/e2e.mjs`, `tests/web_e2e.rs`; CI requires it).
 - **Docs are tested against the code.** `make parity` (every command has a row in
@@ -6069,7 +6060,7 @@ are built on tags later. CI only ever calls make targets.
 | Emulator parse (in-process, 200×50) | 140–200 MB/s plain lines; 80–100 MB/s SGR-heavy | Almost all of it is alacritty's parser; our side-channel sniffer skips to the next ESC byte and runs at ≈ 4.8 GB/s (it was 0.5 GB/s scanning byte by byte, about 20% of the cost). |
 | End-to-end through the PTY and daemon | 70–85 MB/s long lines; 20–28 MB/s 8-byte lines (≈ 3.6 M lines/s) | Line-heavy output is bound by per-line scrolling. A viewer barely changes it (rows are hashed only when a frame is built, SPEC §5.4). |
 | Idle CPU, 10 idle sessions | 0 ms per 10 s | Purely event-driven, no timers while idle. |
-| RSS | ≈ 24 B per cell of *used* scrollback (≈ 48 MB for 10k lines × 200 columns) | Idle short sessions are small; full 200-column scrollback is heavy. Compact scrollback is in M8.3. |
+| RSS | ≈ 24 B per cell of *used* scrollback (≈ 48 MB for 10k lines × 200 columns) | Idle short sessions are small; full 200-column scrollback is heavy. Hence the 5000-line default (§7.6). |
 
 **Measured, 2026-10-21 (M8, Linux x86_64, release):**
 
