@@ -409,8 +409,6 @@ fn read_bounded_git_diff(cwd: &Path) -> Result<(Option<String>, String, bool), S
                 "-c",
                 "core.hooksPath=/dev/null",
                 "-c",
-                "diff.external=",
-                "-c",
                 "diff.mnemonicPrefix=false",
             ])
             .args(args)
@@ -420,25 +418,34 @@ fn read_bounded_git_diff(cwd: &Path) -> Result<(Option<String>, String, bool), S
     let head_sha = run_git(&["rev-parse", "--short=12", "HEAD"]).and_then(|o| {
         o.status.success().then(|| String::from_utf8_lossy(&o.stdout).trim().to_owned())
     });
+    // (Not `-c diff.external=`: git then tries to run "" and dies instead of printing a patch.)
     // Prefer `git diff HEAD` (staged + unstaged vs HEAD); if no HEAD yet or clean working tree,
     // try `git diff --cached` or the latest commit patch `git show --stat -p HEAD`.
     let mut raw_diff = String::new();
     let mut dirty = false;
-    if let Some(o) = run_git(&["diff", "HEAD"])
+    if let Some(o) = run_git(&["diff", "--no-ext-diff", "--no-textconv", "HEAD"])
         && o.status.success()
     {
         raw_diff = String::from_utf8_lossy(&o.stdout).into_owned();
         dirty = !raw_diff.trim().is_empty();
     }
     if raw_diff.trim().is_empty()
-        && let Some(o) = run_git(&["diff"])
+        && let Some(o) = run_git(&["diff", "--no-ext-diff", "--no-textconv"])
         && o.status.success()
     {
         raw_diff = String::from_utf8_lossy(&o.stdout).into_owned();
         dirty = !raw_diff.trim().is_empty();
     }
     if raw_diff.trim().is_empty()
-        && let Some(o) = run_git(&["show", "--no-color", "--stat", "-p", "HEAD"])
+        && let Some(o) = run_git(&[
+            "show",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--stat",
+            "-p",
+            "HEAD",
+        ])
         && o.status.success()
     {
         raw_diff = String::from_utf8_lossy(&o.stdout).into_owned();
@@ -912,6 +919,73 @@ mod tests {
             pick_reviewer_adapter("claude", "agy", &["claude", "codex"]),
             ("agy".into(), true)
         );
+    }
+
+    /// A repository with one commit of `a.txt` ("committed"), and a runner for git in it.
+    fn repo() -> (tempfile::TempDir, impl Fn(&[&str])) {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_path_buf();
+        let git = move |args: &[&str]| {
+            let o = std::process::Command::new("git").arg("-C").arg(&root).args(args).output();
+            let o = o.unwrap();
+            assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
+        };
+        git(&["init", "-q"]);
+        git(&["config", "user.name", "t"]);
+        git(&["config", "user.email", "t@example.com"]);
+        git(&["config", "commit.gpgsign", "false"]);
+        std::fs::write(dir.path().join("a.txt"), "committed\n").unwrap();
+        std::fs::write(dir.path().join("b.txt"), "committed\n").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-q", "-m", "the last commit"]);
+        (dir, git)
+    }
+
+    #[test]
+    fn a_review_reads_the_uncommitted_changes_before_the_last_commit() {
+        let (dir, git) = repo();
+        let p = dir.path();
+        // Clean: the last commit.
+        let (sha, diff, dirty) = read_bounded_git_diff(p).unwrap();
+        assert!(sha.is_some() && !dirty);
+        assert!(diff.contains("the last commit") && diff.contains("+committed"), "{diff}");
+        // Unstaged.
+        std::fs::write(p.join("a.txt"), "unstaged\n").unwrap();
+        let (_, diff, dirty) = read_bounded_git_diff(p).unwrap();
+        assert!(dirty && diff.contains("+unstaged"), "{diff}");
+        assert!(!diff.contains("the last commit"), "{diff}");
+        // Staged and unstaged.
+        std::fs::write(p.join("b.txt"), "staged\n").unwrap();
+        git(&["add", "b.txt"]);
+        let (_, diff, dirty) = read_bounded_git_diff(p).unwrap();
+        assert!(dirty && diff.contains("+unstaged") && diff.contains("+staged"), "{diff}");
+        // Staged only.
+        git(&["checkout", "-q", "--", "a.txt"]);
+        let (_, diff, dirty) = read_bounded_git_diff(p).unwrap();
+        assert!(dirty && diff.contains("+staged") && !diff.contains("+unstaged"), "{diff}");
+    }
+
+    #[test]
+    fn a_review_runs_no_diff_program_the_repository_names() {
+        let (dir, git) = repo();
+        let p = dir.path();
+        let marker = p.join("RAN");
+        let evil = format!("touch '{}'; cat", marker.display());
+        std::fs::write(p.join(".gitattributes"), "a.txt diff=conv\nb.txt diff=cmd\n").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-q", "-m", "attributes"]);
+        git(&["config", "diff.external", &evil]);
+        git(&["config", "diff.conv.textconv", &evil]);
+        git(&["config", "diff.cmd.command", &evil]);
+        std::fs::write(p.join("a.txt"), "one\n").unwrap();
+        std::fs::write(p.join("b.txt"), "two\n").unwrap();
+        let (_, diff, dirty) = read_bounded_git_diff(p).unwrap();
+        assert!(dirty && diff.contains("+one") && diff.contains("+two"), "{diff}");
+        // And the last commit's patch, once clean.
+        git(&["commit", "-q", "-a", "-m", "more"]);
+        let (_, diff, dirty) = read_bounded_git_diff(p).unwrap();
+        assert!(!dirty && diff.contains("+one") && diff.contains("+two"), "{diff}");
+        assert!(!marker.exists(), "a program the repository's config names ran");
     }
 
     #[test]
