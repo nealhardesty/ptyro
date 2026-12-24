@@ -275,7 +275,7 @@ Not pinned by the snapshot yet; new fields may be added.
 - `ptyro setup --dry-run --json`, `ptyro install … --dry-run --json` → `{platform, entries: [{id, name,
   kind, label, state, ticked, picked, needed_by, action?, moves?, blocked, doc}]}`. `state` is
   `missing`, `installed`, `outdated`, `other` or `too_old`, and beside it, as the state has them, are
-  `version`, `path`, `latest`, `via` and `system`; `action` is `{via, command, admin, update,
+  `version`, `path`, `latest`, `via`, `system`, `prefix`, `store` and `min`; `action` is `{via, command, admin, update,
   after, moving?}`.
 - Without `--dry-run`, and for `ptyro update --json`: a line an event, tagged `event`: `elevating`
   (`ids`), `started` (`id, name, command, admin`), `line` (`id, text`), `done` (`id, version`),
