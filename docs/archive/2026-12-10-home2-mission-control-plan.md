@@ -1,6 +1,8 @@
+> **Archived, kept for its evidence** (2026-12-23): paths, line numbers and statuses are as they were when it was written.
+
 # HOME2 — Home Mission Control: Implementation-Level Plan
 
-> **Binding Design:** `AGY_BRAINSTORM.md` (locked in `2026-12-10`)
+> **Binding Design:** `docs/archive/AGY_BRAINSTORM.md` (locked in `2026-12-10`)
 > **Specification:** `SPEC.md` §26.11–§26.17
 > **Roadmap:** `ROADMAP.md`, section `HOME2` (`HOME2.1`–`HOME2.8`)
 > **Research:** `RESEARCH.md` `I1` (`willesq/orchestrator` 2026-12-10), `R-UX-50`…`R-UX-53`
