@@ -24,7 +24,7 @@ WEB_STRICT ?= 1
 
 .DEFAULT_GOAL := help
 .PHONY: help rust-install build release install install-release daemon-upgrade test fmt fmt-check lint deny doc check ci clean tools \
-        run try headless smoke fixture snapshots proptest-deep fuzz-smoke fuzz check-macos web web-test web-e2e web-check ratchet ratchet-update catalog-fixtures lock-check msrv sbom installer-check dist-check brew-check bench criterion latency soak compat dist changelog homebrew-formula bump sandbox sandbox-clean verify-claude verify-kb verify-shells spike-kb spike-kb-comments bench-kb-redact bench-kb-offer kb-eval kb-eval-real spike-wsl test-wsl tui-parity parity reset site-serve
+        run try headless smoke fixture snapshots proptest-deep fuzz-smoke fuzz check-macos web icons web-test web-e2e web-check ratchet ratchet-update catalog-fixtures lock-check msrv sbom installer-check dist-check brew-check bench criterion latency soak compat dist changelog homebrew-formula bump sandbox sandbox-clean verify-claude verify-kb verify-shells spike-kb spike-kb-comments bench-kb-redact bench-kb-offer kb-eval kb-eval-real spike-wsl test-wsl tui-parity parity reset site-serve
 
 help: ## List targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -59,7 +59,8 @@ install-release: ## Install the fully optimized build (what a release ships: slo
 # once, alone; passing then, it is a flake, named in the output, target/flakes.txt and CI's job
 # summary. More than FLAKE_BUDGET flakes, or a test failing twice, fails the run.
 FLAKE_BUDGET ?= 2
-# macOS runners have three cores: m7's nine tests at once took 102 s there, and missed windows.
+# macOS runners have three cores: nine tests of one end-to-end binary at once took 102 s there, and
+# missed their time windows.
 TEST_ENV = $(if $(filter Darwin,$(shell uname -s)),RUST_TEST_THREADS=2)
 
 test: ## Run all tests (every test binary runs; a failing test runs again once, and more than FLAKE_BUDGET=2 flakes fail the run)
@@ -105,7 +106,7 @@ msrv: ## Type-check the workspace with the oldest supported compiler (installs i
 
 check: fmt-check lint doc lock-check ratchet test smoke ## What CI's main job runs: fmt-check, lint, doc, lock-check, ratchet, test, smoke
 
-ci: check deny web-check web-e2e msrv fuzz-smoke installer-check ## Everything CI runs: check, deny, web-check, web-e2e, msrv, fuzz-smoke and installer-check
+ci: check deny web-check web-test web-e2e msrv fuzz-smoke installer-check ## What CI runs, on this machine: check, deny, web-check, web-test, web-e2e, msrv, fuzz-smoke and installer-check (only CI also runs test-wsl, on Windows, and brew-check, on macOS)
 
 tools: ## Install developer tools (cargo-deny)
 	$(CARGO) install --locked cargo-deny
@@ -179,7 +180,6 @@ fixture: build ## Record CMD's output to $(FIXTURES)/NAME.SIZE.ptylog (review + 
 snapshots: ## Accept golden snapshots: screens, CLI --json shapes, rc-file detection (review the git diff!)
 	INSTA_UPDATE=always $(CARGO) test -p ptyro-term --test golden
 	INSTA_UPDATE=always $(CARGO) test -p ptyro --test m5 json_shapes
-	INSTA_UPDATE=always $(CARGO) test -p ptyro --test m7 json_shapes
 	PTYRO_BLESS=1 $(CARGO) test -p ptyro-agents golden_rc_snippets
 	@git status --short crates/ptyro-term/tests/snapshots crates/ptyro/tests/snapshots crates/ptyro-agents/tests/fixtures/rc
 
