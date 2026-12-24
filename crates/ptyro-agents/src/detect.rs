@@ -52,11 +52,6 @@ impl Suggestion {
     }
 }
 
-/// `claude-work` → `work`, `cl_personal` → `personal`, `codexwork` → `codexwork`.
-pub fn profile_from_alias(alias: &str) -> String {
-    alias_suffix(alias).or_else(|| profile_name(alias)).unwrap_or_else(|| "default".into())
-}
-
 fn alias_suffix(alias: &str) -> Option<String> {
     for sep in ['-', '_', '.'] {
         if let Some((_, suffix)) = alias.split_once(sep)
@@ -438,9 +433,9 @@ mod tests {
         assert_eq!(get("personal").dirs["claude"], "~/.claude-me");
         assert_eq!(get("old").dirs["claude"], "~/.claude-old", "unreferenced dir");
         assert!(work.to_toml().contains("[profiles.work]\nclaude = \"~/.claude-work\""));
-        assert_eq!(profile_from_alias("claude_Work"), "work");
+        assert_eq!(profile_for("claude_Work", ""), "work");
         // A profile's name is a valid name: never all digits.
-        assert_eq!(profile_from_alias("claude-2"), "claude-2");
+        assert_eq!(profile_for("claude-2", ""), "claude-2");
     }
 
     #[test]

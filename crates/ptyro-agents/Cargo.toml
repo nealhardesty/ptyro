@@ -23,5 +23,3 @@ tempfile.workspace = true
 
 [target.'cfg(unix)'.dev-dependencies]
 rustix.workspace = true
-
-[dev-dependencies]

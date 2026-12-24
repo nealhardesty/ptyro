@@ -23,6 +23,7 @@ use std::path::{Path, PathBuf};
 
 use ptyro_core::Error;
 use ptyro_core::config::Config;
+use ptyro_core::model::human_bytes;
 use ptyro_core::paths::Paths;
 use ptyro_protocol::{Reply, Request};
 use serde::Serialize;
@@ -190,16 +191,6 @@ pub fn dir_size(p: &Path) -> u64 {
         return 0;
     }
     std::fs::read_dir(p).map(|rd| rd.flatten().map(|e| dir_size(&e.path())).sum()).unwrap_or(0)
-}
-
-pub fn human(b: u64) -> String {
-    const U: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
-    let (mut v, mut i) = (b as f64, 0);
-    while v >= 1024.0 && i < U.len() - 1 {
-        v /= 1024.0;
-        i += 1;
-    }
-    if i == 0 { format!("{b} B") } else { format!("{v:.1} {}", U[i]) }
 }
 
 fn tilde(p: &Path, home: Option<&Path>) -> String {
@@ -589,7 +580,7 @@ pub async fn plan(ctx: &Ctx, env: &Env, opts: &Opts) -> Result<Plan, Error> {
             "{} ({} you and your agents wrote, {}: your writing; --delete-notes removes them too)",
             n.path.display(),
             plural(n.count, "note"),
-            human(n.bytes)
+            human_bytes(n.bytes)
         ));
     }
     if opts.keep_data && !k.worktrees.is_empty() {
@@ -664,13 +655,16 @@ pub fn render(plan: &Plan, env: &Env) -> String {
         (false, _) => s.push_str("  the daemon    is not running\n"),
     }
     for d in plan.dirs.iter().filter(|d| !d.keep) {
-        let _ = writeln!(s, "  {:<13} {} ({})", d.name, tilde(&d.path, home), human(d.bytes));
+        let _ = writeln!(s, "  {:<13} {} ({})", d.name, tilde(&d.path, home), human_bytes(d.bytes));
     }
     if let Some(bytes) =
         plan.chats.filter(|_| !plan.dirs.iter().any(|d| d.name == "data" && d.keep))
     {
-        let _ =
-            writeln!(s, "  old chats     left from the removed chats, chat.db ({})", human(bytes));
+        let _ = writeln!(
+            s,
+            "  old chats     left from the removed chats, chat.db ({})",
+            human_bytes(bytes)
+        );
     }
     if let Some(bytes) =
         plan.knowledge.filter(|_| !plan.dirs.iter().any(|d| d.name == "data" && d.keep))
@@ -678,7 +672,7 @@ pub fn render(plan: &Plan, env: &Env) -> String {
         let _ = writeln!(
             s,
             "  knowledge     what the knowledge base kept of your work, kb.db ({})",
-            human(bytes)
+            human_bytes(bytes)
         );
     }
     if let Some(bytes) =
@@ -687,7 +681,7 @@ pub fn render(plan: &Plan, env: &Env) -> String {
         let _ = writeln!(
             s,
             "  notes         your scratchpad notes, scratchpad.md ({}): copy them out first, or --keep-data",
-            human(bytes)
+            human_bytes(bytes)
         );
     }
     if let Some(n) = plan
@@ -700,7 +694,7 @@ pub fn render(plan: &Plan, env: &Env) -> String {
             "  your notes    {} you and your agents wrote, {} ({})",
             plural(n.count, "note"),
             tilde(&n.path, home),
-            human(n.bytes)
+            human_bytes(n.bytes)
         );
     }
     if plan.logins && !plan.dirs.iter().any(|d| d.name == "data" && d.keep) {

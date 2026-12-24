@@ -3,19 +3,11 @@
 //! updates itself (`SelfUpdate`: its own verified download, its own live upgrade), asked over a
 //! connection of its own, so a link down for a version mismatch still carries the request.
 
-use ptyro_core::Error;
 use ptyro_core::model::{MachineInfo, MachineState};
+use ptyro_core::{Error, newer};
 use ptyro_protocol::{Reply, Request};
 
 use crate::cli::Ctx;
-
-/// `a` is a later version than `b` (`0.0.69` > `0.0.68`; `1.0.0` > `0.9.9`).
-pub fn newer(a: &str, b: &str) -> bool {
-    let parts = |v: &str| -> Vec<u64> {
-        v.split(|c: char| !c.is_ascii_digit()).filter_map(|p| p.parse().ok()).collect()
-    };
-    parts(a) > parts(b)
-}
 
 /// A linked machine on a ptyro older than `target`: (its name, its version).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -191,6 +183,5 @@ mod tests {
         ];
         let names: Vec<String> = behind_of(&list, "0.0.69").into_iter().map(|b| b.name).collect();
         assert_eq!(names, ["turkey", "bear"]);
-        assert!(newer("0.0.10", "0.0.9") && !newer("0.0.9", "0.0.9") && newer("1.0.0", "0.99.0"));
     }
 }

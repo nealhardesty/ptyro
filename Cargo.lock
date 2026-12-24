@@ -354,16 +354,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bstr"
-version = "1.13.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6bb31b46c14244e20ee9984b11bf5c992b91fb6939fea616e3512c8baecdbe5f"
-dependencies = [
- "memchr",
- "serde_core",
-]
-
-[[package]]
 name = "bumpalo"
 version = "3.20.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1498,7 +1488,7 @@ dependencies = [
  "console",
  "once_cell",
  "serde",
- "similar 2.7.0",
+ "similar",
  "tempfile",
 ]
 
@@ -2307,7 +2297,6 @@ name = "ptyro"
 version = "0.0.109"
 dependencies = [
  "aes-gcm",
- "anyhow",
  "bytes",
  "clap",
  "clap_complete",
@@ -2323,11 +2312,9 @@ dependencies = [
  "ptyro-client",
  "ptyro-core",
  "ptyro-daemon",
- "ptyro-meaning",
  "ptyro-protocol",
  "ptyro-pty",
  "ptyro-store",
- "ptyro-term",
  "ptyro-testkit",
  "ptyro-tui",
  "qrcode",
@@ -2372,11 +2359,9 @@ name = "ptyro-client"
 version = "0.0.109"
 dependencies = [
  "futures",
- "ptyro-agents",
  "ptyro-core",
  "ptyro-protocol",
  "serde",
- "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -2394,7 +2379,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "similar 3.2.1",
  "tempfile",
  "thiserror 2.0.21",
  "time",
@@ -2434,7 +2418,6 @@ dependencies = [
  "tokio",
  "tokio-util",
  "toml",
- "toml_edit",
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
@@ -3159,15 +3142,6 @@ name = "similar"
 version = "2.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bbbb5d9659141646ae647b42fe094daf6c6192d1620870b449d9557f748b2daa"
-
-[[package]]
-name = "similar"
-version = "3.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d2f8bec09ae8fae0f4f265a4559a9334be3929d8504e9b536df0a41302bd1733"
-dependencies = [
- "bstr",
-]
 
 [[package]]
 name = "siphasher"

@@ -2,8 +2,7 @@
 //! URL-safe base64 that tokens, Web Push keys and JWTs use.
 
 /// `n` bytes from the operating system's CSPRNG (`getrandom(2)` on Linux, `getentropy` on macOS,
-/// `ProcessPrng` on Windows, through the getrandom crate; `/dev/urandom` isn't there on
-/// Windows). There is no fallback: a credential must never come from anything weaker.
+/// through the getrandom crate). There is no fallback: a credential must never come from anything weaker.
 pub fn random_bytes(n: usize) -> std::io::Result<Vec<u8>> {
     let mut b = vec![0u8; n];
     getrandom::fill(&mut b)

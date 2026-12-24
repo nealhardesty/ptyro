@@ -1,4 +1,4 @@
-//! Antigravity CLI, `agy` (SPEC §8.5; every fact here checked against a signed-in 1.5.26 on
+//! Antigravity CLI, `agy` (SPEC §8.6b; every fact here checked against a signed-in 1.5.26 on
 //! 2026-12-08, `crates/ptyro-agents/tests/fixtures/agy-1.5.26`).
 //!
 //! - **Hooks and the knowledge base's tools come from a plugin folder**, ptyro's own:
@@ -230,17 +230,7 @@ impl Adapter for Agy {
     }
 
     fn caps(&self) -> Caps {
-        Caps {
-            preset_conversation: false,
-            learn_conversation: true,
-            resume: true,
-            hooks: true,
-            osc_status: true,
-            title_status: false,
-            permission_signal: true,
-            turn_end_signal: true,
-            answer: true,
-        }
+        Caps { resume: true, hooks: true, turn_end_signal: true, answer: true }
     }
 
     fn launch(&self, ctx: &LaunchCtx<'_>) -> Result<LaunchPlan, String> {

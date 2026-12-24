@@ -148,15 +148,9 @@ pub fn cwd_of(_pid: u32) -> Option<PathBuf> {
 /// The POSIX session `pid` belongs to (its session leader's pid). Every ptyro session's child
 /// leads its own, so a descendant that was reparented (double-fork, `nohup … &`, `disown`)
 /// still names it; only `setsid` leaves.
-#[cfg(unix)]
 pub fn session_leader(pid: u32) -> Option<u32> {
     let pid = rustix::process::Pid::from_raw(pid as i32)?;
     rustix::process::getsid(Some(pid)).ok().map(|p| p.as_raw_nonzero().get() as u32)
-}
-
-#[cfg(not(unix))]
-pub fn session_leader(_pid: u32) -> Option<u32> {
-    None
 }
 
 /// One variable from the environment `pid` was started with, as the kernel recorded it at exec

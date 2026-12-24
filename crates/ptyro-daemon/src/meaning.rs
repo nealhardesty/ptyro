@@ -8,7 +8,7 @@
 //! for what was there before the model was.) Switched off, it stops: what was downloaded
 //! and embedded stays, so switching it on again is instant. A search embeds its words and
 //! merges the nearest pieces with the keyword hits by reciprocal-rank fusion
-//! ([`ptyro_meaning::fuse`]).
+//! ([`ptyro_meaning::fuse_lists`]).
 //!
 //! The model is loaded only while it is used: it is dropped after [`IDLE`] without a search or a
 //! piece to embed (it is 30 MB of memory), and loading it again takes a few milliseconds.
@@ -528,9 +528,10 @@ async fn check(part: &Path, f: ptyro_meaning::File) -> Result<(), String> {
     }
     if let Some(want) = f.sha256 {
         let p = part.to_path_buf();
-        let got = tokio::task::spawn_blocking(move || sha256_file(&p))
+        let got = tokio::task::spawn_blocking(move || ptyro_core::os::sha256_file(&p))
             .await
-            .map_err(|e| e.to_string())??;
+            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())?;
         if got != want {
             let _ = std::fs::remove_file(part);
             return Err(format!(
@@ -540,22 +541,6 @@ async fn check(part: &Path, f: ptyro_meaning::File) -> Result<(), String> {
         }
     }
     Ok(())
-}
-
-fn sha256_file(path: &Path) -> Result<String, String> {
-    use sha2::{Digest, Sha256};
-    use std::io::Read;
-    let mut file = std::fs::File::open(path).map_err(|e| e.to_string())?;
-    let mut h = Sha256::new();
-    let mut buf = vec![0u8; 1 << 16];
-    loop {
-        let n = file.read(&mut buf).map_err(|e| e.to_string())?;
-        if n == 0 {
-            break;
-        }
-        h.update(&buf[..n]);
-    }
-    Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
 #[cfg(test)]
@@ -575,7 +560,7 @@ mod tests {
         ptyro_meaning::synthetic::write(&repo, &[("cat", &[1.0, 0.0]), ("dog", &[0.0, 1.0])])
             .unwrap();
         let size = |n: &str| std::fs::metadata(repo.join(n)).unwrap().len();
-        let sha = leak(sha256_file(&repo.join("model.safetensors")).unwrap());
+        let sha = leak(ptyro_core::os::sha256_file(&repo.join("model.safetensors")).unwrap());
         let files = [
             File { name: "model.safetensors", bytes: size("model.safetensors"), sha256: Some(sha) },
             File { name: "tokenizer.json", bytes: size("tokenizer.json"), sha256: None },
