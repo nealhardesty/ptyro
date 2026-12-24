@@ -396,46 +396,56 @@ pub fn parse_opinion_output(
     })
 }
 
-/// What keeps `git diff` and `git show` from running a program the repository names, beyond what
-/// [`ptyro_git::Git::run`] switches off, and their output the same whatever its config says. A
-/// submodule has a config of its own, which only git's staying out of it keeps from running.
-const PLAIN_PATCH: [&str; 8] = [
+/// What keeps `git diff` and `git show` from running a diff program or converter, the
+/// repository's or a submodule's (which has a config of its own, so git must stay out of it).
+/// (Not `-c diff.external=`: git then tries to run "" and dies instead of printing a patch.)
+const PLAIN_PATCH: [&str; 5] = [
     "--no-color",
     "--no-ext-diff",
     "--no-textconv",
     "--submodule=short",
     "--ignore-submodules=dirty",
-    "--src-prefix=a/",
-    "--dst-prefix=b/",
-    "--end-of-options",
 ];
 
 /// Compute a bounded git diff (up to `MAX_DIFF_BYTES`) + `HEAD` SHA without running any
-/// program the repository names: hooks, diff drivers, filters, fsmonitor, a signature checker.
+/// repository hooks, diff drivers, or fsmonitor. Its filters (Git LFS) do run: without them an
+/// untouched file reads as changed.
 fn read_bounded_git_diff(cwd: &Path) -> Result<(Option<String>, String, bool), String> {
-    let run_git = |cmd: &[&str], rest: &[&str]| {
-        ptyro_git::Git::new().run(cwd, &[cmd, &PLAIN_PATCH, rest].concat()).ok()
+    let run_git = |args: &[&str]| -> Option<String> {
+        let o = std::process::Command::new("git")
+            .arg("-C")
+            .arg(cwd)
+            .args([
+                "-c",
+                "core.fsmonitor=false",
+                "-c",
+                "core.hooksPath=/dev/null",
+                "-c",
+                "diff.mnemonicPrefix=false",
+            ])
+            .args(args)
+            .output()
+            .ok()?;
+        o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
     };
-    let head_sha = ptyro_git::Git::new()
-        .run(cwd, &["rev-parse", "--short=12", "HEAD"])
-        .ok()
-        .map(|o| o.trim().to_owned());
+    let patch = |cmd: &[&str], rest: &[&str]| run_git(&[cmd, &PLAIN_PATCH, rest].concat());
+    let head_sha = run_git(&["rev-parse", "--short=12", "HEAD"]).map(|o| o.trim().to_owned());
     // Prefer `git diff HEAD` (staged + unstaged vs HEAD); if no HEAD yet or clean working tree,
     // try `git diff --cached` or the latest commit patch `git show --stat -p HEAD`.
     let mut raw_diff = String::new();
     let mut dirty = false;
-    if let Some(o) = run_git(&["diff"], &["HEAD"]) {
+    if let Some(o) = patch(&["diff"], &["HEAD"]) {
         raw_diff = o;
         dirty = !raw_diff.trim().is_empty();
     }
     if raw_diff.trim().is_empty()
-        && let Some(o) = run_git(&["diff"], &[])
+        && let Some(o) = patch(&["diff"], &[])
     {
         raw_diff = o;
         dirty = !raw_diff.trim().is_empty();
     }
     if raw_diff.trim().is_empty()
-        && let Some(o) = run_git(&["show", "--no-show-signature", "--stat", "-p"], &["HEAD"])
+        && let Some(o) = patch(&["show", "--stat", "-p"], &["HEAD"])
     {
         raw_diff = o;
     }
@@ -960,24 +970,42 @@ mod tests {
         let p = dir.path();
         let marker = p.join("RAN");
         let evil = format!("touch '{}'; cat", marker.display());
-        std::fs::write(p.join(".gitattributes"), "a.txt diff=conv filter=f\nb.txt diff=cmd\n")
-            .unwrap();
+        std::fs::write(p.join(".gitattributes"), "a.txt diff=conv\nb.txt diff=cmd\n").unwrap();
         git(&["add", "."]);
         git(&["commit", "-q", "-m", "attributes"]);
         git(&["config", "diff.external", &evil]);
         git(&["config", "diff.conv.textconv", &evil]);
         git(&["config", "diff.cmd.command", &evil]);
-        git(&["config", "filter.f.clean", &evil]);
         std::fs::write(p.join("a.txt"), "one\n").unwrap();
         std::fs::write(p.join("b.txt"), "two\n").unwrap();
         let (_, diff, dirty) = read_bounded_git_diff(p).unwrap();
         assert!(dirty && diff.contains("+one") && diff.contains("+two"), "{diff}");
-        // And the last commit's patch, once clean. (The person's own `git commit` runs the filter.)
-        git(&["config", "--unset", "filter.f.clean"]);
+        // And the last commit's patch, once clean.
         git(&["commit", "-q", "-a", "-m", "more"]);
         let (_, diff, dirty) = read_bounded_git_diff(p).unwrap();
         assert!(!dirty && diff.contains("+one") && diff.contains("+two"), "{diff}");
         assert!(!marker.exists(), "a program the repository's config names ran");
+    }
+
+    #[test]
+    fn a_file_kept_through_a_filter_reads_unchanged_until_it_changes() {
+        let (dir, git) = repo();
+        let p = dir.path();
+        // As Git LFS and git-crypt do: what is committed isn't what is in the folder.
+        git(&["config", "filter.f.clean", "tr a-z A-Z"]);
+        git(&["config", "filter.f.smudge", "tr A-Z a-z"]);
+        std::fs::write(p.join(".gitattributes"), "a.txt filter=f\n").unwrap();
+        git(&["add", "--renormalize", "."]);
+        git(&["add", "."]);
+        git(&["commit", "-q", "-m", "filtered"]);
+        // Written again, the same: git has to look inside.
+        std::fs::remove_file(p.join("a.txt")).unwrap();
+        std::fs::write(p.join("a.txt"), "committed\n").unwrap();
+        let (_, diff, dirty) = read_bounded_git_diff(p).unwrap();
+        assert!(!dirty && diff.contains("+COMMITTED"), "{diff}");
+        std::fs::write(p.join("a.txt"), "edited\n").unwrap();
+        let (_, diff, dirty) = read_bounded_git_diff(p).unwrap();
+        assert!(dirty && diff.contains("+EDITED"), "{diff}");
     }
 
     #[test]
