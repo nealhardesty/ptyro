@@ -51,7 +51,7 @@ use clap_complete::ArgValueCandidates;
     name = "ptyro",
     version,
     about = "A terminal-native home for your coding agents",
-    long_about = "A terminal-native home for your coding agents.\n\nRun with no arguments to attach to the most recent session (or start a shell session).",
+    long_about = "A terminal-native home for your coding agents.\n\nRun with no arguments to open on home, over the workspace you were last in (with no session yet, a shell session is started).",
     after_help = "Sessions keep running in the background daemon when you detach (Ctrl-Q d).\n\nStart on a task: `ptyro \"fix the flaky test\"` runs your default agent in a new worktree of the repository you're in (or here, outside one) with that as its first prompt, and attaches."
 )]
 struct Cli {
