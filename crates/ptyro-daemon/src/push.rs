@@ -41,7 +41,8 @@ impl Vapid {
             return Ok(Self { secret });
         }
         let secret = new_secret()?;
-        write_private(path, b64url(&secret.to_bytes()).as_bytes())?;
+        ptyro_core::config::write_private(path, &b64url(&secret.to_bytes()))
+            .map_err(std::io::Error::other)?;
         Ok(Self { secret })
     }
 
@@ -299,6 +300,7 @@ mod tests {
         if let Some(mode) = ptyro_core::os::mode(&std::fs::metadata(&path).unwrap()) {
             assert_eq!(mode & 0o777, 0o600);
         }
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1, "no temp file left");
         let h = v.authorization("https://push.example.net/wpush/abc", "mailto:a@b").unwrap();
         let t = h.strip_prefix("vapid t=").unwrap().split(", k=").next().unwrap();
         let parts: Vec<&str> = t.split('.').collect();
@@ -308,5 +310,23 @@ mod tests {
         let sig = Signature::from_slice(&unb64url(parts[2]).unwrap()).unwrap();
         let key = VerifyingKey::from_sec1_bytes(&unb64url(&v.public_b64()).unwrap()).unwrap();
         key.verify(format!("{}.{}", parts[0], parts[1]).as_bytes(), &sig).unwrap();
+    }
+
+    #[cfg(unix)] // Unix modes and symlinks
+    #[test]
+    fn the_vapid_key_is_written_whole_and_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        let path = dir.path().join("state/k");
+        let v = Vapid::load_or_create(&path).unwrap();
+        assert_eq!((mode(&path), mode(&dir.path().join("state"))), (0o600, 0o700));
+        // A link to a key that isn't there yet stays a link.
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink("state/k2", &link).unwrap();
+        let w = Vapid::load_or_create(&link).unwrap();
+        assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+        assert_eq!(mode(&dir.path().join("state/k2")), 0o600);
+        assert_ne!(v.public_b64(), w.public_b64());
     }
 }
