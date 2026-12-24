@@ -13,11 +13,9 @@ workspace = true
 
 [dependencies]
 futures.workspace = true
-ptyro-agents.workspace = true
 ptyro-core.workspace = true
 ptyro-protocol.workspace = true
 serde.workspace = true
-serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
