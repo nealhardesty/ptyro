@@ -1,3 +1,5 @@
+> **Archived, kept for its evidence** (2026-12-23): paths, line numbers and statuses are as they were when it was written.
+
 # ptyro review: inconsistency and CLI/TUI/web parity
 
 Reviewed 2026-11-11 against the clean checkout at `the review checkout` (branch `docs/review-2026-11`). Read-only: nothing was built, run or changed. Paths are relative to that checkout unless absolute. Each finding is marked VERIFIED (both sides of the mismatch were read) or SUSPECTED.

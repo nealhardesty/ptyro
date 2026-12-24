@@ -1,3 +1,5 @@
+> **Archived, kept for its evidence** (2026-12-23): paths, line numbers and statuses are as they were when it was written.
+
 # ptyro usability review (end-user lens)
 
 Date: 2026-11-11. Checkout read: `the review checkout` (paths below are relative to it).

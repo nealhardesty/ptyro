@@ -1,3 +1,5 @@
+> **Archived, kept for its evidence** (2026-12-23): paths, line numbers and statuses are as they were when it was written.
+
 # Bootstrap: install the agents and tools, and keep them current
 
 Status: design, approved for planning once the owner reads it (2026-11-06). ROADMAP: **BOOT**.

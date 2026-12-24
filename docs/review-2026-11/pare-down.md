@@ -1,7 +1,9 @@
 # Pare-down decisions (2026-11-17)
 
+**Reversed since (noted 2026-12-23):** chat, kept here, was removed 2026-12-08; Antigravity, dropped here, came back 2026-12-08; the kept split, dropped here, came back 2026-11-18 and is still there; native Windows, frozen here, was removed 2026-11-18.
+
 An interview with the owner, feature by feature, after the 2026-11 review
-([`../review-2026-11.md`](../review-2026-11.md)). Principle: **deep, not wide**. The CLI, the TUI
+([`../archive/review-2026-11.md`](../archive/review-2026-11.md)). Principle: **deep, not wide**. The CLI, the TUI
 and the web stay first class; polishing the TUI and the web is a priority.
 
 Status words: **drop** (remove the code, tests, docs, settings and parity rows), **keep**,
@@ -119,7 +121,7 @@ the default help).
 
 - **`ptyro-run`.** With leads gone it can go, except the wire types that structured sessions
   (chat's engines) and the protocol import.
-- **The complete list,** batch by batch: [`drop-list.md`](drop-list.md).
+- **The complete list,** batch by batch: [`drop-list.md`](../archive/review-2026-11/drop-list.md).
 - **Gemini and Antigravity** go from setup, install, login, doctor, the status engine and the
   adapter table.
 - **Settings.** Every dropped feature takes its schema entries, config fields and both

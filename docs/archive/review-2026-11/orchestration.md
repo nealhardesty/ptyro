@@ -1,3 +1,5 @@
+> **Archived, kept for its evidence** (2026-12-23): paths, line numbers and statuses are as they were when it was written.
+
 # ptyro review — agent orchestration (2026-11-11)
 
 Reviewer lens: orchestration as implemented today, and how to make it much better.
@@ -244,7 +246,7 @@ Abbreviations: `runs.rs`, `mail.rs`, `changesets.rs`, `agents.rs`, `verify.rs`, 
 - An agent that does not pass `--reply-to` is never counted either. The remaining brake is the identical-body rule. RESEARCH asked for per-pair rate limits (`RESEARCH.md:2767`); there are none.
 
 #### O-07 — Only leads are fenced [read] — high
-*Withheld from this public copy: the detail is security-relevant and is in the private security paper (see the note at the top of `docs/review-2026-11.md`).*
+*Withheld from this public copy: the detail is security-relevant and is in the private security paper (see the note at the top of `docs/archive/review-2026-11.md`).*
 
 #### O-08 — A run that fails or times out leaves its agents running [read] — medium
 - `finish_run` aborts the step tasks and emits `StepEnded(Cancelled)` but does not stop sessions (`runs.rs:608-631`). Only an explicit `run cancel` goes through `cancel_step`, which does (`runs.rs:721-735`, `:2194-2196`).
@@ -285,7 +287,7 @@ Abbreviations: `runs.rs`, `mail.rs`, `changesets.rs`, `agents.rs`, `verify.rs`, 
 - R-ORC-11's "merge ladder" is in the row that is marked built (`RESEARCH.md:2940`); only the radar and leases were.
 
 #### O-25 — Evidence and the judge (sub-review, [read]) — medium
-*Withheld from this public copy: the detail is security-relevant and is in the private security paper (see the note at the top of `docs/review-2026-11.md`).*
+*Withheld from this public copy: the detail is security-relevant and is in the private security paper (see the note at the top of `docs/archive/review-2026-11.md`).*
 
 ### 2.2 Missing or hollow primitives
 
@@ -293,7 +295,7 @@ Abbreviations: `runs.rs`, `mail.rs`, `changesets.rs`, `agents.rs`, `verify.rs`, 
 `Recipe.policy` (`recipe.rs:24-26`) has no reader: the only `.policy` references in the daemon are `RunEntry.policy` (`runs.rs:122`, `:2251`, `:2556-2558`), and recipe runs are created with `None`. SPEC §15.6.2 lists `[policy]` as part of the schema (`SPEC.md:5139`).
 
 #### O-11 — Guards and leases are weaker than they read
-*Withheld from this public copy: the detail is security-relevant and is in the private security paper (see the note at the top of `docs/review-2026-11.md`).*
+*Withheld from this public copy: the detail is security-relevant and is in the private security paper (see the note at the top of `docs/archive/review-2026-11.md`).*
 
 #### O-12 — `builtin:subtasks` has no consumer [read]
 The schema exists (`crates/ptyro-run/src/output.rs:12-13`, `:41-43`) and no step kind can turn its result into work: there is no `foreach`, `expand` or sub-recipe. A planner step is a dead end; plan → fan-out cannot be written as a recipe today, only done by a lead agent.
