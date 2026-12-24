@@ -112,6 +112,14 @@ pub fn allocated(meta: &std::fs::Metadata) -> u64 {
     meta.blocks() * 512
 }
 
+/// A file's SHA-256, in hex.
+pub fn sha256_file(path: &Path) -> std::io::Result<String> {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    std::io::copy(&mut std::fs::File::open(path)?, &mut h)?;
+    Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
 /// The permission bits as Unix writes them (`0o644`), for messages like "is 644: others can read
 /// it".
 pub fn mode(meta: &std::fs::Metadata) -> Option<u32> {

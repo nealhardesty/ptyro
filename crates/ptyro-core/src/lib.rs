@@ -53,6 +53,14 @@ pub fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
+/// `a` is a later version than `b` (`0.0.69` > `0.0.68`; `1.0.0` > `0.9.9`).
+pub fn newer(a: &str, b: &str) -> bool {
+    let parts = |v: &str| -> Vec<u64> {
+        v.split(|c: char| !c.is_ascii_digit()).filter_map(|p| p.parse().ok()).collect()
+    };
+    parts(a) > parts(b)
+}
+
 /// How long ago the timestamp `ms` was: `12s`, `4m`, `3h`, `2d`. One way for every client.
 pub fn ago(ms: u64) -> String {
     dur(now_ms().saturating_sub(ms))
@@ -66,5 +74,16 @@ pub fn dur(ms: u64) -> String {
         60..3600 => format!("{}m", s / 60),
         3600..86400 => format!("{}h", s / 3600),
         _ => format!("{}d", s / 86400),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn versions_compare_by_number() {
+        assert!(newer("0.0.10", "0.0.9") && !newer("0.0.9", "0.0.9") && newer("1.0.0", "0.99.0"));
+        assert!(newer("0.0.12", "0.0.9"));
     }
 }

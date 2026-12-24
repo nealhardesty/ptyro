@@ -532,11 +532,7 @@ pub(crate) fn writable(dir: &Path) -> bool {
 }
 
 pub(crate) fn sha256_file(p: &Path) -> Result<String, String> {
-    use sha2::{Digest, Sha256};
-    let mut f = std::fs::File::open(p).map_err(|e| format!("{}: {e}", p.display()))?;
-    let mut h = Sha256::new();
-    std::io::copy(&mut f, &mut h).map_err(|e| format!("{}: {e}", p.display()))?;
-    Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
+    ptyro_core::os::sha256_file(p).map_err(|e| format!("{}: {e}", p.display()))
 }
 
 fn spawn(argv: &[String], env: &[(OsString, OsString)]) -> Result<std::process::Child, String> {
