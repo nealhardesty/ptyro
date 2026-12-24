@@ -2919,39 +2919,40 @@ Removed on 2026-11-17 (pare-down): the owner never used them.
 ### 11.1 Layout **[decided]**
 
 ```text
-┌ ptyro ─ main ───────────────────────────────────────────────── 3 working · 1 blocked ──┐
-│ WORKSPACE main            │ ● brisk-rook · claude · ptyro/brisk-rook · +42 −7 · :3001   │
-│ ▾ myrepo           +2 ⚠1  │┌───────────────────────────────────────────────────────────┐│
-│   ▾ @root (main)          ││                                                           ││
-│     ○ shell        idle   ││   (live Claude Code session, full fidelity)               ││
-│   ▾ brisk-rook     +42 −7 ││                                                           ││
-│     ● claude    working   ││                                                           ││
-│     ○ nvim                ││                                                           ││
-│   ▾ quiet-jackdaw         ││                                                           ││
-│     ◉ codex  ⚠ permission ││                                                           ││
-│ ▸ dotfiles                │└───────────────────────────────────────────────────────────┘│
-│                           │                                                             │
-├───────────────────────────┴─────────────────────────────────────────────────────────────┤
-│ C-q ? help · n new · a next attention · p peek · d detach        TERMINAL   12:41      │
-└──────────────────────────────────────────────────────────────────────────────────────────┘
+ main [work]                │ ● claude [work] · ptyro/brisk-rook +42 −7 · working Bash: test
+  all 5  running 5  active 3│┌─────────────────────────────────────────────────────────────
+  ▾ myrepo                  ││
+    ▾ @root (main)          ││   (live Claude Code session, full fidelity)
+      1 ○ claude            ││
+    ▾ brisk-rook     +42 −7 ││
+      2 ● claude            ││
+    ▾ quiet-jackdaw    ↑2   ││
+      3 ◉ codex  permission ││
+  ▸ dotfiles                ││
+  ▾ SHELLS                  ││
+    1  nvim                 ││
+────────────────────────────┴─────────────────────────────────────────────────────────────
+ ptyro  C-q p answer it    0.52 0.48 0.40  4 live · 1 working · 1 blocked  C-q ? help 12:41
 ```
 
-- **Sidebar** (collapsible, resizable): workspace → project → worktree → session tree with status
-  glyphs, diffstat, attention badges.
+- **Sidebar** (collapsible, resizable): every workspace → project → worktree → session, with
+  status glyphs, what is left to do, attention badges; then each workspace's SHELLS (§23.6).
 - **Main area**: one or more panes (each showing one session), with a header line: status, agent,
-  branch, diffstat, controller/size badge.
-- **Status bar**: global counts, mode indicator, key hints, clock. **[built SH.14]** The load
-  average of the daemon's computer (`0.52 0.48 0.40`, from `/proc/loadavg` or `getloadavg`), first on the right so it is the first to go on a narrow terminal; amber once the
-  1-minute load reaches the CPU count, red at twice it. `[ui] load = false` stops the daemon
-  sampling it, for every client. The web shows it beside the machine's name in its header.
-- Status glyphs: `●` working (animated pulse), `◉` blocked (colour: warning), `○` idle, `✓` done,
-  `✗` errored, `■` exited, `☾` dormant, `◌` low-confidence. Colours are theme tokens; respects
-  `NO_COLOR`.
+  branch, diffstat, size badge.
+- **Status bar**: the mode, a message or the next key, then on the right the load average of the
+  daemon's computer (`0.52 0.48 0.40`, from `/proc/loadavg` or `getloadavg`; first, so it is the
+  first to go on a narrow terminal), workspace, profile and its usage, counts, the clock. The load
+  is amber once the 1-minute load reaches the CPU count, red at twice it; `[ui] load = false` stops
+  the daemon sampling it, for every client. The web shows it beside the machine's name in its header.
+- Status glyphs: `●` working (pulsing with `◍`), `◉` blocked, `○` idle, `✓` done, `✗` errored,
+  `■` exited, `☾` dormant, `◌` a low-confidence guess, never drawn as certain, `•` no status yet.
+  Colours are theme tokens; respects `NO_COLOR`.
 
 ### 11.2 Modes and focus
 
 - **Terminal mode** (default when a pane is focused): every key goes to the session, except the
-  **prefix** keys (default `Ctrl-Q` and `Ctrl-Space`, configurable as one key or a list; §21.2).
+  **prefix** keys (default `Ctrl-Q` and `Ctrl-Space`, configurable as one key or a list; why these
+  two: §21, question 2).
   Any of them starts a command, and hints show the first. A prefix pressed twice focuses the
   sidebar (`focus.toggle`, like `prefix Tab`; every configured prefix gets this, and `[keys]` can
   rebind it). `prefix q` (`prefix.send`) sends the prefix key that started the command to the
@@ -2963,25 +2964,22 @@ Removed on 2026-11-17 (pare-down): the owner never used them.
 
 ### 11.2b What M2 built **[built M2]**
 
-- **Layout:** sidebar (sessions with 1–9 numbers, status glyphs, the foreground process, blocked
-  kind), up to **four panes** in a split tree with 1-cell dividers, a one-row header per pane, and
-  the status bar. The status bar shows the mode badge (PREFIX / COPY / SIDEBAR / VIEW ONLY /
-  RECONNECTING), toasts, counts (live · working · blocked), hints and a clock.
-- **Splits:** `v` side by side, `s` stacked (vim's sense). **[changed UX3.1]** A split starts a
-  clone of the session it splits (§11.2i); before, a picker offered existing sessions or "+ new
-  shell". Panes are focused with `h`/`l` (cyclic) or Shift-arrows
-  (geometric), resized with `< > + -` or by dragging a divider, zoomed with `z`, closed with `c`.
-  Every visible session is subscribed and **sized to its own pane**; hidden ones are unsubscribed.
-- **The view persists in the daemon** (`SaveView`/`LoadView "main"`, stored in `kv`, debounced
+- **Layout:** up to **four panes** in a split tree with 1-cell dividers, a one-row header per
+  pane, and the status bar. The status bar shows the mode badge (PREFIX / COPY / SIDEBAR / VIEW
+  ONLY / RECONNECTING), toasts, counts (live · working · blocked), hints and a clock.
+- **Splits:** `v` side by side, `s` stacked (vim's sense); what goes in one is §11.2i. Panes are
+  focused with `h`/`l` (cyclic) or Shift-arrows (geometric), resized with `< > + -` or by dragging
+  a divider, zoomed with `z`, closed with `c`. Every visible session is subscribed and **sized to
+  its own pane**; hidden ones are unsubscribed.
+- **The view persists in the daemon** (`SaveView`/`LoadView`, stored in `kv`, debounced
   500 ms and on detach): the layout, what each pane shows, focus, zoom and the sidebar. A plain
-  `ptyro` brings it back, even after a daemon restart. Panes whose session is gone come back
-  empty; empty panes are filled from unshown sessions. While attached, removing a session closes
+  `ptyro` brings it back, even after a daemon restart. While attached, removing a session closes
   the panes showing it (its sibling takes the space); the last pane is refilled from an unshown
   session instead. An exited session keeps its pane.
 - **Overlays:** help (generated from the live key map, filterable, also showing the terminal's
-  kitty-keyboard and colour support), the command palette (actions with their keys, sessions),
-  the session finder, a text prompt (new session: run through `$SHELL -c` so pipes and
-  quotes work; rename), and a confirmation for stop. A prompt is **checked as it's typed**,
+  kitty-keyboard and colour support), the command palette, the session finder, a text prompt (a
+  command line: run through `$SHELL -c` so pipes and quotes work; rename), and a confirmation for
+  stop. A prompt is **checked as it's typed**,
   mirroring the daemon's rules from what the TUI knows: name prompts (rename, new worktree, new
   workspace) say when the name is taken. While
   there's a problem ⏎ is refused and the text stays. Renaming a session to its own name does
@@ -3024,12 +3022,10 @@ Removed on 2026-11-17 (pare-down): the owner never used them.
   release). Mouse events pass through to programs that enabled mouse reporting. Shift-drag
   keeps the outer terminal's own selection in most terminals.
 - **Themes** `ptyro-dark`, `ptyro-light`, `high-contrast` (`ui.theme`, a pick of the three; one
-  it doesn't know, such as a theme of your own, is `ptyro-dark`, and `ptyro doctor` sets it).
-  Themes of your own (`[themes.<name>]`), `theme.next` and the settings panel's live preview
-  were removed on 2026-11-17 (pare-down): three built-ins cover dark, light and contrast.
-  **[built 2026-11-19]** The palette's theme lines are back (removed with them, though the
-  pare-down hadn't decided that): `theme ptyro-light` switches at once and, unlike before, keeps
-  it (writes `ui.theme`, as the panel does). `NO_COLOR` makes chrome monochrome, with emphasis by attributes. Every
+  it doesn't know, such as a theme of your own from before 2026-11-17, is `ptyro-dark`, and `ptyro
+  doctor` sets it). The palette's `theme ptyro-light` switches at once and keeps it (writes
+  `ui.theme`, as the panel does). Themes of your own went in the pare-down: three built-ins cover
+  dark, light and contrast. `NO_COLOR` makes chrome monochrome, with emphasis by attributes. Every
   colour, chrome and session content alike, is **downsampled** to what the outer terminal shows
   (truecolor / 256 / 16, detected from `COLORTERM`, `TERM` and `TERM_PROGRAM`).
 - **Reconnect:** if the daemon goes away, the TUI shows RECONNECTING, retries every 250 ms for
@@ -3037,60 +3033,44 @@ Removed on 2026-11-17 (pare-down): the owner never used them.
 
 ### 11.2c What M3 added **[built M3]**
 
-- **The sidebar tree** shows the workspace's projects, each with `@root` first and then the other
-  worktrees by creation, each with its sessions. Below them, under "other sessions" (**[to be
-  replaced by SHELLS, §23.3]**), are the
-  sessions whose home is this workspace but that aren't under one of its projects.
+- **The sidebar tree** shows each project with `@root` first and then the other worktrees by
+  creation, each with its sessions. Below them is the workspace's SHELLS (§23.6), which also holds
+  the sessions that aren't under one of its projects; with `[shell] section = "never"` those are
+  listed under "other sessions".
   - Rows show the pin's profile label (in its colour), the branch when it isn't the default
     `<name>` (or `ptyro/<name>`, the default before v0.0.13), what is left to do (`↑N` unpushed, `not pushed ↑N`, `● N` uncommitted, a
     quiet `✓ pushed`; the `+N −M` lines only while something is left, §10.9), the worktree state
-    when not ready. (Listening ports were shown until 2026-11-17.)
+    when not ready.
   - Folding: `⏎`/`Space`, `h`/`l`, or a click. `1`–`9` number the visible session rows. In the sidebar
     `j`/`k` move the selection; after the prefix they cycle every session of the workspace in
     tree order, skipping quick terminals (§11.2h).
-- **Workspaces:** **[changed MM1.B]** every workspace is in the sidebar at once and there is one
-  layout (§11.2j); `w` jumps to one. Before: `w` opened the switcher (each workspace's profile,
-  project and session counts, "+ new workspace"). Views are saved per workspace (`view:<name>`), and the last workspace is
-  stored under `_tui`. Opening on a session from another workspace switches to that workspace. A
-  plain `ptyro` reopens the last one.
-- **The wizard** (`n`):
-  1. **Agent:** the default agent first, then the other agents, `shell`, `command…`, and
-     `<default>@<profile>` for each defined profile.
-  2. **Target:** "+ new worktree in <project>" first, then the context worktree, its project's
-     worktrees, the others, and "here" (the focused session's directory).
-
-  The title shows `ProfileResolve`'s answer ("work — pinned by project · will ask first"). `N`
-  asks for a name, then an agent ("no agent" too). The *context* is the selected sidebar row,
-  else the focused session's worktree, else the workspace's first project.
+- **Workspaces:** all in the sidebar at once, with one layout (§11.2j); `w` jumps to one.
 - **Dialogs:**
   - Trust shows the scripts in full: `y` trusts and continues, `n` creates the worktree without
     them.
   - A `needs_confirmation` reply becomes a `[y/N]` dialog that resends with consent.
-  - A refused removal shows the safety report and offers to force.
-  - After `project.add` (the palette) pins a project, "keep the pin? [Y/n]".
+  - A refused removal says what would be lost: `y` removes it anyway, `n` keeps it.
+  - After `project.add` pins a project, "Keep the pin? [Y/n]".
+- **Where a new thing goes** (the *context*): the selected sidebar row, else the focused session's
+  worktree, else the workspace's first project. Forms show `ProfileResolve`'s answer ("work — pinned
+  by project · will ask first").
 - **Identity:**
-  - the `[label]` badge in its colour on the sidebar's workspace title, project rows and every
-    pane header (with branch and diffstat);
+  - the `[label]` badge in its colour on the sidebar's title, project rows and every pane header
+    (with branch and diffstat);
   - the focused session's profile and the workspace name in the status bar;
   - a session in a worktree pinned to another profile shows its own badge;
   - `ui.tint_borders` colours the dividers and a header marker with the focused session's profile
     colour.
 - **More keys:** `o` opens an editor picker: `inside` editors spawn as a session in the worktree,
   others are launched detached. `r` runs the default run script and `R` picks one; an untrusted
-  project gets the trust dialog first. Palette-only actions: `project.add`, `project.trust`,
-  `worktree.remove` and `session.command`.
+  project gets the trust dialog first.
 
 ### 11.2d What M4 added **[built M4]**
 
-- **Status glyphs** on sidebar rows and pane headers:
-  - working `●`, pulsing with `◍`; blocked `⚠` with its kind; idle `○`; done `✓`; errored `✗`;
-  - dormant `☾`;
-  - a low-confidence status is drawn `◌`, never as certain.
 - **Row badges:** `⚑` attention, `+N` child agents, `⚠` for `dangerous` agents. The header shows
   the current activity (`Bash: cargo test`) and a progress bar when one was reported.
-- **Status bar:** the focused profile's usage (`5h 42% · 7d 12%`, or `limited until 14:05`),
-  compact `⚑N` badges for other workspaces (an inbox count, `✉N`, went with the inbox on
-  2026-11-17).
+- **Status bar:** the focused profile's usage (`5h 42% 7d 12%`, or `claude limited 1h05m`) and
+  compact `⚑N` badges for other workspaces.
 - **`a`** jumps to the next attention. Order: blocked > errored > done > idle > exited >
   notification, oldest first, within `attention.scope`.
 - **`p` (peek)** pops up the screen and pending question of the session that needs you most
@@ -3099,7 +3079,6 @@ Removed on 2026-11-17 (pare-down): the owner never used them.
   nothing typed opens the session.
 - **`e`** (in the sidebar) explains the selected session's status (the engine's ring); elsewhere
   it is the palette's `session.explain`.
-- **Palette:** `session.resume`, `session.hibernate`, `session.mute`, `notify.test`.
 - **Dormant panes** show a resume card; `⏎` (or focus, with `resume_on_focus`) resumes.
 - The TUI reports its terminal's focus (mode 1004) with `Focus`, so watching only counts while
   you're actually looking.
@@ -3110,20 +3089,17 @@ Removed on 2026-11-17 (pare-down): the owner never used them.
   project or worktree row it still folds. `b` (in the sidebar, or after the prefix) opens one
   prompt for every marked session. Each gets it once it's ready (`wait_ready_ms`, never typed
   into a dialog), and the marks clear.
-- **Tour:** removed on 2026-11-17 (§11.2h).
-- `ptyro attach --workspace W` opens a workspace's own view.
+- `ptyro attach --workspace W` opens on that workspace.
 
 ### 11.2f What M6 added **[removed 2026-11-17]**
 
-The inspector (`D`: diff, comments, commit, PR, checks, ports, events), the review queue (`Q`)
-and the sidebar's PR badges were removed on 2026-11-17: ptyro makes and removes worktrees, git is
-the user's. `D` and `Q` are unbound; a session's events are `session.events` (§11.5).
+The inspector (`D`), the review queue (`Q`) and the sidebar's PR badges: ptyro makes and removes
+worktrees, git is the user's. `D` and `Q` are unbound.
 
 ### 11.2g What M7 added **[built M7]**
 
-- **The runs view** (`O`), its compare view and gates were removed on 2026-11-17 with
-  orchestration (§15); `O` is unbound.
-- **Verified-done** in the sidebar (`✔`, `◌`, `↩N`, `✘`): removed 2026-11-17 with verified-done.
+Removed 2026-11-17 with orchestration (§15): the runs view (`O`, unbound) and verified-done's marks
+in the sidebar.
 
 ### 11.2h What UX1 added **[built UX1]**
 
@@ -3148,8 +3124,7 @@ learning anything up front.
   agent as configured (`claude`, `claude-work`) whatever its process is called (a wrapper
   script, a launcher).
 - **An agent started by hand in a shell** (UX1.4, §8.7) reads `zsh › claude` with the `◌`
-  of a guess, and a detail line says so: `claude by hand, status off its screen` (it offered
-  adopting, `A`, until that was removed 2026-11-17; `A` is unbound).
+  of a guess, and a detail line says so: `claude by hand, status off its screen`.
 - **Rows say what's going on** (UX1.2). Under a session's first line (now with how long it has
   been working or blocked) come up to a few lines, each only when it has something to say:
   - blocked: `wants` what (the permission's tool, the question), then the keys that answer it;
@@ -3157,9 +3132,9 @@ learning anything up front.
   - errored: why;
   - an agent: `task`, its first prompt, and once its turn ends, `last`, its reply;
   - a shell: `now` its running command and for how long, or `last` the one that finished, with
-    its exit (`✓`, `✗101`), duration and age. The shell integration now sends the command line
+    its exit (`✓`, `✗101`), duration and age. The shell integration sends the command line
     with OSC 133 `C` (`cmdline=`; kitty's `cmdline_url=` is read too): zsh, fish and PowerShell
-    always, bash from 4.4 (`PS0`) and, since WIN1, older bash through a DEBUG trap;
+    always, bash from 4.4 (`PS0`), and older bash through a DEBUG trap;
   - exited: its exit and age, `⏎ restart`; dormant: `⏎ resumes it`.
 
   `[ui] sidebar_detail`: `auto` (the default) opens every row while they all fit, else only
@@ -3167,24 +3142,19 @@ learning anything up front.
   opens every row. The row in focus (and any that wants you) wraps its task and reply over two
   lines. Drawing, clicks and scrolling share one line layout, so a row is one target however
   many lines it takes.
-- **The tour** (UX1.22: a throwaway ptyro with a pretend agent and a coach): removed on
-  2026-11-17 (the pare-down), as `?` and the palette already teach the keys where they are used.
-  `ptyro tour` and `help.tour` are gone, and its pretend agent's task mode stays as a test knob
-  (`PTYRO_FAKE_TASK=1`, with `PTYRO_FAKE_PASTE`) for UX1's done-when test (`crates/ptyro/tests/ux1.rs`).
-- **Shipped worktrees** (UX1.12, UX1.22): removed 2026-11-17 with pull requests and integrating.
+- **The tour** (UX1.22) was removed on 2026-11-17: `?` and the palette already teach the keys where
+  they are used. Its pretend agent's task mode stays as a test knob (`PTYRO_FAKE_TASK=1`, with
+  `PTYRO_FAKE_PASTE`) for `crates/ptyro/tests/ux1.rs`.
 - **Short choices pick by key** (`Palette::with_hotkeys`): in the "open in" picker, `!` (a shell)
   picks its item while nothing is typed. In the palette, keys are only shown.
 - **Several lines in ptyro's own boxes** (UX1.26): in the task box, peek's reply and the
   prompts for free text (a broadcast), `Shift+Enter`,
-  `Alt+Enter` and `Ctrl+J` start a new line (`app::is_newline_key`; without the kitty keyboard
+  `Alt+Enter` and `Ctrl+J` start a new line (`is_newline_key`; without the kitty keyboard
   protocol only the last two can be told from Enter, and the hint says `C-j`). The box wraps and
   grows to a third of the screen, keeping its end in view (`ui::edit_rows`). A paste goes into
-  the open box, new lines kept where it takes several, and never on to the session behind it,
-  which it used to. Names, titles and command lines stay single-line. The daemon types a
+  the open box, new lines kept where it takes several, and never on to the session behind it.
+  Names, titles and command lines stay single-line. The daemon types a
   multi-line prompt as one bracketed paste, so the agent gets one prompt.
-- **Summaries** (UX1.3: a `≈` line from a small model after each turn, `ptyro summarize`) were
-  removed 2026-11-17. Their redaction (`crates/ptyro-daemon/src/redact.rs`) stays for the
-  knowledge base's titles (§25.15).
 - **`n` asks what to do** (UX1.9). One box, "What should it do?", with a preview under it:
   `→ fix-flaky-test · claude · new worktree in myrepo`. ⏎ starts the default agent on it in a
   new worktree named after it (here, with no project), the prompt also its title. What it does
@@ -3193,16 +3163,15 @@ learning anything up front.
   Enter and puts you in that pane to add detail and press Enter yourself; `send` sends it as
   before (§8.2). Tab edits the
   name, which starts from the suggestion and stops following the prompt; a bad name says why and
-  ⏎ waits. `C-o` opens the full wizard (agent, then where) with the prompt carried along. An
-  empty ⏎ is the old `n ⏎ ⏎`: the default agent in a new worktree with a random name.
+  ⏎ waits. `C-o` opens the form with every option (§11.5a), the prompt carried along. An empty ⏎
+  starts the default agent in a new worktree with a random name.
 - **Names and titles** (UX1.24, §2.1). Create dialogs offer a name, dimmed, that ⏎ takes and
   typing replaces: `N`'s worktree name (a friendly pair) and a new workspace's (a profile without
   one, else `workspace-2`). Rows and headers show the title: the session's `task` line and its
   header, a worktree's ` — title` when its name doesn't say it all. An agent named after its
   worktree shows as its program under it. `,` renames (the address); `C-t` there edits the title
   instead, what people read; `worktree.rename` the same for a worktree, and on the main checkout
-  (always `@root`) it asks for the title only. (`session.retitle` and `worktree.retitle`, separate
-  actions, merged into rename 2026-11-17.)
+  (always `@root`) it asks for the title only.
 - **Messages offer the next step** (`toast.act`, `u` after the prefix or in the sidebar): a
   message may carry one follow-up, shown with its key (`registered myrepo in main · C-q u
   undo`), kept up 10 s. **Errors offer the fix** (UX1.17): no message the TUI writes names a
@@ -3211,7 +3180,7 @@ learning anything up front.
   `$EDITOR` (`Then::Edit`); a hidden sidebar, showing it; "no session here", starting one; nothing
   marked for broadcast,
   the sidebar. A daemon error that
-  suggests a CLI command offers its TUI action when there is one (`app::SUGGESTED`).
+  suggests a CLI command offers its TUI action when there is one (`SUGGESTED`, `crates/ptyro-tui/src/app`).
 - **A repository registered on its own** (UX1.5, §10.1) says so with an undo; a profile pin its
   rules suggest still asks "keep the pin? [Y/n]". The sweep (every 2 s) places any session
   outside every project whose directory is in one now, a project added by hand since included,
@@ -3220,28 +3189,22 @@ learning anything up front.
   or a declined one is settled.
 - **No project? Pick one, then carry on** (UX1.6). `N`, `o`, `r`, `R` and `project.trust` with no
   project open the discovery picker ("No project here yet: pick one to add to main") and, once
-  the project is added and its main checkout has arrived, run as asked there. The wizard's
-  "where" step offers "+ add a project…" after "here" when there is none, then goes on to the
-  new project's targets. `project.add` has a key: `P` (after the prefix, or in the sidebar), and
-  the empty sidebar names it.
+  the project is added and its main checkout has arrived, run as asked there. `project.add` has a
+  key: `P` (after the prefix, or in the sidebar), and the empty sidebar names it.
 - **Which-key** (UX1.14): when no key follows the prefix within `[ui] which_key_delay` (400 ms;
   0: never), a menu of the next keys appears above the status bar, in five groups (start, go,
-  panes, work, this: including settings, broadcast, home, last session, shell here,
-  `G` clean up and `f` the sidebar filter), as bound now; keys typed before it work as always. The event loop wakes at
+  panes, work, this), as bound now; keys typed before it work as always. The event loop wakes at
   the deadline, not on its 250 ms tick.
 - **Everything the CLI does** (UX1.21): `docs/parity.md`'s TUI column has no gaps, and
-  `make tui-parity` (part of `make test`) fails on any. The frequent and visual ones are native:
-  `project.remove|untrust|pin|unpin|leave|mute`,
-  `workspace.rename|remove|profile|notify|mute`. The long tail is
+  `make parity` (part of `make test`) fails on any. The frequent and visual ones are native. The
+  long tail is
   `crates/ptyro-tui/src/cli_actions.rs`: a table of `ptyro …` templates whose words come from the
   selection (`{session}`, `{worktree}`, `{project}`), a pick (`{profile}`, `{agent}`) or a
-  question (`{ask:…}`, optional when left empty), then
-  run in a split: profiles (login included), checkpoints, a session's events,
-  serving, pairing (its QR code in the split),
-  devices, `config show`.
+  question (`{ask:…}`, optional when left empty), then run full sized (§11.2i): profiles (login
+  included), checkpoints, a session's events, the web app, devices, `config show`.
 - **About** (UX2.1, `crates/ptyro/src/about.rs`, `crates/ptyro-tui/src/about.rs`,
   `aboutView` in `web/src/settings.ts`). `ptyro about [--json]` is one document: the version and
-  protocol (`ptyro --version` prints the same version; **[UX3.5]** and every agent's known usage
+  protocol (`ptyro --version` prints the same version; and every agent's known usage
   limits per profile, `usage: [{label, text, limited}]` from the daemon's `Usage` meters, one
   line each by `Usage::summary`), the repository (`Cargo.toml`'s
   `repository`) and its `/issues` as where to report a problem, the licence, the build (commit and
@@ -3269,11 +3232,9 @@ learning anything up front.
   the status bar (red with a problem), announced once when there are more. `health` (`M`)
   lists them, ⏎ fixes one: a tmux option set now and offered for `~/.tmux.conf`; `chmod 600`;
   a line appended to a file (asked first); or the `` `ptyro …` `` command the finding names
-  (`<profile>` filled in from its section), run in a split; stale worktrees open the clean-up
-  list (`Fix::Action`, §10.8). `run_cli` (a `ptyro` command in a
-  split, its output kept) is also the TUI path of `doctor`, `daemon.status|logs|restart|
-  upgrade|service|unservice` (`integrations[.install|.uninstall]` went with `ptyro
-  integrations` on 2026-11-17).
+  (`<profile>` filled in from its section), run full sized; stale worktrees open the clean-up
+  list (`Fix::Action`, §10.8). `run_cli` (a `ptyro` command, its output kept) is also the TUI path
+  of `doctor` and `daemon.status|logs|restart|upgrade|service|unservice`.
 - **The first run and home** (UX1.19, `crates/ptyro-tui/src/onboard.rs`). When `ptyro` had to
   start the first session itself (`Options::welcome`):
   - with no config file (and `PTYRO_FIRST_RUN` not `0`): the first run, over everything. First
@@ -3282,38 +3243,32 @@ learning anything up front.
     repositories under `[discover] roots` (the one you're in ticked; it registers on its own
     anyway), desktop notifications (not ticked). Space ticks, ⏎ writes `config.toml` (0600,
     created only if absent, checked before writing) and registers the ticked repositories in
-    the current workspace (and installs what the checklist ticks, §24.5) (it offered the tour
-    until that was removed on 2026-11-17); `s` does the same without installing; Esc writes an
-    empty config so it never comes back. `first.run` opens it again; `ptyro setup` is the
-    terminal's version, with the terminal checks and shell extras (§12.3);
-  - else, when the workspace has no project: **home** (`home`, `H`), one list of who needs you,
-    projects (most recently used first; ⏎ starts a task
-    there), repositories found (⏎ adds one, then the task box), and a shell here.
-- **Clean up** (UX1.12, §10.8): `worktree.finish` (`F`) was removed on 2026-11-17, and `F` is
-  unbound. A removal refused for work it would lose asks `y: remove it anyway · n: keep it`.
-  `worktree.gc` (`G`; stale ones; ⏎ removes, asked) is in the palette. Archiving and restoring
-  (`worktree.archive`, `worktree.restore`, `worktree.archive_delete`, the web's Archived list) were
-  removed on 2026-11-17.
-- **A companion shell** (UX1.13, `shell.here`: `!` after the prefix or in the sidebar): your
-  shell in the selected worktree, under its profile. **[built UX1.25]** It is now the
-  **quick terminal**, below.
-- **The quick terminal** (UX1.25; **[changed UX3.4]** `!` is now `shell.new`, a new shell, and
-  the quick terminal is a worktree's only, §11.2i; `shell.drawer`: `C-t`, `shell.pane`: `T`,
-  `shell.here`: `⏎` on its line; `crates/ptyro-tui/src/quick.rs`, `crates/ptyro-daemon/src/quick.rs`):
-  - **One per worktree**, shared by its sessions; outside any worktree (an empty pane, a
-    session in a plain directory), one per directory. `QuickShell {worktree?, cwd, create, env,
+    the current workspace (and installs what the checklist ticks, §24.5); `s` does the same without
+    installing; Esc writes an empty config so it never comes back. `first.run` opens it again;
+    `ptyro setup` is the terminal's version, with the terminal checks and shell extras (§12.3);
+  - else home (`H`, §26.9), as any bare `ptyro`. `home.add` (`a` there) is the list of places to
+    start: projects (most recently used first; ⏎ starts a task there), repositories found (⏎ adds
+    one, then the task box), and a shell here.
+- **Clean up** (UX1.12, §10.8): `worktree.gc` (`G`; stale ones; ⏎ removes, asked, and work that
+  would be lost is said first). `F` (`worktree.finish`) and archiving were removed on 2026-11-17.
+- **The quick terminal** (UX1.13, UX1.25, UX2.3, UX3.4; `crates/ptyro-tui/src/quick.rs`,
+  `crates/ptyro-daemon/src/quick.rs`): your shell in the selected worktree, under its profile. Its
+  keys are `C-t` (`shell.drawer`), `T` (`shell.pane`) and `⏎` on its line (`shell.here`); `!` is a
+  new shell each time (§11.2i).
+  - **One per worktree**, shared by its sessions. It starts only in a worktree (UX3.4); one per
+    directory outside any, from before, is still found. `QuickShell {worktree?, cwd, create, env,
     size?, workspace?}` finds it (by address, else the worktree `cwd` is in, else `cwd`) and,
     with `create`, starts it: `$SHELL -l` under the worktree's profile, named
-    `<worktree>.shell` (`<project>.shell` for the main checkout, `<dir>.shell` outside one),
+    `<worktree>.shell` (`<project>.shell` for the main checkout),
     `SessionInfo.quick` and `Place.quick` set. Finding is `read` scope for paired devices,
     starting `full`.
-  - **Drawer or panel (UX2.3, 2026-10-26).** The same shell is shown one of two ways.
-    `shell.here` picks by `[ui] shell_style` (`pane` by default since UX3.1): `auto` puts it in a drawer
+  - **Drawer or panel.** The same shell is shown one of two ways.
+    `shell.here` picks by `[ui] shell_style` (`pane` by default): `auto` puts it in a drawer
     under a pane showing a session of the same project (the focused pane first, else the first
     in layout order; matched by project, or by directory outside any), and when no pane does
     (the focused pane is another project's, empty, or nothing is open) shows it as a **panel of
     its own**: it fills the focused pane as `session.new` does (`PaneState.last` keeps what it
-    replaced; a drawer's focus first moves to its host). `drawer` and `pane` make `!` always
+    replaced; a drawer's focus first moves to its host). `drawer` and `pane` make it always
     one. `shell.drawer` (`C-t`) forces the drawer, under a pane of the project even when another
     is focused, and falls back to the panel with a toast when none is open; `shell.pane` (`T`)
     forces the panel. Toggling: in its drawer the key hides it; in its panel it switches back
@@ -3334,21 +3289,21 @@ learning anything up front.
   - **In the sidebar** it's a line of its own, first under its worktree (`Row::Quick`): `›_ quick shell`
     and what runs in it (the command, else the foreground program, else the last command with
     `✓`/`✗`). It has no number, `j`/`k` skip it, and it never fills an empty pane. Its row menu
-    shows or hides it, adopts, renames, explains and stops it.
+    shows or hides it, renames, explains and stops it.
   - **Quick means brief:** the drawer goes away when another session
     or workspace shows: a pane that now shows a session it didn't (`App::tuck_away`, after every
     command, key, mouse event, reply and daemon message, compares what every pane shows; a reply
     counts because what a command asked for, a new shell, shows when the daemon answers,
     2026-11-24; a workspace's saved view doesn't, as it brings its drawer back); the shell and
-    the editor keep running. **[changed 2026-10-30]** Moving focus between panes that were already showing
-    (back up to the agent the drawer hangs from, say) leaves them open: they are used together.
-    Before, focus landing on another pane closed the drawer. Focus in the sidebar doesn't count
+    the editor keep running. Moving focus between panes that were already showing
+    (back up to the agent the drawer hangs from, say) leaves them open: they are used together
+    (2026-10-30). Focus in the sidebar doesn't count
     either, so you can pick the next thing. While its drawer is open the shell's sidebar line is
     tinted (`bar_bg`).
   - **Quiet:** `raise` drops its attention and notifications, except `blocked` (an agent started
     in it that waits for you). `exit` forgets it (no exited row; the name is free again), and the
     TUI closes its drawer.
-  - **It doesn't hold up its worktree:** removing and archiving refuse only
+  - **It doesn't hold up its worktree:** removing refuses only
     for sessions that are `busy()`. A quick terminal at its prompt (its shell is the PTY's
     foreground process group) isn't busy, and is stopped with the worktree; one running a
     command is.
@@ -3371,7 +3326,7 @@ learning anything up front.
   shows its key.
 - **The sidebar resizes** (UX1.7, UX1.8): drag its edge (the divider column), or press `<` / `>`
   with the sidebar focused (`sidebar.narrower` / `sidebar.wider`, a column at a time). The width
-  stays within 12–80 and leaves the panes at least 21 columns, and is saved with the workspace's
+  stays within 12–120 and leaves the panes at least 21 columns, and is saved with the workspace's
   view like the rest of the layout; `[ui] sidebar_width` is only the starting width.
 - **Quit ptyro** (`app.quit`, `C-d` after the prefix; the which-key menu's "this" group and the
   help list it beside detach): a confirmation names what stops (agents that can resume
@@ -3388,10 +3343,10 @@ learning anything up front.
 
 The daily loop (ROADMAP UX3, RESEARCH R-UX-34…37). `crates/ptyro-tui/src/screens.rs`.
 
-- **Full-sized panels; you choose what fills a split** (UX3.1, **[changed 2026-11-18]**). Two
+- **Full-sized panels; you choose what fills a split** (UX3.1, changed 2026-11-18). Two
   ways to show a session, by what it is:
   - **Something new** (`show(id, None)`, `place`): a session just started (`n`, `C-n`, `!`, the
-    wizard, a new worktree's agent), the quick terminal's panel, a tool. Where it already shows,
+    form, a new worktree's agent), the quick terminal's panel, a tool. Where it already shows,
     it is focused there; in a single pane (a drawer aside), it takes that pane
     (`PaneState.last` remembers what it replaced); in a split, it opens full sized in a fresh
     one-pane layout and **the split is kept** (`App.kept`, saved with the view as
@@ -3409,8 +3364,8 @@ The daily loop (ROADMAP UX3, RESEARCH R-UX-34…37). `crates/ptyro-tui/src/scree
     session from elsewhere still opens full sized, the window kept. (Until 2026-11-18 a pick
     opened full sized too, so a split could only ever hold clones.)
   - `` ` `` (`session.last`) goes back and forth: to the kept split, when there is one; else the
-    pane's previous session. The kept split was removed in the pare-down (2026-11-17) and came
-    back on 2026-11-18 (owner): it is the one way back to a layout after something new covers it.
+    pane's previous session. The kept split is the one way back to a layout after something new
+    covers it (removed 2026-11-17, back the next day, owner).
   - Tools open full sized (`spawn_tool`, `SpawnSpec.tool`): `$EDITOR` on a file and
     `config edit` give the screen back when they exit (`App.tool_back`); `run_cli` (the CLI's long
     tail, health fixes) keeps its output until `` ` ``.
@@ -3424,35 +3379,29 @@ The daily loop (ROADMAP UX3, RESEARCH R-UX-34…37). `crates/ptyro-tui/src/scree
     cloned beside or below it: an agent as the same agent and profile in the same worktree with a
     fresh conversation (`override_pin`/`confirmed`: its source already runs there); anything else
     as a shell in its directory; an empty pane a shell here. The pane count is checked first.
-    **[changed SH.13]** A shell of SHELLS is split by the daemon instead (`ShellSplit`, §23.17):
+    A shell of SHELLS is split by the daemon instead (`ShellSplit`, §23.17):
     the copy is a pane of its window, never a session placed in the worktree it stands in.
   - A split's pane whose session is removed closes; it never takes another session (UX1.23 still
     applies to a single pane). A restored view closes a split's empty panes and fills only a
     single one.
   - Unchanged: the drawer (`C-t`), asked for by name.
-- **Quick new** (UX3.2, **[changed UX3.7]**; `session.again`: `C-n` after the prefix and in the
+- **Quick new** (UX3.2, UX3.7; `session.again`: `C-n` after the prefix and in the
   sidebar, the row menus, which-key's `+ claude`): `SpawnSpec { again: true }` in the context's
   worktree (else here), full sized. It always starts an agent: the worktree's last one (with its
   profile and arguments), else the project's `default_agent`, else `[agents] default`; `!` is the
   shell key. The label comes from `LastLaunch { worktree }`, asked on attach, after each spawn,
   and from `tick` whenever the context moves to another worktree (`App.again_for`). The web has it
   as `+ claude` on a project's and a worktree's page and a session's ⋯ → Another …; the CLI as
-  `ptyro new --again`. (Removed 2026-11-17 by mistake, back 2026-11-18, protocol 1.50.)
+  `ptyro new --again`.
 - **Created means shown** (UX3.3, `reveal`): `show` unfolds the session's workspace, project and
   worktree and selects its row; a row the tree can't place yet is retried on each event for 5 s
   (`App.revealing`). A new worktree with no session shown is selected (`reveal_worktree`). A new
   workspace is upserted from `WorkspaceNew`'s reply.
 - **`!` is a new shell** (UX3.4, `shell.new`): another plain shell in the context's worktree,
-  every press, full sized. The quick terminal is `C-t`
-  (`shell.drawer`) / `T` (`shell.pane`), and `shell.here` (⏎ on its line) follows
-  `[ui] shell_style`, now `pane` by default. It belongs to a worktree: with no context worktree
-  the TUI opens the project picker and carries on there (`AfterAdd::Run`); `QuickShell` refuses
-  to start one outside a worktree (one per directory from before is still found).
-  **[amended 2026-11-04, owner; proposed SH.2, §23.6]** The project picker is for the quick
-  terminal only. `!` with no worktree around (an empty pane, home, a loose shell or the
-  SHELLS heading selected) starts a shell in the workspace's SHELLS instead. The quick terminal is
-  unchanged.
-
+  every press, full sized. With no worktree around (an empty pane, home, a loose shell or the
+  SHELLS heading selected) it starts one in the workspace's SHELLS (§23.6). The quick terminal
+  belongs to a worktree: with none, the TUI opens the project picker and carries on there
+  (`AfterAdd::Run`), and `QuickShell` refuses to start one.
 - **The sidebar filter** (UX4.1, `sidebar.filter`: `f` after the prefix or in the sidebar; or click a
   chip): a strip under the sidebar's title, `all 14  running 6  active 2`, picks what the tree lists.
   `sidebar.show_all`, `sidebar.show_running` and `sidebar.show_active` set one (the palette); the
@@ -3477,16 +3426,16 @@ The daily loop (ROADMAP UX3, RESEARCH R-UX-34…37). `crates/ptyro-tui/src/scree
   machine's first in the daemon's order, then each other machine's (`● laptop2 / work`, the dot in
   the machine's colour, then `offline 14:02`, `other version` with its fix, or `connecting…`, then
   its profile badge), each folding (`ws:<name>` in `collapsed`), with its projects → worktrees →
-  sessions and its other sessions under it. A project in several workspaces shows under each (since 2026-11-09, §11.5a), its
+  sessions and its other sessions under it. A project in several workspaces shows under each (§11.5a), its
   sessions under the one they started in. A session whose workspace isn't shown sits under its machine's `main`. Rows of another
   machine's sessions show their names without the machine (the header says it).
 - **The workspace you're in** is the selected row's in the sidebar, else the focused pane's
   session's (`enter_workspace`): `n`, `N`, the status bar and new
   workspace-wide things go by it. The sidebar title says this machine first: `● laptop1 · work`.
-- **One layout for every workspace**, saved as `view:_all` (`ALL_VIEW`); the last workspace's own,
-  from before, is taken over once. `w` jumps to a workspace's header, unfolded, and leaves the panes
-  alone; its picker groups by machine and says which are down. `+ new workspace` asks which
-  machine when there are others.
+- **One layout for every workspace**, saved as `view:_all` (`ALL_VIEW`; the last workspace is under
+  `_tui`); the last workspace's own view, from before, is taken over once. `w` jumps to a
+  workspace's header, unfolded, and leaves the panes alone; its picker groups by machine and says
+  which are down. `+ new workspace` asks which machine when there are others.
 - **Machines:** `machine.add` (asks for `ssh://HOST` or the code, runs `machine add`),
   `machine.pair`, `machine.list` (full sized), `machine.retry`, `machine.hide`, `machine.unhide`,
   `machine.remove` (asks); a workspace header's row menu has them, `machine.retry` first while it's
@@ -3513,7 +3462,7 @@ and the web, like `Show` (§11.2i); the web mirrors it in TypeScript and keeps i
 - **Order:** `all` first; then this machine's tabs, then each other machine's, sorted by name (the
   sidebar's machine order, §11.2j); within a machine `default` first, then the other profiles
   alphabetically.
-- **`all`** is today's sidebar, and is not a `Tab` (a kept scope is `Option<Scope>`, `None` for
+- **`all`** is the whole sidebar, and is not a `Tab` (a kept scope is `Option<Scope>`, `None` for
   `all`). With one tab besides it (one machine, one profile) the strip is not drawn and nothing
   changes (`scope::drawn`).
 - **What a tab lists is the sessions that run as its profile** (`Scope::keeps_session`: same
@@ -3589,82 +3538,32 @@ and the web, like `Show` (§11.2i); the web mirrors it in TypeScript and keeps i
   completion `--machine` offers `here` and the linked machines, `--profile` the linked machines'
   profiles with their machine on (`laptop2:work`).
 
-### 11.3 Default key map (after prefix) **[built M2; differs from the proposal where noted]**
+### 11.3 Default key map (after prefix) **[built M2]**
 
-**[built M2]** The real table is generated: `C-q ?` lists it and the palette shows each
-action's key. Differences from the proposal below:
-- `c` closes a pane (`x` stops a session).
-- `C-r` restarts a session (`r`/`R` stay free for run scripts in M3).
-- `C-l` redraws.
-- `,` renames, `=` takes control, `` ` `` shows the previous session in this pane, `\` toggles
-  the sidebar, `]` pastes the last yank.
-- In the sidebar: `j/k/g/G` move, `⏎` opens, `x/X/R/,` act on the selected session.
+The key map (`crates/ptyro-tui/src/keymap.rs`: `ACTIONS` and `DEFAULTS`) is the one definition:
+`C-q ?` lists it, the palette shows each action's key, and [`docs/keys.md`](docs/keys.md) has every
+default, checked by a test. The sidebar has its own table, no prefix
+([there](docs/keys.md#in-the-sidebar)), and `Alt-1`…`Alt-9`, `Alt-0` (SHELLS, §23.6) are the only
+keys taken everywhere.
+
 - `[keys]` in config rebinds keys (`"key" = "action [arg]"`, `"global:key"`, `"nav:key"`, `"none"`
   unbinds); unknown actions or keys are reported by `ptyro config check` and as a toast naming
   `ptyro doctor`, which offers to unset bindings to removed actions (§12.2). Every
   default can be overridden or unbound; the settings panel lists them all (§13.7).
-
-**[built M3]**
-- `n` is the new-session wizard (§11.2c); a typed command line is the palette's
-  `session.command`.
-- `N`, `w`, `o`, `r` and `R` work as listed.
-- In the sidebar, `⏎`/`Space` fold or open, `h`/`l` fold and unfold, and `x` on a worktree row
-  removes it (with confirmation and the safety checks).
 - **Fold everything** (`Z` in the sidebar, `C-z` after the prefix; `sidebar.fold_all`): every key
-  the sidebar can fold (`Inputs::fold_keys`: `ws:<name>`, projects,
-  worktrees) goes into `collapsed`, so the sidebar is one line a workspace,
-  and opening one by hand shows its levels folded too. The set folded before is kept
+  the sidebar can fold (`Inputs::fold_keys`: `ws:<name>`, projects, worktrees, SHELLS) goes into
+  `collapsed`, so the sidebar is one line a workspace, and opening one by hand shows its levels
+  folded too. The set folded before is kept
   (`folded_before`) until `Z` puts it back or you fold or open a row by hand (`fold_by_hand`; a
   workspace's header folds like a project's, by key or click): folding again after going to a
   session (which opens its workspace) keeps the first fold's. Pressed again while every foldable
   row *on screen* is folded (`Row::fold_key`), that set comes back; with none kept (folded by
-  hand), only the rows on screen open and the folds under them stay. What arrived under a folded row meanwhile (a worktree) isn't on screen, so it doesn't count, and it opens with the rest. Going to a session
-  unfolds its workspace to show it (`reveal`). The selection moves to the nearest row above it
-  that still shows. TUI only: the CLI has no tree to fold, and the web's session list is flat
-  (sorted by who needs you), so there is nothing there to fold.
-
-**[built M6]** `D` opened the inspector and `Q` the review queue; removed 2026-11-17, both
-unbound.
-
-**[built M7]** `O` opened the runs view; removed 2026-11-17 with orchestration, so `O` is unbound.
-
-**[built M4]** `a`, `i` and `p` work as listed (`p` after the prefix peeks at the session that
-needs you most). In the sidebar, `a`/`i`/`p` work without the prefix, and `e` explains the
-selected session's status; `e` has no key after the prefix (palette: `session.explain`).
-
-**[built M10]** `t` toggled a structured session between the chat view and the terminal view;
-removed 2026-11-17 with structured sessions as a user feature (and structured sessions entirely on
-2026-12-08), so `t` is unbound.
-
-The full sidebar table (no prefix) is in [`docs/keys.md`](docs/keys.md#in-the-sidebar).
-
-| Key | Action |
-|---|---|
-| `?` | help overlay (searchable) |
-| `:` / `Ctrl-p` | command palette (every command, fuzzy) |
-| `n` | new session (wizard: agent → target worktree/new worktree) |
-| `N` | new worktree (+ agent) wizard |
-| `j` / `k`, `↑` / `↓` | next / previous session in sidebar order |
-| `1`…`9` | focus session by sidebar index |
-| `a` | jump to next session needing attention |
-| `p` | **peek**: popup with the last screen + pending question of the session that needs you most (in the sidebar: the selected one); reply inline without switching |
-| `/` | fuzzy find a session |
-| `Tab` | toggle focus sidebar ↔ pane |
-| prefix again (`C-q C-q`) | the same as `Tab` |
-| `s` / `v` | split horizontal / vertical with a picked session |
-| `h`/`l` (in split) | move focus between panes |
-| `z` | zoom pane |
-| `[` | copy/scroll mode (vi keys, `/` search, `y` yank via OSC 52, `]` / `[` prompt jumps via OSC 133; on a full-screen agent, its conversation, and `Tab` switches to the terminal's lines, §5.4a) |
-| `o` | open worktree in editor (picker of configured editors; `nvim` opens *inside ptyro* as a session) |
-| `r` | run default run script; `R` picker |
-| `x` | stop session (confirm); `X` kill |
-| `Alt-1`…`Alt-9`, `Alt-0` (no prefix) | **[proposed SH, §23.6]** show shell N of the workspace's SHELLS; an empty number starts one there |
-| `C-c` / `e` | **[proposed SH]** a new shell in SHELLS (tmux's `c`) / the shells menu (a digit picks one) |
-| `b` | broadcast prompt to selected sessions (multi-select with `space` in sidebar) |
-| `w` | workspace switcher (shows each workspace's profile label and attention badges) |
-| `d` | detach (TUI exits, everything keeps running) |
-| `C-d` | quit ptyro (`app.quit`): after a yes, stop the daemon and every session, then exit |
-| `q` | send the prefix key itself to the program (`prefix.send`) |
+  hand), only the rows on screen open and the folds under them stay. What arrived under a folded
+  row meanwhile (a worktree) isn't on screen, so it doesn't count, and it opens with the rest.
+  Going to a session unfolds its workspace to show it (`reveal`). The selection moves to the
+  nearest row above it that still shows. TUI only: the CLI has no tree to fold, and the web's
+  session list is flat (sorted by who needs you), so there is nothing there to fold.
+- **Unbound since their features went:** `A`, `D`, `F`, `O`, `Q`, `i` and `t`.
 
 Mouse: click to focus panes/sidebar items, wheel scrolls scrollback (unless the child grabbed the
 mouse), drag to select (copy mode), drag split borders.
@@ -3678,15 +3577,13 @@ mouse), drag to select (copy mode), drag split borders.
 - Wide chars/graphemes: the cache stores clusters; the painter uses `unicode-width` consistent with
   the daemon's emulator to avoid drift.
 - Colours: truecolor passthrough; downsampled to 256/16 when the outer terminal lacks support.
-- Themes: built-in `ptyro-dark`, `ptyro-light`, `high-contrast` (§11.2).
+- Themes: §11.2b.
 
 ### 11.5 Overlays and views
 
-- **Peek** (above), **Command palette**, **Help**.
-- **New session/worktree wizard** (fast path: `n`, `Enter`, `Enter` = the default agent in a new worktree of
-  the current project with a random name).
-- **Events** (`session.events`): a session's persisted events in a split (`ptyro events
-  --session S`). The inspector (M6) was removed on 2026-11-17.
+- **Peek** (§11.2d), **Command palette**, **Help**, the settings panel (§13.7), the Library
+  (§25.10), home (§26.9), the setup checklist (§24.5).
+- **Events** (`session.events`): a session's persisted events (`ptyro events --session S`).
 
 ### 11.5a The creation form **[decided 2026-11-09 (owner); built 2026-11-09]**
 
@@ -3702,7 +3599,7 @@ holding every option of the matching CLI command (§1.3, "Creating shows every o
 - **What it makes.** Native requests where the TUI had them (workspace,
   project, its workspaces, a SHELLS shell, a session or worktree), else the CLI's own
   command run full sized (`Make::Cli`: each field is a positional word, `--flag value`,
-  repeated flags from a comma list, a switch, or a subset such as `--gates`/`--no-gates`).
+  repeated flags from a comma list, or a switch).
 - **Where.** `+ new workspace` (name, profile (the one named like it chosen) or
   `+ new profile…`, which makes it and comes back to this form, notifications);
   `profile.new` (name, label, colour, each agent's directory to adopt, git identity, SSH
@@ -3716,8 +3613,8 @@ holding every option of the matching CLI command (§1.3, "Creating shows every o
   box's own `⏎` still makes a new worktree named after the task), then the worktree in context
   and the project's others, then "a new worktree of <project>"; every other project the same
   way (checkout, worktrees, a new one); "here" last. `N` (a free name already in the form)
-  still starts on the new worktree. The wizard's "where" step (`open_targets`) and the web's
-  sheet (`placeOptions`) use the same order; with no project in context, here is the default.
+  still starts on the new worktree. The web's sheet (`placeOptions`) uses the same order; with no
+  project in context, here is the default.
 - **Quick creates stay quick.** `n` ⏎ (the task box), `C-q C-c` (a shell, at once) and
   `Alt-N` keep their one-key paths; their form is one key away (`C-o`, `shells.command`).
 - **A project in several workspaces** shows under each in the sidebar; a session is listed
@@ -3730,18 +3627,17 @@ holding every option of the matching CLI command (§1.3, "Creating shows every o
 
 ### 12.1 Conventions **[decided]**
 
-- `ptyro` with no args: attach the TUI (auto-start the daemon). **[built M1]** It attaches to the
-  newest live session, else the newest one, else starts a shell session.
-- **[built UX1.9]** `ptyro "fix the flaky test"` (one quoted argument): the default agent with
+- `ptyro` with no args: attach the TUI (auto-start the daemon), which brings its view back and
+  opens on home (§26.9; `[ui] home_at_start`). With no session at all it starts a shell first.
+- `ptyro "fix the flaky test"` (one quoted argument): the default agent with
   that as its first prompt, in a new worktree named after it in the repository you're in
   (registered on the way, §10.1), or right here outside one; then it attaches. One word alone is
-  refused as a likely mistyped command, and so are several unquoted words (2026-11-17, review
-  finding U-11): `ptyro sessions list` is clap's "unrecognized subcommand" with its did-you-mean,
-  and a tip, "to give your agent a task, quote it: ptyro "sessions list"" (`main.rs`
-  `parse_cli`).
-- **[built M1]** Attaching from inside a ptyro session is refused unless `PTYRO_ALLOW_NESTED=1`
+  refused as a likely mistyped command, and so are several unquoted words: `ptyro sessions list` is
+  clap's "unrecognized subcommand" with its did-you-mean, and a tip, "to give your agent a task,
+  quote it: ptyro "sessions list"" (`main.rs` `parse_cli`).
+- Attaching from inside a ptyro session is refused unless `PTYRO_ALLOW_NESTED=1`
   (a nested TUI fights over the prefix key).
-- **[built] One CLI surface (owner, 2026-11-09):**
+- **One CLI surface** (owner, 2026-11-09):
   - A short flag means one long flag in every command: `-a --agent`, `-C --cwd`, `-d --detach`,
     `-e --editor`, `-f --follow`, `-l --limit`, `-m --message`, `-n --name`, `-o --output`,
     `-p --project`, `-s --signal`, `-u --unread`, `-w --workspace`, `-y --yes`; and a long flag
@@ -3762,33 +3658,29 @@ holding every option of the matching CLI command (§1.3, "Creating shows every o
   - A name you may leave out is `-n/--name`; a name a command needs is a positional word.
   - One rename per noun changes the name (the address) and, with `--title`, the title (what
     people read): `rename S [NEW] [--title T]`, `wt rename W [NEW] [--title T]`. `--title ""`
-    clears a title, for a session and a worktree alike. (`retitle` and `wt retitle` merged into
-    rename 2026-11-17.)
-- All listing/query commands support `--json` (stable schemas, documented in `docs/cli-json.md`)
-  and `--format` templates later.
+    clears a title, for a session and a worktree alike.
+- All listing/query commands support `--json` (stable schemas, documented in `docs/cli-json.md`
+  and pinned by a snapshot).
 - Addresses per §2.3. Multi-target commands accept `@blocked`, `@all`, etc.
 - Destructive commands ask for confirmation on a TTY; `--yes` for scripts.
 - **Removing is one rule in every client** *(owner, 2026-11-09)*. Every destructive command
   (`rm` of a dormant session, `project rm`, `wt rm`, `ws rm`, `profile rm`, `devices revoke`,
-  `machine rm`, `discard`, `config rm`; `gc` asks per
-  item) asks on a
-  terminal unless `-y`/`--yes` (`cli::ask_first`); with no terminal and no `--yes` it refuses
-  (exit 5, `… (no terminal to ask: pass --yes)`) and changes nothing. The TUI and the web always
-  ask with a dialog. All three say the same thing, what goes and what stays, from one sentence
-  per kind of removal in `ptyro_core::removal`. `removal::DIALOGS` pairs each question's start
-  with its sentences, and a test checks that the web dialog asking that question (one
-  `confirm(…)` line in `web/src`) says those sentences word for word. Stopping, killing and removing sessions have their own rule.
+  `machine rm`, `config rm`; `gc` asks per item) asks on a terminal unless `-y`/`--yes`
+  (`cli::ask_first`); with no terminal and no `--yes` it refuses (exit 5, `… (no terminal to ask:
+  pass --yes)`) and changes nothing. The TUI and the web always ask with a dialog. All three say the
+  same thing, what goes and what stays, from one sentence per kind of removal in
+  `ptyro_core::removal`. `removal::DIALOGS` pairs each question's start with its sentences, and a
+  test checks that the web dialog asking that question (one `confirm(…)` line in `web/src`) says
+  those sentences word for word. Stopping, killing and removing sessions have their own rule.
   - **Never by a fuzzy match.** A destructive command takes an exact address only: a name, an
     id, an id suffix (a handle) of 4 or more characters, or `@last`; never words from a title and
-    never a substring. This holds for every kind: they all resolve by the one policy of §2.3 (runs by the end of
-    their id).
+    never a substring. This holds for every kind: they all resolve by the one policy of §2.3.
   - **Resolved, then asked.** The CLI resolves the address before it asks, so a typo is "not
     found" without a question, and the question names what was found (`wt rm`, `ws rm`,
-    `project rm`, `discard`, `machine rm`, `devices revoke`,
-    `profile rm` (in the config file)). What is removed after the yes is what was asked about, by
-    its id or exact name, never the typed address again. `config rm` tries
-    the removal first without writing it (`settings::preview`), so a name that matches nothing
-    is refused before the question; `discard` finds its run and candidate first.
+    `project rm`, `machine rm`, `devices revoke`, `profile rm` (in the config file)). What is
+    removed after the yes is what was asked about, by its id or exact name, never the typed address
+    again. `config rm` tries the removal first without writing it (`settings::preview`), so a name
+    that matches nothing is refused before the question.
   - **Say exactly what happens.** Removing a worktree deletes its directory, and its branch too
     when it is merged into its base or the same as its upstream (`BranchFate`), else keeps it;
     `--keep-branch` always keeps it. Removing a workspace moves its sessions (still running) and
@@ -3806,119 +3698,39 @@ holding every option of the matching CLI command (§1.3, "Creating shows every o
 
 ### 12.2 Command tree **[decided]**
 
-The proposal as written. Built syntax differs in places (`wt new --no-setup`, `profile env P
-[--json]`), and some of it was removed 2026-11-17 (`replay`, `export`, `shell-init`; `rename`
-also takes `--title`);
-[`docs/commands.md`](docs/commands.md) and `ptyro <command> --help` are the reference.
+[`docs/commands.md`](docs/commands.md) and `ptyro <command> --help` are the reference: every
+command, flag and alias is there, and the `--json` shapes are in
+[`docs/cli-json.md`](docs/cli-json.md). What is here is how the less obvious ones behave, and why.
 
-```text
-ptyro                                  # TUI
-ptyro attach [<session>] [--raw] [--view-only] [--workspace <ws>]
-ptyro new [--agent <a>[@<profile>]] [--profile <pr>] [--project <p>] [--wt <name>|--new-wt [<name>]|--here|--cwd <dir>]
-          [--name <n>] [--prompt <text>|--prompt-file <f>] [--draft] [--detach] [--override-pin] [-- <args…>]
-ptyro ls [--status live|active|exited|dormant|<agent status>] [--project <p>] [--machine <m>] [--profile <pr>] [--all] [--json]   # §2.3's words; --machine/--profile §11.2k
-ptyro status [<session>] [--explain] [--json]
-ptyro send <session…> <text> [--no-enter] [--raw] [--wait-ready]
-ptyro read <session> [--screen|--scrollback [N]] [--plain|--ansi] [--json]
-ptyro wait <session…> --for working|blocked|idle|done|error|exit|any-attention [--timeout 10m] [--any|--all]
-ptyro events [--follow] [--session <s>] [--json]       # NDJSON stream of domain events
-ptyro stop|kill|restart|resume|hibernate <session…>
-ptyro rename <session> <name>
-ptyro replay <session> [--speed 2]      ;  ptyro export <session> --asciicast|--text [-o file]
+Hidden, for other programs: `hook` and `statusline-relay` (agents call them; they run before any
+tokio runtime starts), `mcp` (an agent's session starts it: the knowledge base's tools, §25.9),
+`proxy` (the stdio⇄socket bridge for ssh, §16.2), `shell-init` (OSC 7/133 for a shell ptyro didn't
+start, §8.7), `fake-agent` (§18.2) and the global `--json-wire`.
 
-ptyro ws ls|new <name> [--profile <pr>] [--notify all|badge|mute]|rm <name>|rename <a> <b>
-         |add-project <ws> <project>|remove-project <ws> <project>|set <name> [--profile <pr>] [--notify …]
-ptyro profile ls|show <pr>|new <pr> [--adopt <agent>=<dir>…]|rm <pr>|rename <a> <b>
-              |login <pr> <agent|gh>|env <pr> [--agent <a>]|sync <pr>|doctor [<pr>]
-ptyro project add [<path>]|ls|rm <p>|show <p>|rename <p> <new>|trust <p>|config <p>|pin <p> <profile>|unpin <p>
-ptyro wt ls [--project <p>]|new [<name>] [--base <ref>] [--branch <b>] [--pr <n>] [--setup run|skip]
-         |rm <wt> [--force] [--keep-branch]|status <wt>|open <wt> [--editor <e>]
-         |run <wt> [<script>]|rename <wt> <new>
-ptyro broadcast <session…> <text>
-
-ptyro doctor                           # diagnose: agents installed/authenticated, terminal caps,
-                                       #   socket perms, git version, hook integration health
-ptyro about [--json]                   # version, repository, licence, build, paths, daemon, tools
-ptyro config path|edit|check|show [--effective]
-ptyro daemon start [--foreground]|stop [--force|--hibernate]|restart|status|logs [-f]
-             |upgrade|install-service|uninstall-service
-ptyro gc [--dry-run]
-ptyro completions bash|zsh|fish        # dynamic: completes live session/worktree names
-ptyro shells [ls]|new [-- CMD…] [-C DIR] [--slot N] [--scratch]|go N|move N M|split [S] [--down]|break S|join S N|loose S|adopt S [WT]|watch S [--done|--activity|--silence D|--match RE|--off]   # SHELLS (§23; proposed)
-ptyro shell-init bash|zsh|fish|pwsh    # OSC 7/133 snippets for shells ptyro didn't start (§8.7)
-ptyro setup [-y] [--agents A,B] [--tools T,U] [--dry-run] [--json]   # the setup checklist, then onboarding at a terminal (§12.3, §24.2)
-ptyro install NAME… [-y] [--dry-run] [--json]             # install agents/tools by name
-ptyro hook <adapter> <event>           # internal; used by agent integrations
-ptyro proxy                            # internal; stdio⇄socket bridge for ssh remote (§16.2)
-ptyro mcp                              # internal; the knowledge base's tools for an agent's session (§25.9)
-ptyro recall <query…> [filters] [--json]   # search the knowledge base (§25.10; built KB1.7)
-ptyro kb [status] | show <ref> | recent | forget <ref…>|--query <q>|--session <s>   # §25.10
-ptyro kb note [<text…>|-] [--title T] [-p P] [--profile PR] [--tag T]… [--edit] | notes [-p P] [--wrote you|agent] | sync   # notes (§25.6.4; built KB2); `kb ls`, `kb rm` and `ingest` with KB3
-```
-
-**[built M2]** Added: `attach --view-only`, `restart S…`, `ls --all` (history from the store,
-including earlier daemon runs), `read S --scrollback [N]`, multi-target selectors for
-`kill`/`rm`/`restart`/`send`, `config path|check|show|edit` (`check` also validates key bindings,
-action names and the theme; `edit` starts from a commented template and re-opens on errors), and
-`shell-init bash|zsh|fish` (hidden since 2026-11-17: what `ptyro setup`'s rc file line runs).
-
-**[built M1]** `new [-d] [-n NAME] [-C DIR] [--size CxR] [--json] [-- CMD…]`, `attach [S] [--raw]`,
-`ls [--json]`, `kill S… [--signal N] [--keep]`, `rm S…`, `rename S NAME`, `read S [--ansi]`,
-`send S TEXT [--no-enter]`, `daemon start [--foreground]|stop [--force]|status [--json]|logs [--lines N]`,
-the hidden `fake-agent` (§18.2), and the global `--json-wire`. `kill` waits for the graceful stop
-and then removes the session unless `--keep` (changed 2026-11-09: `kill` is SIGKILL and keeps it, §7.3). Still to come from this tree: `--view-only`,
-`status`, `wait`, `events`, and everything project- or worktree-related.
-
-**[built M3]**
-- **Commands:**
-  - `project add|ls|rm|show|trust|untrust|config|pin|unpin` (`discover` removed 2026-11-17);
-  - `ws ls|new|set|rm|rename|add|remove`;
-  - `wt ls|new|rm|status|diff|run|open` (`lock`, `unlock` and `rename-branch` removed
-    2026-11-17);
-  - `profile ls|show|new|rm|rename|env|login|sync|detect|doctor`;
-  - `gc [--dry-run]`.
-- **`new`** gains `--agent A[@P]`, `--profile`, `--wt`, `--new-wt [NAME]`, `--project`,
-  `--override-pin` and `--yes`.
+- **`new`** attaches unless `-d`, and runs in the current directory unless `--wt`/`--new-wt`;
+  `--pr` and `--issue` imply a new worktree. A `--prompt` (or `--prompt-file`; `@name` comes from
+  the project's `[prompts]`) is delivered once the agent is ready (§8.2). `--draft` types it into
+  the agent's input box without Enter, for you to finish; `ptyro "a task"` follows
+  `[ui] first_prompt`, as the task box does.
 - **`ls`** shows WHERE (the worktree, else `~`-shortened cwd), PROFILE (when any session isn't
   `default`) and STATUS: an agent's status as `ptyro status` words it (`blocked:
   trust this folder?`, `(guess)` when low), else what the program reports of itself (OSC 7501).
-  It showed only the latter, so an agent that reports nothing (Codex) read blank while blocked.
+  The agent's comes first: one that reports nothing of itself (Codex) would read blank while blocked.
 - **Addresses** for projects and worktrees default to the one containing the current directory.
 - **`wt new`** on a TTY offers to trust untrusted scripts and run setup. `wt rm` on a refusal with
   `--force` shows the report and asks (unless `--yes`).
-
-**[built M4]**
-- **Commands:**
-  - `status [S] [--explain] [--json]`;
-  - `answer S allow|always|deny`;
-  - `resume S…` and `hibernate S…`;
-  - `mute TARGET [--for D] [--off]`;
-  - `usage [--json]`;
-  - `notify test`;
-  - `integrations ls|install|uninstall gemini|antigravity` (removed 2026-11-17 with both agents);
-  - `report --state … [--kind] [--msg] [--progress]` (alias `report-agent`; removed
-    2026-11-17).
-- **Hidden:** `hook` and `statusline-relay`. They run before any tokio runtime starts.
-- **`new`** gains `--prompt TEXT|@snippet` and `--prompt-file F`. The prompt is delivered once
-  the agent is ready (§8.2), and `@name` comes from the project's `[prompts]`. `--draft`
-  (also `wt new --draft`, 2026-12-18) types it into the agent's input box without Enter,
-  for you to finish; `ptyro "a task"` (UX1.9) follows `[ui] first_prompt`, as the task box does.
+- **`--pr`:** git fetches `pull/N/head` into the branch (`pr/N`; no `gh` needed); then, best
+  effort and in the background, `gh pr view N --json title` titles the worktree `#N <title>`.
+- **`--issue`:** `gh issue view N --json number,title,body,url`, then name `issue-N`, branch
+  `issue-N-<title slug>`, and (for an agent with no prompt) a first prompt carrying the issue,
+  ending with "commit with `Fixes #N`".
+- **`kill`** is SIGKILL and keeps the session listed, `stop` is graceful and keeps it too, `rm`
+  forgets it (§7.3).
 - **`send --raw`** writes bytes as-is (no paste brackets, no Enter).
 - **`daemon stop`** returns only once the daemon's lock is released (its pid can linger as a
   zombie).
-
-**[built M5]** The parity pass against the tree above:
-- **Scripting:**
-  - `send S… TEXT [--no-enter] [--raw] [--wait-ready[=2m]] [--wait [--timeout] [--stall]] [--json]`;
-  - `broadcast S… TEXT [--timeout]`;
-  - `read S [--screen|--scrollback [N]] [--plain|--ansi] [--json]`;
-  - `wait S… [--for C] [--match RE [--scrollback [N]]] [--timeout] [--any|--all] [--stall] [--json]`
-    (`--scrollback N` means what it means to `read`: the screen and up to N lines above it; bare,
-    the scrollback kept in memory (`lines: None`), never a replay of the recording, which `wait`
-    would redo every poll; a flag means one thing in every command, docs/commands.md);
-  - `events [--follow] [--session S] [-l N] [--json]`;
-  - `stop S…` (graceful, kept listed; `kill` also removed until 2026-11-09, §7.3).
-- **Listing:** `ls --status/--project/--workspace`, and `--machine/--profile` (§11.2k); `attach --workspace`.
+- **`config check`** also validates key bindings, action names and the theme; `config edit` starts
+  from a commented template and re-opens on errors.
 - **`attach --tab|--pane`** (WIN3, `ptyro_tui::tab`): open the session in a new tab or pane of
   the terminal instead, attached with this ptyro and its `--remote`. The innermost terminal that
   can be asked wins: tmux (`new-window` / `split-window -- <ptyro> attach <id>`), else Windows
@@ -3928,32 +3740,20 @@ and then removes the session unless `--keep` (changed 2026-11-09: `kill` is SIGK
   `--`, so each argument's `;` goes as `\;` [V 2026-11-03]. Anywhere else the error names the
   command to run in a new tab. TUI: `session.tab`, `session.pane` (the palette, and a session's
   row menu when there is a terminal to ask). Web: a session's ⋯ → Open on the computer (the
-
-# proposed KB (§25.10): the knowledge base
-ptyro recall <query…> [--project P] [--kind K,…] [--since D] [--machine M|--here] [--words|--meaning] [--json]
-ptyro ingest <path>… [-n NAME] [-p P] [--profile PR] [--include G]… [--exclude G]… [--code] [--no-comments] [--no-commits] [--once]   # built, KB3
-ptyro ingest --history [-a claude|codex|agy] [--profile PR] [--since AGE] [--dry-run]   # built, KB3.6
-ptyro kb [status]|ls|show <ref>|recent|sync [<root>…]|rm <root>|forget <ref…>|note [<text>]|notes
-ptyro new … --private ; ptyro shells new … --private     # nothing of the session is kept (§25.7a)
   `session.tab` host op: inside WSL it asks Windows Terminal when `wt.exe` is there; the server
   has no `WT_SESSION` of its own).
-- **Daemon:** `daemon stop --hibernate`, `daemon restart`, `daemon logs -f`,
-  `daemon install-service|uninstall-service [--dry-run]`.
-- **Setup and help:** `completions`, `init [--yes] [--dry-run]` (merged into `setup` on
-  2026-11-17, §12.3), `doctor [--quick] [--json]`, `profile doctor [P] [--json]`, `tour`
-  (removed 2026-11-17).
-- **Removed commands** (the pare-down, 2026-11-17): a top-level command that went (`cs`, `msg`,
-  `run`, `fanout`, `pr`, `review`, `verify`, `scratchpad`, `inbox`, `adopt`, `replay`, `export`,
-  … the table is `REMOVED_COMMANDS` in `main.rs`), under any name it answered to and whatever
+- **Removed commands** (most in the pare-down, 2026-11-17): a top-level command that went (`run`,
+  `review`, `init`, … the table is `REMOVED_COMMANDS` in `main.rs`), under any name it answered to and whatever
   follows it, says `` `ptyro X` was removed on 2026-11-17 (what it was): what to use instead ``
-  and exits 2. It is never read as a task, so nothing starts.
-- **More `--json`:** `config show|check`, `gc`, `profile env`,
-  `project config [--explain]`. Every shape is documented in `docs/cli-json.md` and pinned by a
-  snapshot.
+  and exits 2. It is never read as a task, so nothing starts. Parts of commands that went
+  (`wt archive`, `new --verify`) answer the same way (`REMOVED_PARTS`), once clap has refused them.
 - **`wait` conditions:**
   - `idle` (idle or done) and `done` require a status *newer than the last prompt ptyro typed*,
     and no prompt waiting to be typed. That is why `new --prompt` followed by `wait --for idle`
     works.
+  - `--match RE --scrollback N` means what it means to `read`: the screen and up to N lines above
+    it; bare, the scrollback kept in memory (`lines: None`), never a replay of the recording,
+    which `wait` would redo every poll.
   - `blocked` counts at any time.
   - `any-attention` is blocked, or an attention raised after the last prompt.
   - `exit` is "not running".
@@ -3973,8 +3773,7 @@ ptyro new … --private ; ptyro shells new … --private     # nothing of the se
   - agents found on your PATH but not on the daemon's (a service manager's PATH);
   - warnings the daemon collected (a Codex "hooks need review" screen, a config that failed to
     load);
-  - the **hook self-test** (section `hooks`; it was `integrations` until 2026-11-17, when
-    `ptyro integrations` went): `fake-agent --as claude|codex|opencode` runs through the real
+  - the **hook self-test** (section `hooks`): `fake-agent --as claude|codex|agy|opencode` runs through the real
     per-launch integration. It passes only if the turn's `working` came from hooks or the
     sidecar; for OpenCode it waits for the event stream first.
   - inside WSL: the version; interop (off in `/etc/wsl.conf`, or its binfmt entry gone, each with
@@ -3999,9 +3798,8 @@ ptyro new … --private ; ptyro shells new … --private     # nothing of the se
     `ptyro doctor`; its health view runs the fix, and the web's Health page applies it
     (`settings.apply`). Such a binding blocks no other change: a config write (CLI, TUI, web,
     another fix, an undo) is refused only for a problem it makes, not one the file already had.
-    An action renamed on 2026-11-17 (`session.retitle`, `worktree.retitle` → their `rename`)
-    still runs under its old name, so it isn't reported. The `chat.*` actions went with chats on
-    2026-12-08 (§22), so a `[keys]` line bound to one is such a stale binding.
+    An action that was renamed (`session.retitle`, `worktree.retitle` → their `rename`) still runs
+    under its old name, so it isn't reported.
 
   A `problem` exits 1. `--fix` then makes each config change the findings name, the file copied
   aside first (§13.8), deletes a leftover `chat.db` (§22), and exits with the first failure's code (0 when all were made).
@@ -4021,101 +3819,48 @@ ptyro new … --private ; ptyro shells new … --private     # nothing of the se
     `systemd =` under `[boot]` is replaced, nothing else changes). Then it says how to restart
     WSL: `ptyro daemon stop --hibernate`, then `wsl --shutdown`. The service is for starting at
     login; what keeps the daemon running once the last terminal closes is its hold on WSL (§20.10).
-  - ~~**Windows** (WIN10) **[built 2026-11-05]**: a per-user logon task in Task Scheduler~~
-    (`\ptyro\daemon`, run through `ptyrow.exe`) [removed 2026-11-18 with the native Windows
-    build; inside WSL the systemd unit above is the service].
   - **launchd:** `~/Library/LaunchAgents/dev.ptyro.daemon.plist` with `RunAtLoad` and
-    `KeepAlive{SuccessfulExit=false}`, loaded by `launchctl bootstrap gui/<uid>`.
+    `KeepAlive{Crashed=true}`, loaded by `launchctl bootstrap gui/<uid>`. Not
+    `SuccessfulExit=false`: launchd can't exempt one exit status, and would rerun "already
+    running" (5) forever. `launchctl bootout` stops the job's daemon, so uninstalling skips it
+    while one runs.
   - **Uninstall** never stops a running daemon. Without systemd running it removes the link by
     hand and skips `daemon-reload`.
-- **Not built (later milestones):**
-  - `replay`/`export` (recorder, M8, built: §7.6; removed 2026-11-17);
-  - `fanout`, `run`, `recipe`, `mcp` (M7, built, then removed 2026-11-17 except `mcp`, which now
-    serves the knowledge base's tools);
-  - `proxy` (M9);
-  - `daemon upgrade` (M8, now built: §4.5).
-
-  `new --here`/`--attach` were dropped: `new` attaches unless `-d`, and runs in the current
-  directory unless `--wt`/`--new-wt`.
-
-**[built M6]** (`wt diff`, `wt log`, `wt commit`, `wt integrate`, `pr …`, `watch-pr`, `review …`
-and `new --unqueued` were removed on 2026-11-17: ptyro makes and removes worktrees, git is the
-user's):
-- **Worktree commands:** `wt new --issue N|URL` and `--prompt`. `--pr` takes a URL too.
-- **`new`:** `new --pr N|URL` and `new --issue N|URL` imply a new worktree.
-
-**[built M7]** (shapes in `docs/cli-json.md`; `run`, `recipe`, `fanout`, `compare`, `pick`,
-`discard`, `iterate`, `gate`, `msg`, `lease`, `radar` and `new --lead` were removed on
-2026-11-17 with orchestration, §15):
-- **Checkpoints:** `checkpoint ls [S|W] [--json]`, `checkpoint diff S N [M] [--stat]`,
-  `checkpoint restore S|W [N] [--turn T] [--yes]` (alias `ckpt`).
-- **Agents:** `mcp` (stdio MCP server with the knowledge base's tools, §25.9; its chat history
-  tools went with chats on 2026-12-08). (`verify` and
-  `new --verify` were removed on 2026-11-17.)
-- **`--pr`:** git fetches `pull/N/head` into the branch (`pr/N`; no `gh` needed); then, best
-  effort and in the background, `gh pr view N --json title` titles the worktree `#N <title>`.
-- **`--issue`:** `gh issue view N --json number,title,body,url`, then name `issue-N`, branch
-  `issue-N-<title slug>`, and (for an agent with no prompt) a first prompt carrying the issue,
-  ending with "commit with `Fixes #N`".
-- **Pair mode** (`wt pair`, `wt unpair`): removed 2026-11-17; a worktree is opened where it is.
-  A main checkout still paired at the upgrade is a `ptyro doctor` warning (from the daemon's
-  warnings; kv `pairs` is kept for it) with the git commands that put it back (`git -C ROOT
-  checkout --force ORIG`, then `git stash apply SHA`).
+- **A checkout still paired** by `wt pair` (removed 2026-11-17) is a `ptyro doctor` warning (from the
+  daemon's warnings; kv `pairs` is kept for it) with the git commands that put it back (`git -C
+  ROOT checkout --force ORIG`, then `git stash apply SHA`).
 
 ### 12.3 `ptyro setup` (onboarding, quick setup)
 
-**[changed 2026-11-17]** `ptyro init` was merged into `ptyro setup` (the pare-down: two first
-commands asked the same things). At a real terminal, `ptyro setup` runs the checklist (§24.2,
-and its logins), then asks "Now your accounts, preferences and repositories?" and goes on with
-what `init` asked, below: the terminal checks, the accounts found (→ profiles), prefix, worktree
-location and desktop notifications, the config written with only what's missing, the web app,
-the repositories to register, then completions and the login service offered. `--yes`,
-`--agents`/`--tools`, `--json`, `--dry-run` and a piped stdin stop after the checklist. `ptyro
-init` (like `tour`, `backup` and `integrations`) now fails with "`ptyro init` was removed on
-2026-11-17: `ptyro setup` does what it did: …" (exit 2). A bare `ptyro` with no config still
-opens the TUI's first run (`first.run`, §11.2h), the same steps.
+One first command: `ptyro init` asked the same things and was merged into it on 2026-11-17. At a real
+terminal, `ptyro setup` runs the checklist (§24.2, and its logins), then asks "Now your accounts,
+preferences and repositories?" and goes on with the steps below (`crates/ptyro/src/setup/rest.rs`).
+`--yes`, `--agents`/`--tools`, `--json`, `--dry-run` and a piped stdin stop after the checklist, so
+they never register repositories, edit rc files or install the service unasked. A bare `ptyro` with
+no config opens the TUI's first run (`first.run`, §11.2h).
 
-1. Detect terminal capabilities (truecolor, kitty keyboard, OSC 52, running inside tmux → suggest
-   `allow-passthrough on` and `extended-keys on`).
-2. Detect agent CLIs (`claude`, `codex`, `opencode`) and versions; flag unsupported
-   versions; check authentication hints (without reading secrets).
-3. Detect existing multi-account setups (`CLAUDE_CONFIG_DIR`/`CODEX_HOME` exports and aliases in
-   shell rc files, extra `~/.claude-*`/`~/.codex-*` dirs, git `includeIf` identities) and offer to
-   turn each into a profile and workspace (§10.10).
-4. Discover git repos under common roots; multi-select to register as projects; suggest a pin for
-   each from the profiles' `match` rules.
-5. Choose prefix keys, worktree location, notifications.
-6. Write `~/.config/ptyro/config.toml` with comments; offer to install shell completions and the
-   systemd/launchd service.
-7. Offer the tour (removed 2026-11-17).
-
-**[built M5]**
 1. **Terminal:** the doctor's terminal and tmux checks.
-2. **Agents:** the doctor's version checks.
-3. **Accounts:** `detect()` suggestions not already defined, each confirmed.
-   - Detection now joins multi-line function bodies (`name() {…}`, `function name … end`) and
-     reads fish `set -x`/`-gx`/`-lx`.
-   - `${HOME}` is normalised before parsing.
+2. **Accounts:** the multi-account setups `detect()` finds (`CLAUDE_CONFIG_DIR`/`CODEX_HOME` exports
+   and aliases in shell rc files, extra `~/.claude-*`/`~/.codex-*` directories, git `includeIf`
+   identities; §10.10) and that aren't profiles already, each confirmed.
+   - Detection joins multi-line function bodies (`name() {…}`, `function name … end`), reads
+     fish `set -x`/`-gx`/`-lx`, and normalises `${HOME}` before parsing.
    - A suffix-less alias (`cw`) is named after its account dir (`~/.claude-work` → `work`).
    - Golden tests: `crates/ptyro-agents/tests/fixtures/rc/*` (zsh aliases, zsh functions, bash
      exports, fish).
-4. **Preferences:** prefix, worktree location, desktop notifications.
-5. **The config:** only keys you don't have are added, via `toml_edit` (comments kept). The
+3. **Preferences:** prefix, worktree location, desktop notifications, and the web app for a phone.
+4. **The config:** only keys you don't have are added, via `toml_edit` (comments kept). The
    additions are listed, then written on a yes.
-6. **Projects:** discovered repos are listed by number (`1,3-5`, `all`, `none`).
-7. **Extras:**
-   - completions: offered for your shell's rc file; appended only on an explicit yes;
-   - the service: offered.
-
-These steps run only at a terminal, after the checklist, so they never register repositories,
-edit rc files or install the service unasked.
+5. **Projects:** discovered repos are listed by number (`1,3-5`, `all`, `none`).
+6. **Extras:** completions, offered for your shell's rc file and appended only on an explicit yes;
+   the login service, offered; the QR code for the phone.
 
 ### 12.4 Exit codes
 
 `0` ok · `1` generic error · `2` usage · `3` not found · `4` ambiguous · `5` conflict/dirty ·
 `6` untrusted · `7` timeout (`wait`) · `8` daemon unavailable · `9` protocol mismatch.
 
-**[built M5]** As above. `wait` exits 5 when a session exits (or is removed) before reaching the
+`wait` exits 5 when a session exits (or is removed) before reaching the
 state, and 7 on a timeout or `--stall`. `doctor` exits 1 on a problem. Tested in
 `crates/ptyro/tests/m5.rs`.
 
@@ -4138,81 +3883,26 @@ executables for agents (prevents a cloned repo from silently running arbitrary b
 Config is validated on load with precise errors (`ptyro config check`); the daemon hot-reloads on
 change (debounced) and emits `ConfigReloaded`.
 
-**[built M2]** The schema has `[ui]`, `[daemon]` and `[keys]` (`[themes.*]` was retired on
-2026-11-17, §13.8).
-- Unknown keys inside them are errors with line and column (`deny_unknown_fields`).
-- Sections for later milestones (`[agents]`, `[profiles]`, `[worktrees]`,
-  `[discover]`, `[notifications]`, `[attention]`, `[recorder]`, `[editors]`, `[remote]`) are
-  accepted and reported as "not used until Mn", so a config written from this SPEC never breaks.
+- Unknown keys are errors with line and column (`deny_unknown_fields`); keys a removed feature had
+  are accepted, ignored and reported (§13.8). Unknown notification channels and kinds from those
+  days (`inbox`; `gate`, `run`) load too.
 - The daemon watches the config *directory* with `notify` (debounced 200 ms), so atomic-rename
-  saves and a file created later both count.
+  saves and a file created later both count. It reloads only when the file's *bytes* changed:
+  inotify reports opens, so the daemon reading the file, and every TUI re-reading it on
+  `ConfigReloaded`, would otherwise ping-pong reloads forever.
 - On a change it re-reads the file and broadcasts `ConfigReloaded { error }`. On error it keeps
-  the old config.
+  the old config. A broken config never stops the daemon: it starts on defaults and logs the error.
 - TUIs re-read the file and apply key bindings and theme live. New sessions use the new
-  `scrollback_lines`, new subscriptions the new `frame_interval_ms`. `daemon.log_level` is
-  accepted but not read yet; set the daemon's log level with `PTYRO_LOG` (env-filter syntax).
-- A broken config never stops the daemon: it starts on defaults and logs the error.
-
-**[built M3]**
-- **Typed sections now:** `[profiles.*]`, `[worktrees]`, `[discover]`, `[editors]` and
-  `[compat]`, plus `ui.tint_borders`. (`[ports]` and `ui.show_ports` were retired 2026-11-17.)
-- **`[agents.<name>]`** reads `command`, `args` and `default` now; the rest is still reserved for
-  M4, as are `[notifications]`, `[attention]`, `[recorder]` and `[remote]`.
+  `scrollback_lines`, new subscriptions the new `frame_interval_ms`. What else applies when: §13.7.
 - **Project config** (`ptyro_core::project`): `.ptyro.toml` with `[project]`, `[worktree]`,
   `[scripts]` and `[prompts]`, deep-merged with the local files. `[agents]`, `[profiles]`, `[ui]`,
-  `[daemon]` and `[keys]` in a repository are errors naming the rule.
-- **Reload loop fix:** the daemon's config watch reloads only when the file's *bytes* changed.
-  inotify reports opens, so the daemon reading the file, and every TUI re-reading it on
-  `ConfigReloaded`, would otherwise ping-pong reloads forever (found in M3 testing; latent since
-  M2).
-
-**[built M4]**
-- `[agents.<name>]` is fully typed: `adapter`, `command`, `args`, `env` (wins over the
-  profile's), `default`, `hibernate_after`, `dangerous`, `trust_worktrees`, `hooks` (default
-  true), `usage` (`after_turn` retired 2026-11-17).
-- `[attention]`: `scope`, `breakthrough`, `stale_after`, `min_work`, `resume_on_focus`.
-- `[notifications]`:
-  - `channels` (default `osc, bell`; `inbox`, a channel until 2026-11-17, is accepted and
-    ignored);
-  - `on` (default `blocked, errored, done, idle`; `gate` and `run`, kinds runs had until
-    2026-11-17, are accepted and ignored);
-  - `quiet_hours = "22:00-07:00"`, `coalesce`, `desktop_command`;
-  - `[[notifications.sinks]]` with `type = ntfy|pushover|slack|discord|telegram|command` and a
-    per-sink `on`;
-  - `[notifications.callback] listen/public_url/link_ttl/insecure`.
-- `[daemon] restore_on_start` and `[prompts]` snippets. (`[worktrees] auto_rename_branch` was
-  retired 2026-11-17.)
-- Only `[recorder]` (M8) and `[remote]` (M9) remain reserved.
-  **[built M8]** `[recorder]` is typed now (`enabled = true`, `max_bytes = "16MiB"`, at least
-  256 KiB), and agents take `record = false`. Only `[remote]` is still reserved. The default
-  `[daemon] scrollback_lines` is 5000 (§7.6).
-  **[built M9]** `[remote]` is typed: `access = "localhost"` (`tailscale`, `open`; ACC1, §16.3),
-  `port = 7091`, `public_url`, `serve = false`, `approval_wait = "10m"`, `push = true`,
-  `push_hosts = []` (push services a device may subscribe with besides the browsers': FCM,
-  Mozilla, Apple, Windows), `tls_cert`/`tls_key`. (`listen`, `tailscale`, `local`, `insecure`
-  and `trusted_proxy` were replaced by `access` and `port`.) No section is
-  reserved any more.
-  `[clipboard] allow_write = true` (OSC 52 writes from programs reach the TUI's terminal;
-  read by the TUI, so it follows that machine's config).
-  **[built M10, retired 2026-12-08]** `[agents.x] protocol` (`stream-json`, `app-server`, `acp`,
-  `opencode`) was the protocol a chat with that agent spoke; it is a retired key (§13.8).
-
-**[built M5]** `.ptyro.toml [project] import = false` turns off other tools' config (§10.5).
-`ptyro setup` (at a terminal) writes `ui.prefix`, `worktrees.location`, `notifications.channels`,
-`discover.roots` and `[profiles.*]`, and only when they're absent.
-
-**[built M6, removed 2026-11-17]** `[github]` (poll, draft, merge_method, watch,
-escalate_after, log_lines) and `[review]` (max_unreviewed, digest) are retired keys (§13.8).
-
-**[built M7]**
-- **`[orchestration]`:** `checkpoints = true` (a checkpoint per agent turn that changed its
-  worktree; the settings panel shows it under "Checkpoints"). Its `lease_ttl`, `radar` and
-  `message_ttl` are retired (§13.8). The `gate` and `run` notification kinds and recipes (your
-  own in `~/.config/ptyro/recipes/`, a repository's in `.ptyro/recipes/`) went with
-  orchestration on 2026-11-17; recipe files left on disk are ignored.
-- **`.ptyro.toml [verify]`:** removed 2026-11-17 with verified-done; a retired key (§13.8).
+  `[daemon]` and `[keys]` in a repository are errors naming the rule. `[project] import = false`
+  turns off other tools' config (§10.5).
 
 ### 13.2 User config (example, all keys optional)
+
+Not every key: `ptyro config list` and the settings panel have them all, from the schema (§13.7),
+and [`docs/config.md`](docs/config.md) covers the ones people change most.
 
 ```toml
 [ui]
@@ -4242,7 +3932,7 @@ enabled = true
 max_bytes = "16MiB"
 
 [notifications]
-channels = ["osc", "bell"]               # + "desktop", later "push"
+channels = ["osc", "bell"]               # + "desktop", "sinks" (the services below)
 on = ["blocked", "errored", "done", "idle"]
 quiet_hours = "22:00-07:00"
 
@@ -4304,7 +3994,24 @@ zed = { command = ["zed", "{path}"] }
 
 [remote]
 serve = false                              # the web app is on: what `ptyro web on|off` switches
+access = "localhost"                       # localhost | tailscale | open (§16.3)
+port = 7091
+
+[clipboard]
+allow_write = true                         # OSC 52 from programs reaches the TUI's terminal
+                                           # (read by the TUI, so it follows that machine's config)
+
+[orchestration]                            # the old name; the panel says "Checkpoints" (§15.6.6)
+checkpoints = true
 ```
+
+- `agents.<name>.env` wins over the profile's. `record = false` keeps an agent out of the recorder
+  (§7.6), `hooks = false` starts it without ptyro's hooks (§8).
+- `recorder.max_bytes` is at least 256 KiB.
+- `[[notifications.sinks]]`: `type = ntfy|pushover|slack|discord|telegram|command`, each with its
+  own `on`; `[notifications.callback]` is the server for answer links (§16.6).
+- `remote.push_hosts`: push services a device may subscribe with besides the browsers' own (FCM,
+  Mozilla, Apple, Windows).
 
 **Open in** (`wt open`, `worktree.open`). Only what is installed is offered, checked where it
 runs (the TUI's and CLI's computer, or the daemon's for the web): a configured editor when its
@@ -4353,7 +4060,7 @@ default = true
 command = "pnpm test"
 
 [prompts]
-# snippets offered in the new-session wizard and `ptyro new --prompt @name`
+# snippets for `ptyro new --prompt @name`
 review = "Review the diff against origin/main and list risks."
 ```
 
@@ -4447,29 +4154,22 @@ repository's file, `data: {retired, project, shared}`) say "KEY is no longer use
 why): remove it, `ptyro config unset KEY`" (`-p SLUG [--shared]` for a repository). `config
 unset` takes a retired key out (the rest of the file as it was); the TUI's health list runs that
 command on ⏎, and the web's Health page offers "Remove KEY", which is `settings.apply` with that
-unset. Change sets had no settings; orchestration's (2026-11-17) are `orchestration.lease_ttl`,
-`orchestration.radar` and `orchestration.message_ttl` (`orchestration.checkpoints` stays). Pull
-requests, review and verified-done (2026-11-17) retire whole tables, so an empty header left
-behind loads too: `github`, `review`, and a repository's `verify`; and `worktrees.archive_on_merge`,
-which only acted when a pull request merged. The scratchpad (2026-11-17) retires `scratchpad`,
-the whole table; its editor setting is gone too (`[editors]` stays, for worktrees), and a
-`notifications.channels` that still names `inbox` loads and ignores it. The worktree and project
-extras (2026-11-17) retire `worktrees.archive_purge_days`, `worktrees.auto_rename_branch`,
-`ports` (the whole table), `ui.show_ports`, `scripts.after_turn`, `scripts.archive`
-and `agents.*.after_turn` (`project.default_agent` was retired with quick new and is back with it,
-2026-11-18). The chat trims
-(2026-11-17) retired `chat.preset`, `chat.import` and `chat.tools` (the whole table of tool
-presets). Removing chats and structured sessions (2026-12-08, §22) retires `chat`, the whole
-table (with `chat.meaning`, the old switch for meaning search: it is `[kb] meaning` alone now, and
-`chat.history_scope`, the old name of `[kb] scope`), and `agents.*.protocol`. Removing Gemini CLI
-and Antigravity (2026-11-17, §8.6d) retires `profiles.*.gemini`: its directory stays where it is,
-and an agent of your own sets its variables with `[agents.NAME] env`. Themes of your own
-(2026-11-17, §11.2) retire `themes`, the whole table; a `ui.theme` that still names one loads (the
-TUI shows `ptyro-dark`), `ptyro config check` refuses it with the fix, and `ptyro doctor` warns
-(`ptyro`, `theme`, `data: {set: "ui.theme", value: "ptyro-dark"}`) with
-`ptyro config set ui.theme ptyro-dark`, which the TUI's health list runs and the web's Health page
-makes. A `[keys]` line bound to `theme.next` or `remote.serve` is a stale binding (§11.2,
-`ptyro config unset keys…`). A `*` in a retired
+unset. `RETIRED` has the list and each one's reason. Less obvious ones:
+
+- Whole tables (`github`, `review`, `verify`, `ports`, `scratchpad`, `themes`, `chat`, …) are retired
+  as tables, so an empty header left behind loads too.
+- `chat` takes `chat.meaning` (the old switch for meaning search: it is `[kb] meaning` alone now) and
+  `chat.history_scope` (the old name of `[kb] scope`) with it.
+- `profiles.*.gemini`: its directory stays where it is, and an agent of your own sets its variables
+  with `[agents.NAME] env`.
+- `ui.theme` isn't retired, but one that still names a theme of your own loads (the TUI shows
+  `ptyro-dark`), `ptyro config check` refuses it with the fix, and `ptyro doctor` warns (`ptyro`,
+  `theme`, `data: {set: "ui.theme", value: "ptyro-dark"}`) with `ptyro config set ui.theme
+  ptyro-dark`, which the TUI's health list runs and the web's Health page makes.
+- A `[keys]` line bound to an action that went is a stale binding (§12.2), not a retired key.
+- `project.default_agent` was retired and is back (2026-11-18): only `RETIRED` says what is.
+
+A `*` in a retired
 key stands for any one name (`agents.*.after_turn` matches `agents.claude.after_turn`). The tests retire a key of their own (`PTYRO_TEST_RETIRED`, read only by a debug build).
 
 **A doctor's fix copies the file aside first** (owner, 2026-11-18). A fix that changes a config
@@ -4491,10 +4191,8 @@ it makes); a change you make yourself, with `ptyro config` or either settings pa
 
 ### 13.6 The scratchpad **[built NOTE1, removed 2026-11-17]**
 
-Removed on 2026-11-17 (the pare-down): one notes file for everything was wide, not deep, and
-your own editor and notes app already do it. Your `scratchpad.md` and its saved copies stay where
-they were, untouched; `ptyro doctor` says so, and `[scratchpad]` in a config is a retired key
-(§13.8).
+One notes file for everything was wide, not deep; your own editor and notes app do it. Your
+`scratchpad.md` and its saved copies stay where they were; `ptyro doctor` says so.
 
 ## 14. Storage: files, directories, database
 
@@ -4504,12 +4202,9 @@ they were, untouched; `ptyro doctor` says so, and `[scratchpad]` in a config is 
 | Kind | Path | Contents |
 |---|---|---|
 | config | `~/.config/ptyro/` | `config.toml` |
-| data | `~/.local/share/ptyro/` | `ptyro.db`, `worktrees/`, `sessions/<id>/pty.log`, `kb.db` (§25.4), `kb/notes/` (§25.4, proposed: KB2), `integrations/`, `profiles/<name>/<agent>/` (managed profile dirs, `0700`) |
+| data | `~/.local/share/ptyro/` | `ptyro.db`, `worktrees/`, `sessions/<id>/pty.log`, `kb.db` and `kb/notes/` (§25.4), `integrations/`, `profiles/<name>/<agent>/` (managed profile dirs, `0700`) |
 | state | `~/.local/state/ptyro/` | `daemon.lock`, `daemon.log*`, `daemon.prev` |
 | runtime | Linux `$XDG_RUNTIME_DIR/ptyro/`; macOS `$TMPDIR/ptyro-<uid>/`; `PTYRO_HOME/run/` | `ptyro.sock` |
-
-(Windows' own places, `%APPDATA%\ptyro\` and `%LOCALAPPDATA%\ptyro\`, and the named pipe, WIN3
-to WIN5, went with the native Windows build on 2026-11-18; inside WSL the table above holds.)
 
 **A `--remote` client's config** holds its own settings (`client.default_remote`, the TUI's look
 and keys); the daemon's is on the daemon's computer. Which is whose is `settings::read_by_client` (the client reads `ui.*`
@@ -4521,176 +4216,128 @@ file and names the command that changes it there. Tool sessions (`config.edit`, 
 from the TUI) run the daemon's computer's `ptyro` (`PTYRO_REMOTE_BIN`, else on its `PATH`), never
 this client's path.
 
-**[built M1]** If the socket path would exceed 100 bytes (macOS `sun_path` is 104; deep test
+If the socket path would exceed 100 bytes (macOS `sun_path` is 104; deep test
 dirs), it falls back to `/tmp/ptyro-<uid>-<fnv32 of the original path>/ptyro.sock`, which is
 deterministic, so every client finds it. The daemon refuses a socket directory owned by another
 uid and tightens it to `0700` (a shared `/tmp` could otherwise be pre-seeded). `PTYRO_SOCKET`
 overrides the socket path alone.
 
-**[fixed 2026-11-09]** Under a `PTYRO_HOME`, `PTYRO_SOCKET` counts only when it is that home's:
-inside the home, or the home's own fallback socket.
-Otherwise it is ignored. Every session's environment carries its daemon's `PTYRO_SOCKET`, so an
-agent that sandboxed itself with `PTYRO_HOME=<scratch>` and ran `ptyro daemon stop --force` stopped
-the daemon it was running in, and every session with it.
+Under a `PTYRO_HOME`, `PTYRO_SOCKET` counts only when it is that home's: inside the home, or the
+home's own fallback socket. Otherwise it is ignored. Every session's environment carries its
+daemon's `PTYRO_SOCKET`, so an agent that sandboxed itself with `PTYRO_HOME=<scratch>` and ran
+`ptyro daemon stop --force` stopped the daemon it was running in, and every session with it
+(2026-11-09).
 
-**[fixed 2026-10-23]** A daemon replaces an existing socket file only when connecting to it is
+A daemon replaces an existing socket file only when connecting to it is
 *refused* (nobody listens); any other failure leaves it alone and the daemon refuses to start,
 saying why. On the way out it removes the socket only if the file is still the one it bound
-(same device and inode). Before, any failed connection counted as stale. A daemon started
-under a sandbox that forbids connecting (and with an outer session's `PTYRO_SOCKET`) deleted a
-running daemon's socket, so new clients could no longer reach it.
+(same device and inode). When any failed connection counted as stale, a daemon started under a
+sandbox that forbids connecting (and with an outer session's `PTYRO_SOCKET`) deleted a running
+daemon's socket, so new clients could no longer reach it (2026-10-23).
 
 ### 14.2 Database
 
 SQLite (bundled), WAL, `foreign_keys=ON`, migrations embedded and counted by `user_version` (`ptyro-store`'s `migrate`: pending ones run in one transaction; a newer schema is refused untouched).
-Only metadata — never terminal contents. (Chat text, the first exception, lived in its own file,
-`chat.db`, until chats were removed on 2026-12-08, §22.) **One exception, decided 2026-11-19:**
+Only metadata — never terminal contents. **One exception, decided 2026-11-19:**
 the knowledge base's text (agent sessions' transcripts, documents, comments,
 notes' index, shell commands) lives in `kb.db` (§25.4), never in `ptyro.db`. Terminal contents never
 go into it, except a shell command's output when `kb.shell = "output"` is switched on (§25.6.5).
 
+The schema now (every migration applied; `crates/ptyro-store/src/lib.rs`):
+
 ```sql
-CREATE TABLE workspace (id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL, view JSON,
+CREATE TABLE workspace (id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL,
                         profile TEXT NOT NULL DEFAULT 'default',   -- name in user config
                         notify TEXT NOT NULL DEFAULT 'all',        -- all|badge|mute (§9.6)
-                        quiet_hours TEXT, created_at INTEGER, updated_at INTEGER);
+                        quiet_hours TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE project (id TEXT PRIMARY KEY, slug TEXT UNIQUE NOT NULL, root_path TEXT UNIQUE NOT NULL,
                       default_branch TEXT, remote_url TEXT, profile TEXT,   -- pin (§10.10), nullable
-                      created_at INTEGER, last_used_at INTEGER);
-CREATE TABLE workspace_project (workspace_id TEXT REFERENCES workspace ON DELETE CASCADE,
-                                project_id TEXT REFERENCES project ON DELETE CASCADE, position INTEGER,
-                                PRIMARY KEY (workspace_id, project_id));
-CREATE TABLE worktree (id TEXT PRIMARY KEY, project_id TEXT REFERENCES project, name TEXT NOT NULL,
-                       path TEXT NOT NULL, branch TEXT, base TEXT, is_root INTEGER NOT NULL DEFAULT 0,
+                      created_at INTEGER NOT NULL, last_used_at INTEGER);
+CREATE TABLE workspace_project (workspace_id TEXT NOT NULL REFERENCES workspace(id) ON DELETE CASCADE,
+                                project_id TEXT NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+                                position INTEGER NOT NULL, PRIMARY KEY (workspace_id, project_id));
+CREATE TABLE worktree (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+                       name TEXT NOT NULL, path TEXT NOT NULL, branch TEXT, base TEXT,
+                       is_root INTEGER NOT NULL DEFAULT 0,
                        profile TEXT,                     -- fixed at creation; NULL for @root
                        state TEXT NOT NULL,              -- creating|ready|missing|removed|failed
-                       created_at INTEGER, removed_at INTEGER,
-                       UNIQUE (project_id, name));
-CREATE TABLE session (id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, agent TEXT,
-                      worktree_id TEXT REFERENCES worktree, cwd TEXT NOT NULL,
-                      profile TEXT NOT NULL, workspace_id TEXT REFERENCES workspace,  -- §10.10, §9.6
-                      launch JSON NOT NULL,                -- resolved LaunchPlan (argv, env diff; secrets as <secret:NAME>)
-                      conversation_id TEXT, process_state TEXT NOT NULL, exit_code INTEGER,
-                      pid INTEGER, run_id TEXT REFERENCES run, tags JSON,
-                      created_at INTEGER, started_at INTEGER, ended_at INTEGER);
-CREATE TABLE session_event (id INTEGER PRIMARY KEY, session_id TEXT REFERENCES session ON DELETE CASCADE,
-                            at INTEGER NOT NULL, kind TEXT NOT NULL,   -- status|process|hook|attention
-                            status TEXT, confidence TEXT, source TEXT, detail JSON);
+                       created_at INTEGER NOT NULL, removed_at INTEGER,
+                       last_used_at INTEGER,             -- feeds gc
+                       title TEXT);
+-- Removed worktrees stay as history, so names are unique among the others only.
+CREATE UNIQUE INDEX worktree_live_name ON worktree(project_id, name) WHERE state != 'removed';
+CREATE TABLE trust (project_id TEXT NOT NULL REFERENCES project(id) ON DELETE CASCADE, scope TEXT NOT NULL,
+                    fingerprint TEXT NOT NULL, approved_at INTEGER NOT NULL, PRIMARY KEY (project_id, scope));
+CREATE TABLE session (id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, argv JSON NOT NULL,
+                      cwd TEXT NOT NULL, state JSON NOT NULL,            -- a ProcessState
+                      pid INTEGER, daemon_run TEXT NOT NULL,             -- which run of the daemon
+                      created_at INTEGER NOT NULL, ended_at INTEGER,
+                      profile TEXT NOT NULL DEFAULT 'default', worktree_id TEXT, project_id TEXT,
+                      workspace TEXT, agent TEXT, script TEXT,
+                      launch JSON,                       -- argv and env diff; secrets as <secret:NAME>
+                      conversation_id TEXT, title TEXT,
+                      private INTEGER NOT NULL DEFAULT 0);   -- §25.7a: a flag, never contents
+CREATE INDEX session_by_created ON session(created_at);
+CREATE TABLE session_event (id INTEGER PRIMARY KEY,
+                            session_id TEXT NOT NULL REFERENCES session(id) ON DELETE CASCADE,
+                            at INTEGER NOT NULL, kind TEXT NOT NULL,   -- process|status|rename|restart
+                            detail JSON);
 CREATE INDEX session_event_by_session ON session_event(session_id, at);
-CREATE TABLE trust (project_id TEXT REFERENCES project ON DELETE CASCADE, scope TEXT NOT NULL,
-                    fingerprint TEXT NOT NULL, approved_at INTEGER, PRIMARY KEY (project_id, scope));
-CREATE TABLE kv (key TEXT PRIMARY KEY, value JSON);
+CREATE TABLE kv (key TEXT PRIMARY KEY, value JSON NOT NULL, updated_at INTEGER NOT NULL);  -- views, mutes, …
 ```
 
-Retention: `session_event` pruned after 90 days.
-
-**[built M2] Store v1** (`ptyro-store`) ships the subset M2 needs, as migration 1 of `ptyro.db`:
-- `session (id, name, kind, argv, cwd, state, pid, daemon_run, created_at, ended_at)`;
-- `session_event (session_id, at, kind, detail)` for `process`, `status`, `rename` and `restart`;
-- `kv (key, value, updated_at)`, holding `view:<name>`.
-
-Each daemon run has an id. At start the daemon marks sessions left open by earlier runs as
-`failed: daemon stopped`, because they really ended (resume is M4), and prunes: events after 90
-days, ended sessions after 30. Writes are fire-and-forget on the store thread; reads await it. If
-the database can't be opened, the daemon runs without history and saved views (it logs why), and
-views fall back to memory. Later milestones add tables with new migrations; the full schema above
-is the target.
-
-**[built M3] Store v2** (migration 2) adds:
-- `workspace`;
-- `project` (`profile` = the pin);
-- `workspace_project` (ordered membership);
-- `worktree`: removed worktrees stay as history, so name uniqueness is a partial index `WHERE
-  state != 'removed'`, and a `last_used_at` column feeds gc;
-- `trust`;
-- on `session`: `profile`, `worktree_id`, `project_id`, `workspace`, `agent`, `script` and
-  `launch`. (Later: `title`, UX1.24; **`private`**, KB1.14, §25.7a: `INTEGER NOT NULL DEFAULT 0`,
-  a flag and never contents.)
-
-The daemon keeps a `Registry` in memory and writes through, so the store stays optional. At
-start it creates `main`, reconciles every project with `git worktree list --porcelain`
-(re-adopting marked worktrees the store forgot), and starts the watchers.
-
-**[built M4] Store v3** (migration 3) adds `session.conversation_id`, plus `inbox` (id, session,
-workspace, kind, title, body, at, read), pruned to the newest 1000 entries. `close_orphans` now
-makes resumable agents `dormant` (§7.5), and mutes persist in `kv`.
-
-**[built M7] Store v4** (migration 4):
-- `run` (id, kind, name, `recipe_src` + `recipe_sha` pinned, status, `state` = the JSON
-  projection with the policy, project, lead, `forked_from`/`fork_step`, times);
-- `run_event` (run, seq, at, kind, step, payload = a `RunEvent`), appended **in the same
-  transaction** that updates `run.state`: the log is the truth, the projection a cache
-  (`RunState::replay` rebuilds it);
-- `run_message`, the mail ledger: one row per recipient with `queued`/`delivered`/`seen`/`acked`
-  times, `hop`, `priority` and `expires_at`;
-- `lease` (holder, pattern, project, exclusive, reason, expiry).
-
-All four were dropped by migration 7 (2026-11-17, below).
-
-No `changeset_*` tables: a change set (M11) was a run (kind `changeset`). Change sets were removed on
-2026-11-17 (§15.5), and a migration deletes those runs' rows.
-
-**[built UX1.24] Store v5** (migration 5): `session.title` and `worktree.title`. A session's
-upsert also rewrites its `worktree_id` and `project_id`, since a session can now move into a
-project registered after it started (§10.1).
-
-**[built 2026-11-17] Store v6 and v7** (migrations 6 and 7, the pare-down): v6 deletes change-set
-runs, their events and mail, and hub templates' trust. v7 drops `run`, `run_event`,
-`run_message` and `lease` (orchestration, §15), deletes `recipe:*` trust and the inbox's `gate`
-and `run` entries. Step sessions stay the sessions they are. Worktrees, `refs/ptyro/runs/*` and
-run folders under the data directory aren't ptyro's database, so they are left. `ptyro.db` is
-copied aside before migrating, as always.
-
-**[built 2026-11-17] Store v8** (migration 8, pull requests and review removed): deletes the
-`kv` rows `pr_watches`, `review_comments`, `reviewed` and `worktrees:integrated`. Pair mode's
-`pairs` stays. Branches, commits and worktrees are left as they are.
-
-**[built 2026-11-17] Store v9** (migration 9, the inbox removed): drops `inbox`. The scratchpad
-kept nothing in the database; its file is left as it is.
-
-**[built 2026-11-17] Store v10** (migration 10, the worktree and project extras removed): drops
-`worktree.port_base` and `worktree.port_count` (ports, §10.7) and deletes the `kv` row
-`last_agent` (quick new; quick new came back on 2026-11-18 and starts that memory afresh). kv `archive:list` and `pairs` stay, for `ptyro doctor` to say what was
-left behind (§10.8, §12.2); the archive refs and `data/archive-extras/` are left as they are.
+- **Each daemon run has an id.** At start the daemon marks sessions left open by earlier runs as
+  `failed: daemon stopped`, because they really ended, or `dormant` when they are agents that can
+  resume (`close_orphans`, §7.5). It prunes: events after 90 days, ended sessions after 30.
+- **The store is optional.** Writes are fire-and-forget on the store thread; reads await it. If the
+  database can't be opened, the daemon runs without history and saved views (it logs why), and
+  views fall back to memory. The daemon keeps a `Registry` in memory and writes through; at start it
+  creates `main`, reconciles every project with `git worktree list --porcelain` (re-adopting marked
+  worktrees the store forgot), and starts the watchers.
+- **A session's upsert rewrites its `worktree_id` and `project_id`**: a session can move into a
+  project registered after it started (§10.1).
+- **Migrations are never edited once released**, only added (11 so far), and `ptyro.db` is copied
+  aside first (`ptyro.db.bak-v<N>`, two kept). Migrations 4, 6 to 9 and part of 3 and 10 made and
+  then dropped what the pare-down removed (runs, mail, leases, the inbox, ports, pull requests'
+  `kv` rows), so a fresh database passes through them too. What isn't ptyro's database was left as it
+  was: branches, worktrees, `refs/ptyro/runs/*`, the archive refs and `archive-extras/`. The
+  `kv` rows `archive:list` and `pairs` stay, for `ptyro doctor` to say what was left behind (§10.8,
+  §12.2).
 
 ---
 
 ### 14.5 Uninstall **[built H2.3]**
 
-`ptyro backup` and `uninstall --backup` were removed on 2026-11-17 (the pare-down): a backup
-with no restore was half a feature, and `ptyro about` says where the config and data are, to copy
-while the daemon is stopped. The copy of `ptyro.db` set aside before a migration (§14) is not a
-backup and stays. `ptyro uninstall` plans first (`--dry-run` stops
-there; read-only, never starts a daemon): the running sessions, every directory it keeps (from
-`Paths`, so `PTYRO_HOME` and `PTYRO_CONFIG` are honoured), worktrees with uncommitted changes
-(from `git status`, not the daemon's cache), unpushed commits and locks, the login service,
-the shell-rc lines `ptyro setup` and the mend list wrote (only those exact lines), a `tailscale serve` mapping it made, and the binary. Typing `delete` is required
-when a worktree has uncommitted work (`--yes` never skips it; `--delete-work` does); without a
-terminal it refuses without `--yes`; inside a ptyro session it refuses (`PTYRO_HOME` set means
-a sandbox). Order: login service, stop the daemon and wait for its lock,
-worktrees (through `git worktree remove`), directories, rc lines, the binary last. **[built WIN3]**
-Uninstall is about this computer: it never follows `client.default_remote` or `PTYRO_REMOTE` (it
-would stop that daemon and its sessions), and refuses `--remote`, naming where to run it. (Its
-Windows side, removing `ptyro.exe` and its logon task, went with the native Windows build on
-2026-11-18.) Kept: the
-user's repositories, branches, `.ptyro.toml`, `.ptyro.local.toml`, `.git/info/exclude` lines and
-`refs/ptyro/*` snapshots (`--purge-refs` deletes the last), and the knowledge base's notes
-folder, `<data>/kb/notes/` (your writing: the rest of the data directory goes around it;
-`--delete-notes` removes it too; §25.12). A `chat.db` left from before chats were removed
-(2026-12-08, §22) goes with the data directory, and the plan names it as your old chats. The binary is removed only from a
-place the user put it (`~/.local/bin`, `/usr/local/bin`); `~/.cargo/bin` goes through `cargo
-uninstall`; Homebrew and system paths get the package manager's command; a path under
-`/target/` is never removed. In a sandbox (`PTYRO_HOME`) only that home is touched. Web:
-the `uninstall.plan` host operation (full scope; `backup.create` went on 2026-11-17); the page shows the plan and
-the command, because removing ptyro ends the server the page is served by. `make reset` is a
-wrapper over it. Details: `docs/uninstall.md`.
+There is no `ptyro backup` (removed 2026-11-17): a backup with no restore was half a feature, and
+`ptyro about` says where the config and data are, to copy while the daemon is stopped. The copy of
+`ptyro.db` set aside before a migration (§14) is not a backup and stays. `ptyro uninstall` plans
+first (`--dry-run` stops there; read-only, never starts a daemon): the running sessions, every
+directory it keeps (from `Paths`, so `PTYRO_HOME` and `PTYRO_CONFIG` are honoured), worktrees with
+uncommitted changes (from `git status`, not the daemon's cache), unpushed commits and locks, the
+login service, the shell-rc lines `ptyro setup` and the mend list wrote (only those exact lines), a
+`tailscale serve` mapping it made, and the binary. Typing `delete` is required when a worktree has
+uncommitted work (`--yes` never skips it; `--delete-work` does); without a terminal it refuses
+without `--yes`; inside a ptyro session it refuses (`PTYRO_HOME` set means a sandbox). Order: login
+service, stop the daemon and wait for its lock, worktrees (through `git worktree remove`),
+directories, rc lines, the binary last. Uninstall is about this computer: it never follows
+`client.default_remote` or `PTYRO_REMOTE` (it would stop that daemon and its sessions), and refuses
+`--remote`, naming where to run it. Kept: the user's repositories, branches, `.ptyro.toml`,
+`.ptyro.local.toml`, `.git/info/exclude` lines and `refs/ptyro/*` snapshots (`--purge-refs` deletes
+the last), and the knowledge base's notes folder, `<data>/kb/notes/` (your writing: the rest of the
+data directory goes around it; `--delete-notes` removes it too; §25.12). A `chat.db` left from
+before chats were removed (2026-12-08, §22) goes with the data directory, and the plan names it as
+your old chats. The binary is removed only from a place the user put it (`~/.local/bin`,
+`/usr/local/bin`); `~/.cargo/bin` goes through `cargo uninstall`; Homebrew and system paths get the
+package manager's command; a path under `/target/` is never removed. In a sandbox (`PTYRO_HOME`)
+only that home is touched. Web: the `uninstall.plan` host operation (full scope); the page shows the
+plan and the command, because removing ptyro ends the server the page is served by. `make reset` is
+a wrapper over it. Details: `docs/uninstall.md`.
 
 ## 15. Orchestration
 
-Orchestration was ptyro driving several agents for you: runs, recipes, gates, fan-out and
-compare, mail between agents, file leases, the collision radar and lead agents (M7). **[removed
-2026-11-17]** All of it went in the pare-down (deep, not wide): the owner never used it. What
-stays is the primitives below and checkpoints (§15.6); verified-done went the same day.
+Runs, recipes, gates, fan-out and compare, mail between agents, file leases, the collision radar and
+lead agents (M7) were **[removed 2026-11-17]** in the pare-down (deep, not wide): the owner never
+used them. What stays is the primitives below and checkpoints (§15.6.6).
 
 ### 15.1 Level 1 — primitives (M5/M7)
 
@@ -4703,50 +4350,43 @@ ptyro wait "$s" --for idle --timeout 30m && ptyro checkpoint ls "$s"
 
 ### 15.2 Level 2 — fan-out and compare **[removed 2026-11-17]**
 
-Removed in the pare-down: the owner never used it.
+One task to several agents, their results compared.
 
 ### 15.3 Level 2b — recipes **[removed 2026-11-17]**
 
-Removed in the pare-down (with runs and gates): the owner never used them.
+Multi-step runs from a TOML file, with gates between steps.
 
 ### 15.4 Level 3 — agents orchestrating agents **[removed 2026-11-17]**
 
-Lead agents and their `ptyro mcp` tools were removed in the pare-down: the owner never used
-them. `ptyro mcp` then served only the chat history tools (removed with chats 2026-12-08); since
-KB1.10 it serves the knowledge base's `recall`, `recall_read` and `remember` (§25.9).
+Lead agents and their `ptyro mcp` tools. `ptyro mcp` now serves the knowledge base's tools (§25.9).
 
 ### 15.5 Change sets **[removed 2026-11-17]**
 
-Change sets (one change across several repos, M11) were removed on 2026-11-17 in the pare-down:
-the owner never used them.
+One change across several repositories (M11).
 
 ### 15.6 What M7 built **[built M7]**
 
-What remains of M7 is checkpoints (§15.6.6), in the daemon's `checkpoints.rs`.
+Checkpoints (§15.6.6), in the daemon's `checkpoints.rs`, are what remains.
 
 #### 15.6.1 Runs, events and durability **[removed 2026-11-17]**
 
-Removed with recipes, fan-out and leads (§15.2–15.4). A store migration dropped the `run`,
-`run_event`, `run_message` and `lease` tables; `refs/ptyro/runs/*` and run folders in users'
-data are left alone.
+The run log and its tables (§14.2 says what the migration dropped and left).
 
 #### 15.6.2 Recipe schema v1 **[removed 2026-11-17]**
 
-Removed with recipes (§15.3), guards (`deny_paths`, `deny_cmds`) included.
+Went with recipes (§15.3), guards (`deny_paths`, `deny_cmds`) included.
 
 #### 15.6.3 Gates **[removed 2026-11-17]**
 
-Removed with runs (§15.3). Signed links for permission prompts stay (§16.6).
+Went with runs. Signed links for permission prompts stay (§16.6).
 
 #### 15.6.4 Fan-out, compare and evidence **[removed 2026-11-17]**
 
-Removed with fan-out (§15.2), the judge included.
+Went with fan-out (§15.2), the judge included.
 
 #### 15.6.5 Verified-done (M7.9) **[removed 2026-11-17]**
 
-A check an agent's turn had to pass (`--verify`, `ptyro verify`, `[verify]`, the Stop-hook
-bounce) was removed in the pare-down: it was little used and doubled what a test run does.
-`[verify]` in a `.ptyro.toml` is a retired key (§13.8).
+A check an agent's turn had to pass: little used, and it doubled what a test run does.
 
 #### 15.6.6 Checkpoints (M7.11)
 
@@ -4761,7 +4401,7 @@ After every agent turn that changed its worktree, the turn is checkpointed:
 `checkpoint ls/diff/restore` (with `--turn T`):
 - **ls** lists a session's checkpoints, or a worktree's (every session in it).
 - **diff** prints what changed from checkpoint N (to M, or to now), coloured on a terminal
-  (`--stat`: files and counts). The TUI's `checkpoint.diff` runs it in a split, the web's
+  (`--stat`: files and counts). The TUI's `checkpoint.diff` runs it full sized, the web's
   checkpoint menu shows it as text.
 - **restore** refuses while an agent works there. It first checkpoints the present as
   `…/before-restore-<ms>`, then:
@@ -4774,20 +4414,19 @@ settings panel shows it under "Checkpoints").
 
 #### 15.6.7 Mailbox, leases and the collision radar **[removed 2026-11-17]**
 
-Removed in the pare-down: the owner never used them. What stays from here: **typing** into a
-session is serialized, so a prompt (text, pause, Enter) never interleaves with another typist.
-**[H2.7]** `send --raw` (`SendBytes`) waits its turn too. Stop keys and approval answers don't
-wait, and neither do keys typed live.
+What stays: **typing** into a session is serialized, so a prompt (text, pause, Enter) never
+interleaves with another typist. `send --raw` (`SendBytes`) waits its turn too. Stop keys and
+approval answers don't wait, and neither do keys typed live.
 
 #### 15.6.8 Leads and `ptyro mcp` **[removed 2026-11-17]**
 
-Removed with lead agents (§15.4). What stays: a request is attributed to the session whose
+What stays: a request is attributed to the session whose
 process tree it comes from (§6.4, peer pid), and any agent session is refused `answer`, device
 pairing, trust, and typing into a session that waits on a person (§17).
 
 ### 15.7 What M11 built **[removed 2026-11-17]**
 
-Removed with change sets (§15.5).
+Change sets (§15.5).
 
 ## 16. Remote access **[built M9, except §16.5]**
 
@@ -4803,7 +4442,7 @@ Removed with change sets (§15.5).
 bridges stdio to the remote daemon socket. The local TUI renders the remote sessions natively — no
 ports, no new auth, works through jump hosts. Latency-friendly because frames are state deltas.
 
-**[built M9]** `--remote` (or `PTYRO_REMOTE`) takes `[ssh://][user@]host[:port]`. It runs `ssh -T
+`--remote` (or `PTYRO_REMOTE`) takes `[ssh://][user@]host[:port]`. It runs `ssh -T
 -o BatchMode=yes -o ServerAliveInterval=15 [-p port] -- host "sh -c 'PATH=…common install
 dirs…:$PATH exec \"$0\" proxy' <bin>"`; `PTYRO_SSH` replaces the ssh command and
 `PTYRO_REMOTE_BIN` the remote binary (passed as `$0`, single-quoted, so nothing in it becomes
@@ -4812,14 +4451,9 @@ failed handshake reports ssh's last stderr lines. `ptyro proxy` connects to (or 
 local daemon and copies bytes both ways. Commands that read local files still read this
 machine's (docs/remote.md).
 
-~~**[built WIN11, 2026-11-05]** A Windows host over ssh~~ (cmd.exe or PowerShell running `ptyro
-proxy`, remembered in `<state>/ssh-windows-hosts`; `ptyro serve` natively) [removed 2026-11-18
-with the native Windows build: on Windows, ssh into the WSL distro where ptyro runs].
-
-~~**[built WIN3]** `--remote wsl://<distro>`~~ (Windows' `ptyro.exe` reaching the daemon in WSL
-through `wsl.exe`) [removed 2026-11-18 with the native Windows build: run ptyro inside WSL
-instead; a `--remote wsl://…`, or a `client.default_remote` naming one, is refused with that fix,
-and `doctor` unsets the setting after a backup].
+A `--remote wsl://…`, or a `client.default_remote` naming one (it went with the native Windows build,
+2026-11-18), is refused with the fix, run ptyro inside WSL; `doctor` unsets the setting after a
+backup. On Windows, ssh into the WSL distro where ptyro runs.
 - **Where the daemon is:** `--remote`, else `PTYRO_REMOTE`, else `[client] default_remote`.
   `local` there is this computer's own daemon.
 - **Open in:** for any remote client, "open in" (an editor,
@@ -4829,29 +4463,28 @@ and `doctor` unsets the setting after a backup].
 
 ### 16.3 WebSocket server
 
-`ptyro serve` exposes the protocol over WebSocket, always over HTTPS (**[built WEB1.7]**, below).
-**[changed ACC1, 2026-10-28] Two settings say where, and nothing else does.** `[remote] access`
+`ptyro serve` exposes the protocol over WebSocket, always over HTTPS (below).
+**Two settings say where, and nothing else does** (ACC1, 2026-10-28). `[remote] access`
 (`localhost` | `tailscale` | `open`, default `localhost`) says who can reach it; `[remote] port`
-(default 7091, 1024–65535) says on which port. They replace `listen`, `tailscale`, `local`,
-`insecure` and `trusted_proxy`: five settings that had to agree, where a contradictory pair
-(`tailscale` and `local`) made the server exit with an error only the log showed (the owner's
-bug report: "this is too dang confusing"). Principle of Obviousness (AGENTS.md): a person picks
-from a dropdown of three words, each with a sentence; the combination that fails cannot be made. Auth: long random
-device tokens (`ptyro pair` prints a one-time code the device trades for one), stored hashed;
-revocable (`ptyro devices ls|revoke`).
+(default 7091, 1024–65535) says on which port. They replaced five settings that had to agree
+(`listen`, `tailscale`, `local`, `insecure`, `trusted_proxy`), where a contradictory pair made the
+server exit with an error only the log showed ("this is too dang confusing", the owner). Principle
+of Obviousness (AGENTS.md): a person picks from a dropdown of three words, each with a sentence; the
+combination that fails cannot be made. Auth: long random device tokens (`ptyro pair` prints a
+one-time code the device trades for one), stored hashed; revocable (`ptyro devices ls|revoke`).
 
-**[built M9]** `ptyro serve` is its own process (hyper + tokio-tungstenite), so the daemon stays a
+`ptyro serve` is its own process (hyper + tokio-tungstenite), so the daemon stays a
 local socket. With `[remote] serve = true` the daemon supervises it (backoff, `state/serve.log`,
-killed before a live upgrade, restarted by the next image). **[built H2.7]** At 5 MiB,
+killed before a live upgrade, restarted by the next image). At 5 MiB,
 `serve.log` is copied to `serve.log.1` and emptied in place; the server writes with `O_APPEND`, so
 it carries on at the new start.
 
-**[built WEB1.9] The server is a setting you can find and turn on.** Decision (owner, 2026-10-24):
+**The server is a setting you can find and turn on** (WEB1.9). Decision (owner, 2026-10-24):
 it stays a supervised child process, not code inside the daemon. The daemon owns every PTY and
 is local-socket-only by design; the network-facing HTTP/TLS code belongs in a process that can
 crash, restart and be killed for a live upgrade without touching a session. What the person sees
 is "the web is up when the daemon is".
-- **One way in** (pare-down, 2026-11-17). `ptyro web on|off|status [--access
+- **One way in.** `ptyro web on|off|status [--access
   tailscale|localhost|open] [--pair]` is the one user-facing command; the question in
   `ptyro setup`, the TUI's `remote.web`, `remote.web_on`, `remote.web_off`, and the web app's
   More → Web app are its doors. All of them are `Request::Web` (§6.4) or the same `set_serve` on
@@ -4861,9 +4494,7 @@ is "the web is up when the daemon is".
   `set_serve` does (2026-11-18): `[remote] access = "tailscale"` when Tailscale runs here and no
   `access` is written, so a phone gets Tailscale's certificate (`settings::ops`, `turns_serve_on`).
   `ptyro serve` is hidden (what the daemon runs, `--managed`; the tests; a machine's link
-  reaches it); `ptyro daemon start --serve` and the TUI's `remote.serve` (which ran `ptyro serve`
-  in a pane) were removed: the flag says to use `ptyro web on`, and a `[keys]` binding to
-  `remote.serve` is a stale binding doctor removes. **Tailscale first**: with no `--access` and no
+  reaches it). **Tailscale first**: with no `--access` and no
   `[remote] access`, `on` picks `tailscale` when Tailscale is running here, else this computer
   only (the default, left unwritten so a Tailscale set up later is taken next time); every
   interface (`open`) only when asked for.
@@ -4882,8 +4513,7 @@ is "the web is up when the daemon is".
   also turns it on or off and pairs a device.
 - **Reaching it.** On with nothing chosen, `set_serve` keeps the file's `[remote] access`, else
   picks `tailscale` when `tailscale status` says Running, else leaves `localhost`, this computer
-  only (**[changed 2026-11-17]**: it was `open`, every interface; Tailscale first, and the Wi-Fi
-  only when asked for; the note says how to reach a phone).
+  only (never `open`, the Wi-Fi, unless asked for; the note says how to reach a phone).
   `ptyro web on --access localhost|tailscale|open` (or the words `here` and `lan`, the old
   `--via`, which still work) sets it; so do `ptyro config set remote.access …`, the settings
   panel's dropdown (`remote.access`, with `remote.port` beside it), and the web app's More → Web
@@ -4900,16 +4530,15 @@ is "the web is up when the daemon is".
   ever (fine with the self signed cert issues)"): ptyro no longer runs `tailscale serve` for
   you (the name is `https://<name>.<tailnet>.ts.net:<port>` with ptyro's certificate, trusted
   once; `ptyro uninstall` still switches off a `tailscale serve` mapping to our port that an
-  older ptyro made), and there is no plain-HTTP or trusted-proxy mode (so no `X-Forwarded-For`
-  handling, 2026-10-28; since 2026-12-18 a request from loopback is counted against its
-  `X-Forwarded-For`'s last entry, §16.4b). The one exception is not a setting: `ptyro serve --loopback-http` (or
-  `PTYRO_LOOPBACK_HTTP=1`, which the daemon's child inherits) speaks plain HTTP on 127.0.0.1
-  for the tests (a browser counts loopback as secure); it refuses any `access`
-  but `localhost`.
+  older ptyro made), and there is no plain-HTTP or trusted-proxy mode (a request
+  from loopback is only *counted* against its `X-Forwarded-For`'s last entry, §16.4b). The one
+  exception is not a setting: `ptyro serve --loopback-http` (or `PTYRO_LOOPBACK_HTTP=1`, which the
+  daemon's child inherits) speaks plain HTTP on 127.0.0.1 for the tests (a browser counts loopback
+  as secure); it refuses any `access` but `localhost`.
 - **No orphans.** A managed `ptyro serve` leaves within a second of its parent daemon going
   (`getppid` changes), however it went: a crash leaves the socket file behind, so the file alone
   can't say, and the next daemon's server would never get the port (`m9`: the daemon is killed
-  with SIGKILL and its replacement's server comes up). **[fixed 2026-11-07]** The parent it
+  with SIGKILL and its replacement's server comes up). The parent it
   compares with is the daemon's own pid (`PTYRO_DAEMON_PID`), not the parent it saw first: a
   daemon gone before the server first looked had already left it to another parent, so the
   change never came. And the daemon starts no server once it is stopping (checked under the lock
@@ -4922,25 +4551,32 @@ is "the web is up when the daemon is".
   `ptyro setup` say when the login service isn't installed (`ptyro daemon install-service`).
 - **Routes:** `/` and the embedded app; `/ws`; `POST /api/request` (`Authorization: Bearer`,
   one request, JSON outcome); `POST /api/pair` (`{code, name?}` → `{token, device}`: a `DeviceClaim`
-  over a local connection; a refused code counts as a failed login); `/healthz`.
+  over a local connection; a refused code counts as a failed login); `POST /api/host` (the host
+  operations, §16.4); `/ca.crt`; `/healthz`.
 - **Headers:** a strict CSP (`default-src 'none'`, `script-src 'self'`…), `X-Frame-Options:
-  DENY`, `nosniff`, `no-referrer`.
+  DENY`, `nosniff`, `no-referrer`, a `Permissions-Policy`, `Cache-Control: no-store`.
 - **The WebSocket:** one WebSocket message per protocol frame (JSON text or MessagePack binary).
   The first message must be a Hello. `serve` rewrites it to `kind: web`, `via: ws:<peer>`,
-  `pid: 0`, and drops a requested zstd. A `Reject` counts as a failed login: 10 from one address in 10 min answer 429.
-  Pings every 25 s. **[changed H2.7]** A browser's message is at most `MAX_CLIENT_MESSAGE`
+  `pid: 0`, no `outer`, and drops a requested zstd. A `Reject` counts as a failed login: 10 from one
+  address (an IPv6 one by its /64) in 10 min answer 429. Pings every 25 s; one silent for 70 s, pongs
+  included, is dropped. A browser's message is at most `MAX_CLIENT_MESSAGE`
   (4.25 MiB: a large paste and room to spare), set at the handshake because the library
   can't change it after login. The web app checks the same limit before it sends and says so in
   a toast. Messages to the browser stay up to `MAX_FRAME`.
+- **Limits before anyone has logged in** (`serve.rs`): 4 logins waiting for the daemon's answer per
+  address and 16 in all (so parallel guesses can't outrun the lockout, nor large first messages
+  fill memory); 256 open connections, 32 per address, 192 for loopback, which a proxy's clients
+  share; 10 s each for the TLS handshake, the headers, a body and the Hello.
 - **Host check (DNS rebinding):** a request whose `Host` isn't an IP address, `localhost`
-  (`*.localhost`), `public_url`'s host or this machine's MagicDNS name (full and short, from
-  `tailscale status --json`) gets 421. No `Host` passes (not a browser).
+  (`*.localhost`), `public_url`'s host, this machine's MagicDNS name (full and short, from
+  `tailscale status --json`) or another name its certificate carries (the host name,
+  `<host>.local`) gets 421. No `Host` passes (not a browser).
 - **Addresses:** `localhost` binds 127.0.0.1; `tailscale` binds 127.0.0.1 and each of this
   machine's Tailscale addresses (`tailscale status --json` `Self.TailscaleIPs`: 100.64.0.0/10,
   fd7a:115c:a1e0::/48), and looks again every 5 s, so Tailscale starting after the server (or
   its address changing) needs no restart; `open` binds 0.0.0.0. A port taken is the one error
   that matters, and says which setting changes it. Each listener runs the same accept loop.
-- **HTTPS** **[built WEB1.7]** (`crates/ptyro/src/tls.rs`): always (see ACC1 for the loopback
+- **HTTPS** (WEB1.7; `crates/ptyro/src/tls.rs`): always (see ACC1 for the loopback
   exception). The certificates
   live in `<data>/serve/tls/`:
   - a CA (ECDSA P-256, ten years, `ptyro local CA (<host>)`), made once; `ca.pem` never changes,
@@ -4954,7 +4590,7 @@ is "the web is up when the daemon is".
     with fewer than 30 days left or a name missing (names seen before stay), at start and every
     12 h while it runs, swapped in for new connections.
 
-  **[built TS1] Tailscale's certificate.** With `access = tailscale`, no certificate of your own and
+  **Tailscale's certificate** (TS1). With `access = tailscale`, no certificate of your own and
   automatically (no setting: owner, 2026-10-29), `serve` runs `tailscale cert --min-validity 15d` for the
   machine's own `*.ts.net` name when `tailscale status --json` is `Running` and lists it in
   `CertDomains` (the tailnet's "HTTPS Certificates" are on). It is a Let's Encrypt certificate
@@ -4990,9 +4626,11 @@ is "the web is up when the daemon is".
   expiry. Tokens are `ptd_` + 32 bytes from `/dev/urandom` (no fallback), checked in constant
   time against every record; an unclaimed record has no token and never authenticates.
 - **Scopes:** `read` < `approve` < `control` < `full`, enforced in `handle_as`
-  (`devices::needed`; unknown requests need `full`) and on `Input` and `Keys` (control; WEB2.3's
-  numbering and replays change nothing about who may type, every message is checked). A device never
-  takes control or resizes a session. Revocation bumps an epoch, and the device's live
+  (`devices::needed`, an exhaustive match) and on `Input` and `Keys` (control; WEB2.3's
+  numbering and replays change nothing about who may type, every message is checked). A device with
+  `control` may take a session's control and size it, when it asks to (typing, "Resize the session
+  to this screen"); below `control` it watches at the session's own size. A device's `Focus` never
+  counts. Revocation bumps an epoch, and the device's live
   connections get `Goodbye{"this device was revoked"}`. Approve-or-higher actions on a session
   are recorded as `remote` events with the device's name.
   - **What `control` means (hardening review, 2026-10-24):** it may *steer* sessions: type into
@@ -5001,28 +4639,24 @@ is "the web is up when the daemon is".
     (config, host operations). Answering `always` needs `control`;
     `read` can see screens, scrollback, recordings and diffs, so a lost `read` device is a
     secrets leak too.
-  - **Agents calling the daemon (`Hook`, `StatusLine`, `Report`) speak for their own session
-    only:** a caller the daemon places in session X can't report on or feed hooks for Y. Under a
-    run policy the allow-list applies. Guards and leases were
-    tripwires for an agent that is behaving, not a sandbox (`bash -c`, `sed -i`, links get past
-    them).
+  - **Agents calling the daemon (`Hook`, `StatusLine`) speak for their own session only:** a
+    caller the daemon places in session X can't feed hooks for Y.
 
 ### 16.4 Web client / PWA
 
-A small TypeScript client served by `ptyro serve` (assets embedded with `rust-embed`): session list
-with status and attention, a terminal you type into (below) rendering `ScreenFrame`s to a canvas (no
-xterm.js needed, because the daemon already emulates), quick-reply box (`SendText`), approve/deny
-buttons for permission prompts, push notifications via Web Push. Installable on phones as a PWA.
+A small TypeScript client served by `ptyro serve`: session list with status and attention, a terminal
+you type into (below) rendering `ScreenFrame`s to a canvas (no xterm.js needed, because the daemon
+already emulates), a compose box (`SendText`), approve/deny buttons for permission prompts, push
+notifications via Web Push. Installable on phones as a PWA.
 
-**[built M9]** The app is TypeScript (`web/src`) compiled by `tsc` 5.9.3 into `web/dist`, which is
+The app is TypeScript (`web/src`) compiled by `tsc` 5.9.3 into `web/dist`, which is
 committed, so `cargo install` needs no Node; `make web-check` (CI) keeps it in sync. It is
 embedded with `include_bytes!`, with no dependencies or third-party requests.
 - **Screens:** session list (blocked first, Allow/Deny on the card), session view. The
   session view is a canvas drawn from `ScreenFrame`s by `web/src/screen.ts`, a port of
   `ScreenCache`; `tests/m9.rs` checks its text equals `ptyro read` against live frames. Fit or
   1:1, at the session's own size.
-- **Input:** a reply box (`SendText`), keys, a permission card (with "exact" when the prompt is
-  held).
+- **Input:** the terminal, ✎ compose, a permission card (with "exact" when the prompt is held).
 - **PWA:** a manifest, icons (rendered from `docs/logos/ptyro-icon.svg` by `make icons`, including a separate maskable one), and a service worker with an
   offline shell, push display, and Allow/Deny notification actions answered through
   `/api/request` with the token from IndexedDB. `serve` ends `/sw.js` with
@@ -5103,7 +4737,7 @@ embedded with `include_bytes!`, with no dependencies or third-party requests.
     WSL, with ptyro's own CA, it asks PowerShell whether `Cert:\CurrentUser\Root` holds it (by
     the SHA-256 ptyro prints); if not, it offers to add it (`Import-Certificate`, no
     administrator; Windows shows its own confirmation), else the page opens on a certificate
-    warning, which a note says. Firefox keeps its own store. **[built 2026-11-18]** On Linux itself
+    warning, which a note says. Firefox keeps its own store. On Linux itself
     (not WSL) the browsers check certificates against their own NSS databases, not the system's:
     Chrome's and Chromium's `~/.pki/nssdb` (snap Chromium's too) and each Firefox profile's (also
     snap's and Flatpak's), those that exist. `--open` asks `certutil -L` whether each holds the CA
@@ -5115,7 +4749,7 @@ embedded with `include_bytes!`, with no dependencies or third-party requests.
     so it notes the warning). [V 2026-11-03: the trust check and reading the PEM on Windows
     11; the import's dialog not clicked through yet]
 
-**[built M9] Web Push.** The daemon is the application server.
+**Web Push.** The daemon is the application server.
 - **Keys:** a VAPID P-256 key in `state/push-vapid.key` (0600); an ES256 JWT with `aud` = the
   endpoint's origin, `exp` +12 h, `sub` `mailto:ptyro@localhost`.
 - **Encryption:** RFC 8291 `aes128gcm`, one record, a new ephemeral key and salt per message. A
@@ -5125,7 +4759,7 @@ embedded with `include_bytes!`, with no dependencies or third-party requests.
   `Urgency: high` for blocked and errored.
 - **Housekeeping:** a 404/410 drops the subscription. Pushes follow the notifier's filters (kind
   in `notifications.on`, mutes, quiet hours, coalescing) and run in the background.
-- **[built 2026-11-19] Kept on, on every connect** (`syncPush`, `web/src/app.ts`): with the
+- **Kept on, on every connect** (`syncPush`, `web/src/app.ts`): with the
   browser's permission already granted, the app makes this device's subscription again when it
   is missing (Forget this device unsubscribes, but the permission stays, so a device paired again
   had no push and no 🔔 to say so) or was made for another VAPID key, and sends it with
@@ -5134,7 +4768,7 @@ embedded with `include_bytes!`, with no dependencies or third-party requests.
   🔔 shows while this device has no subscription the daemon took, not merely while the permission
   isn't granted.
 
-**[built WEB1] The web client is first class** (§1.3): everything the CLI does, it does, each
+**The web client is first class** (§1.3): everything the CLI does, it does, each
 control a named action in an `ACTIONS` table (its tooltip) that `docs/parity.md` and `make parity`
 check. It speaks the protocol over its WebSocket, and a few things a browser can't do itself
 (files, subprocesses) over `POST /api/host`.
@@ -5142,33 +4776,28 @@ check. It speaks the protocol over its WebSocket, and a few things a browser can
   sheets, menus, forms, caches that re-render when data arrives, polling), `data.ts` (projects,
   worktrees, workspaces, agents: loaded at connect, kept by domain events), `flow.ts` (starting
   work: the project's scripts to trust, a profile guard's question),
-  one module per kind of work (`sessions`, `projects`, `settings`), `qr.ts`
+  one module per kind of work (`sessions`, `projects`, `settings`, `shells`, `home`, `library`,
+  `machines`, `peers`; the DOM-free halves tests load are `*kit.ts`), `qr.ts`
   (a QR encoder, so pairing another device needs no library), `color.ts`, `app.ts` (the router,
   the tab bar, the session page, push).
-- **Navigation:** a bottom tab bar (Sessions, Projects, More; Chats went 2026-12-08) and hash routes
-  (`#/s/<id>`, `#/wt/<id>/<tab>`, …). The Runs tab (`#/runs`, `#/recipes`, `g r`) and the
-  `#/leases` and `#/radar` pages were removed on 2026-11-17 with orchestration. Dialogs are sheets
+- **Navigation:** a bottom tab bar (Home, Sessions, Projects, More) and hash routes (`#/home`,
+  `#/s/<id>`, `#/wt/<id>/<tab>`, …). Dialogs are sheets
   that slide up on a phone and close with the page they belong to.
 - **Scope-aware:** `Welcome.scope` says what the device may do; the daemon refuses the rest and
   its message names the `ptyro pair --scope` that would work. Pages that change the machine say
   so and need `full`.
 - **Host operations** (`crates/ptyro/src/host.rs`, `POST /api/host` with `Authorization: Bearer
   <token>`; the token must be a `full` device's, which `serve` checks by asking the daemon for
-  the device list, and `serve` must not be `--remote`): `config.get|check|save|show` (checked as
+  the device list, and `serve` must not be `--remote`): config and settings (checked as
   `ptyro config check` does, written 0600 atomically, the daemon told to reload), `doctor`, `about`,
-  `profile.new|rm|rename|sync|detect|detect_apply|login|doctor`, `service.install|uninstall`,
-  `daemon.logs|restart|stop`, `login.list|start` (BOOT4, §24.4). (`integrations.ls|install|
-  uninstall`, `backup.create`, `tour.start` and `tour.end` were removed on 2026-11-17; they
-  answer `unsupported`, saying so.) The work
-  is the CLI's own (`profiles.rs`, `doctor.rs`, `config.rs` expose it as functions; the rest runs
-  the CLI as a subprocess), so the two cannot drift.
-- **The web tour** (`#/tour` and its coach): removed on 2026-11-17 with the TUI's (§11.2h).
-- **Scrollback:** `ReadScrollback` renders as coloured, searchable text. (The replay player and
-  the Earlier sessions page, `#/history`, were removed 2026-11-17.)
-- **Diff and review:** `WorktreeDiff` renders per file and hunk; tapping a line adds a
-  `ReviewComment` for the agent; the comments batch into one prompt (`ReviewSend`).
+  profiles, updates, logins (§24.4), the login service, the daemon's and the web app's logs,
+  `daemon.restart|stop`, `uninstall.plan`, `session.tab`, `pair.open`, and other machines (§16.4b).
+  Operations that were removed (`integrations.*`, `backup.create`, `tour.*`) answer `unsupported`,
+  saying so. The work is the CLI's own (`profiles.rs`, `doctor.rs`, `config.rs` expose it as
+  functions; the rest runs the CLI as a subprocess), so the two cannot drift.
+- **Scrollback:** `ReadScrollback` renders as coloured, searchable text.
 
-**[built WEB1.8] A real terminal in the web.** The session page's screen is a terminal
+**A real terminal in the web** (WEB1.8). The session page's screen is a terminal
 (`web/src/term.ts`; the DOM-free parts are `keys.ts` and `grid.ts`, tested by `web/test/term.mjs`).
 Decision (spike, §20.5): **our own**, extending the canvas drawer; no xterm.js, no second
 emulator, no WASM.
@@ -5181,7 +4810,7 @@ emulator, no WASM.
   decides), and Cmd stays the browser's (copy, paste). Paste is `Input::Paste` (bracketed by the
   daemon when the program asked); focus in and out is `Input::Focus` when it asked for that.
   Needs `control` scope and a running session; below it the page is a viewer (and says so).
-- **[built 2026-11-19, WEB2.3] Every key exactly once** (`web/src/outbox.ts`, tested by
+- **Every key exactly once** (WEB2.3; `web/src/outbox.ts`, tested by
   `web/test/outbox.mjs` with 10 000 random runs over a lossy network; the daemon's side is
   `crates/ptyro-daemon/src/typed.rs` and `conn.rs` `keys`; `crates/ptyro/tests/web2.rs`; e2e
   `exactlyOnce`). **Numbered.** Against a daemon whose `Welcome` lists `input_seq` (1.52), every
@@ -5265,7 +4894,7 @@ emulator, no WASM.
   the page drew the session's first frame carries no token or time (it is typed live as before,
   refused if it must be replayed); a jump of the daemon's wall clock between a frame and a key
   misjudges lateness (forward: keys refused until the next frame; backward: not judged late).
-- **[built 2026-11-19, WEB2.4] Predicted echo** (`Predictor` in `web/src/predict.ts`, no DOM;
+- **Predicted echo** (WEB2.4; `Predictor` in `web/src/predict.ts`, no DOM;
   `web/test/predict.mjs`: scenarios and a property test of random worlds — programs that echo,
   don't, echo upper case or `*`, move the cursor, autosuggest, echo late; links from 0 to 200 ms
   each way; one to three frames in flight; e2e `predict`). Mosh's speculative local echo, as a
@@ -5303,12 +4932,11 @@ emulator, no WASM.
   of a line is checked but not drawn; a coincidence (a program printing exactly the predicted
   letter with the cursor after it, twice) could prove an epoch, and a guess then shows for at
   most a round trip.
-  **[fixed 2026-11-19, v0.0.90]** A guess placed as its key is typed is never "late" (only letters
-  held since a barrier are, and their round trip isn't measured). It was decided by comparing two
-  reads of the clock a moment apart, which differ on a busy machine: every guess there counted as
-  late, the round trip was never measured, and nothing was ever drawn. Caught by the browser e2e
-  on CI; `E2E_THROTTLE=6 PTYRO_E2E_ONLY=predict make web-e2e` reproduces a slow machine.
-- **[built 2026-11-19, WEB2.2] Terminal first** (`termFirst`, `strayToTerm` in `app.ts`; the
+  A guess placed as its key is typed is never "late" (only letters held since a barrier are, and
+  their round trip isn't measured). Never decide it by comparing two reads of the clock a moment
+  apart: they differ on a busy machine, where every guess then counts as late and nothing is ever
+  drawn. `E2E_THROTTLE=6 PTYRO_E2E_ONLY=predict make web-e2e` reproduces a slow machine.
+- **Terminal first** (WEB2.2; `termFirst`, `strayToTerm` in `app.ts`; the
   rules are `strayKey`, `hardKey`, `ownKeyboard`, `autoFocus` in `keys.ts`, tested in
   `web/test/typing.mjs`; e2e `terminalFirst`, `typePhone`). The terminal is the session page's
   input. **Focus by itself** only with a keyboard of the device's own (no `pointer: coarse`, or a
@@ -5334,8 +4962,8 @@ emulator, no WASM.
   and the connection dot stay put (that move was the e2e `rename` flake: a click aimed at ⋯ landed
   on the load average that had just pushed it left); and on a computer nothing moves when the
   focus does (the pill hides and the page fits the
-  `visualViewport` while typing only on a coarse pointer). **✎ compose** (`session.compose`, was
-  the reply box `session.reply`) opens a box under the terminal, closed by default (no room taken
+  `visualViewport` while typing only on a coarse pointer). **✎ compose** (`session.compose`)
+  opens a box under the terminal, closed by default (no room taken
   on a phone): a normal textarea, so dictation (OS, Superwhisper) works as anywhere, growing to
   two fifths of the window; Enter sends (not while an input method composes), Shift+Enter is a
   new line, Esc or ✕ closes keeping the draft (per session, `app.drafts`; the button shows `•`).
@@ -5346,7 +4974,7 @@ emulator, no WASM.
   ended: restart it). Limits: Tab doesn't leave the focused terminal (it is the program's key):
   click outside, or ⌨ Done; a phone's keyboard has no Shift+Enter, so a new line in compose
   there comes from dictation or a paste.
-- **[built 2026-11-19, WEB2.1] Soft keyboards, compositions and dictation** (`Typist` in
+- **Soft keyboards, compositions and dictation** (WEB2.1; `Typist` in
   `keys.ts`; traces and a property test in `web/test/typing.mjs`, CDP IME in `e2e.mjs typing`).
   The field's text is what is diffed, not the events' data: `Typist` keeps what the session was
   sent for the field (`sent`, code points) and, on every `input`, sends the difference against the
@@ -5504,7 +5132,7 @@ MM1.B can't give (below, "A page that talks to other machines itself").
   focused pane's. `w` jumps to a workspace's header (grouped by machine, offline greyed), unfolding
   it.
 
-**[built MM1.B]** What was built (`crates/ptyro-daemon/src/machines.rs`, `conn.rs`,
+**What was built** (MM1.B; `crates/ptyro-daemon/src/machines.rs`, `conn.rs`,
 `crates/ptyro/src/machines.rs`, `crates/ptyro-tui/src/tree.rs`, `web/src/machines.ts`):
 - **Machines** are kept in `kv` (`machines`: name, transport, added_ms, hidden); a token is a file
   of its own, `data/machines/<name>.token` (0600, in a 0700 directory), never in the database or a
@@ -5525,10 +5153,9 @@ MM1.B can't give (below, "A page that talks to other machines itself").
   device's `machine` flag (`DevicePair{machine: true}`, `ptyro machine pair`) marks it. The code
   `machine pair` prints is a link: `https://HOST:PORT/#machine=ptp_…&ca=FP&name=laptop2`;
   `machine add CODE` claims it once (`POST /api/pair`, the same pin) for the token.
-- **Many machines pair with one** (fixed 2026-11-11, protocol 1.39). Before, every machine device
-  was named `machine`, so a new code cancelled an unclaimed one and a claim *replaced* the machine
-  paired before it (its token stopped working: only the last machine to pair stayed linked). Now:
-  machine codes stand side by side (at most `MAX_MACHINE_CODES` = 8 wait at once; a ninth retires
+- **Many machines pair with one** (protocol 1.39; before it every machine device was named
+  `machine`, so each claim *replaced* the machine paired before it). Machine
+  codes stand side by side (at most `MAX_MACHINE_CODES` = 8 wait at once; a ninth retires
   the oldest); a claim says who claims (`{code, name}` → `DeviceClaim.name`), and the device is
   named after it (`derive`d; `bear-2` when the name is taken by any device), never replacing one.
   A person's device (`ptyro pair`) still replaces its namesake, but never a machine's, and can't
@@ -5651,12 +5278,13 @@ reachable, with no daemon link between them (ssh isn't needed, nor a `machine pa
     *claimed a code of this server* (`pages` in the same file: the origin and the device that claim
     made). Such a page may open `/ws` and call `/api/request` and `/api/host` (with the CORS
     answer naming that one origin and `Vary: Origin`; no cookies, so no credentials mode), and the
-    entry goes when that device is revoked or removed (looked at every 15 s, and before every
-    cross-origin decision; asked of the daemon, and nothing is dropped when it doesn't answer), or
-    by `web.page.remove`. At most 32. The one request any page may make is the claim itself
-    (`POST /api/pair` and its preflight): the code is the secret (one use, 10 minutes, 256 bits),
-    and a wrong code counts toward the lockout like anywhere else. An `Origin` that isn't an origin
-    (`null`, a sandboxed page) never gets anything.
+    entry goes when that device is revoked or removed (the daemon is asked before a
+    cross-origin decision and before the page's list is shown or changed, at most every 15 s, so the
+    origin can outlive its device by that much, never its token; nothing is dropped when the daemon
+    doesn't answer), or by `web.page.remove`. At most 32: a claim from one more is refused. The one
+    request any page may make is the claim itself (`POST /api/pair` and its preflight): the code is
+    the secret (one use, 10 minutes, 256 bits), and a wrong code counts toward the lockout like
+    anywhere else. An `Origin` that isn't an origin (`null`, a sandboxed page) never gets anything.
   - *What this does not open.* No token is shared: a page holds one per machine and sends it only
     to that machine; a hostile page has none, so being allowed an origin gives a stranger nothing
     but the login prompt it always had. A machine learns of a page only by a claim of its own
@@ -5703,12 +5331,11 @@ pairing by QR). Self-hostable relay. Deliberately last: high security bar.
 
 ### 16.6 Remote approvals
 
-For adapters with `REMOTE_APPROVAL` (Claude `PermissionRequest`), the hook relay can wait (bounded,
-e.g. 10 min) for a decision from any controller (TUI, phone). Pressing a key in the local TUI always
-takes precedence and resolves the prompt in the agent's own UI.
+A Claude permission prompt can be answered from any controller (TUI, phone). A key pressed in the
+local TUI always takes precedence and resolves the prompt in the agent's own UI.
 
-**[built M9]** While at least one device is paired, the daemon holds Claude's `PermissionRequest`
-hook for up to `[remote] approval_wait`. The plugin's hook timeout is 3600 s and so is the
+While at least one device is paired, the daemon holds Claude's `PermissionRequest`
+hook for up to `[remote] approval_wait` (10 min). The plugin's hook timeout is 3600 s and so is the
 relay's budget.
 - **Answering:** `answer` allow/deny (from any client) releases the hook with
   `{hookSpecificOutput: {hookEventName: "PermissionRequest", decision: {behavior}}}`. "Always"
@@ -5734,8 +5361,8 @@ confine that.
 
 | Asset / threat | Mitigation |
 |---|---|
-| Files only you should read (the config, shell integration) | mode `0600`/`0700` (`ptyro_pty::acl`, WIN7): a wider one is a `doctor` finding with its fix, a config save narrows it, and the daemon narrows a shell-integration folder others could change (Windows' access lists went with the native build, 2026-11-18) |
-| Socket hijack by other local users | dir `0700`, socket `0600`, peer-uid check on accept (Windows' named pipe, WIN5, went with the native build, 2026-11-18) |
+| Files only you should read (the config, shell integration) | mode `0600`/`0700` (`ptyro_pty::acl`, WIN7): a wider one is a `doctor` finding with its fix, a config save narrows it, and the daemon narrows a shell-integration folder others could change |
+| Socket hijack by other local users | dir `0700`, socket `0600`, peer-uid check on accept |
 | Cloned repo runs arbitrary code | scripts require fingerprinted trust; agent executables only from user config |
 | Code ptyro runs for a repository: scripts, git (security review M3) | trust pins a script's *text*, not the files it calls, and agents edit those files: trusting `cargo test` trusts the tests. Scripts run as the user, with the daemon's environment and network, outside any agent sandbox; this is documented, not sandboxed (§10.5, docs/config.md). Background git runs no repository code: `core.fsmonitor=false` always, `core.hooksPath=/dev/null` except for what the user asked for (a new worktree), diffs with `--no-ext-diff --no-textconv` (§10.9) |
 | Agents' own permission prompts bypassed | ptyro never auto-answers permission prompts unless the user configured an explicit policy; "dangerous" agent args require `dangerous = true` and show a ⚠ badge |
@@ -5746,7 +5373,7 @@ confine that.
 | Secrets in recordings/logs | files `0600`; recorder opt-out; logs never include PTY content above `trace` |
 | Secrets in the config file (literal tokens, webhooks) | everything ptyro writes there (`config edit`, `setup`, profile and pin commands) is 0600 in directories it creates 0700, replaced atomically; `ptyro doctor` warns when group or others can read or write it |
 | Data loss in worktrees | §10.8 rules; locks while running; marker files |
-| Remote access | **[built M9]** off by default; the daemon's clients use a local socket only (its one TCP port is the opt-in approve/deny link listener, loopback/Tailscale unless `insecure`). `ptyro serve` is always HTTPS and listens where `[remote] access` says (this computer, plus your Tailscale network, or every interface). Devices: 256-bit tokens stored hashed, compared in constant time, scopes enforced per request and keystroke, a browser's Hello rewritten to `web`, a lockout after 10 failures, revocation closes live connections, pairing only locally and through a one-time code (single use, 10 minutes, so the printed link is worthless afterwards; the token itself is never printed), `full` by default with a warning (`--scope` for less), remote actions in the event log. The app ships a strict CSP and no third-party code. Web Push is end-to-end encrypted. Over ssh: the ssh login. E2E relay later (docs/remote.md has the threat model). |
+| Remote access | off by default; the daemon's clients use a local socket only (its one TCP port is the opt-in approve/deny link listener, loopback/Tailscale unless `insecure`). `ptyro serve` is always HTTPS and listens where `[remote] access` says (this computer, plus your Tailscale network, or every interface). Devices: 256-bit tokens stored hashed, compared in constant time, scopes enforced per request and keystroke, a browser's Hello rewritten to `web`, a lockout after 10 failures, revocation closes live connections, pairing only locally and through a one-time code (single use, 10 minutes, so the printed link is worthless afterwards; the token itself is never printed), `full` by default with a warning (`--scope` for less), remote actions in the event log. The app ships a strict CSP and no third-party code. Web Push is end-to-end encrypted. Over ssh: the ssh login. E2E relay later (docs/remote.md has the threat model). |
 | Credentials | ptyro stores none for agents; uses the agents' own auth; remote tokens hashed; profile `secrets` resolved per spawn, memory-only, redacted everywhere |
 | An agent answering for a person, or widening what it may do (security review M1) | refused to any agent, whichever client it uses: `answer`; typing (`send`, `send --raw`, a client's keystrokes) into a session that is blocked on a person (Claude's dialog preselects "Yes", so one Enter approves); pairing or revoking devices and push subscriptions; trusting scripts (`project trust`, the `trust` fingerprint on new worktrees); upgrading or updating ptyro. Typing into an *idle* agent, reading and spawning configured agents stay allowed: a script driving other agents needs them (§15.1) |
 | Telling an agent's request from yours | the connecting process (its pid from the kernel, never from the Hello) is placed in a session by: (1) its ancestry, the nearest ancestor that is a session's process; (2) its POSIX session (`getsid`): every session's child leads its own, so a double-forked, `nohup`ed or `disown`ed process is still placed; (3) on Linux, the `PTYRO_SESSION_ID` it was exec'd with (`/proc/<pid>/environ`), which `setsid` keeps. A client's keystrokes are placed once per connection. The daemon carries no session id (the client that starts it strips it), so neither do the checks it runs. Paired devices are people and held to their scope instead. **It fails open:** a process that leaves all three (`setsid env -u PTYRO_SESSION_ID`, `systemd-run`, `ssh localhost`; on macOS, any `setsid`) looks exactly like you at a plain shell, and is treated like you. Failing closed would refuse the CLI from every terminal that isn't a ptyro session; given the boundary above, ptyro accepts the gap |
@@ -5761,7 +5388,7 @@ confine that.
 - `tracing` everywhere; daemon logs to `state/daemon.log` (daily rotation, 7 files). `PTYRO_LOG`
   (env-filter syntax) overrides level.
 - `ptyro daemon status`: uptime, sessions, clients, memory per session, frame stats.
-  **[built M8]** It shows the watchdog's health:
+  It shows the watchdog's health:
   - RSS, open fds, live tokio tasks, PTY readers;
   - event-loop lag (max and p99 of a 1 s tick over the last minute);
   - bytes read, frames sent, crashes;
@@ -5773,7 +5400,7 @@ confine that.
   are kept). A panic inside a session's emulator is caught: the report includes the bytes it
   choked on, and the session gets a fresh emulator, a notification and a redraw nudge, while the
   child keeps running.
-- `ptyro status --explain <s>`: the last 20 status signals and which one won.
+- `ptyro status --explain <s>`: the last 64 status signals (`EXPLAIN_KEEP`) and which one won.
 - `ptyro doctor` (§12.2).
 
 ### 18.2 Testing strategy **[decided]**
@@ -5784,20 +5411,18 @@ confine that.
 | Input encoding | table tests per mode (xterm/app-cursor/kitty flags) |
 | Protocol | round-trip tests msgpack/json; compatibility test decoding frames from the previous minor version (fixtures) |
 | Status engine | pure reducer tests: signal sequences → expected states; regression fixtures from real hook payloads |
-| Daemon integration | `ptyro-testkit` spawns a daemon with `PTYRO_HOME=tmpdir`, uses `ptyro-fake-agent` — a scriptable fake agent binary that emits OSC 7501, calls `ptyro hook`, asks fake permission prompts, prints colours, uses alt screen — so status/attach tests never need real agents or network |
+| Daemon integration | `ptyro-testkit` spawns a daemon with `PTYRO_HOME=tmpdir`, uses the fake agent — ptyro's hidden `fake-agent` subcommand, scriptable, which emits OSC 7501, calls `ptyro hook`, asks fake permission prompts, prints colours, uses alt screen — so status/attach tests never need real agents or network |
 | Git | temp repos; worktree create/remove safety matrix (dirty, untracked, unpushed, stash, locked) |
-| End-to-end | scripted TUI runs in a headless PTY (the testkit attaches a client, sends keys, asserts on cell cache). **Built in M1:** `ptyro-headless` (dev tool in `ptyro-testkit`) runs a program, even the ptyro TUI itself, inside the emulator with timed `--send`/`--resize`/`--snapshot`/`--expect`/`--record`; `make smoke` runs it in CI. `crates/ptyro/tests/e2e.rs` drives a real daemon in a temp `PTYRO_HOME` with the built-in fake agent. |
+| End-to-end | scripted TUI runs in a headless PTY (the testkit attaches a client, sends keys, asserts on cell cache). `ptyro-headless` (dev tool in `ptyro-testkit`) runs a program, even the ptyro TUI itself, inside the emulator with timed `--send`/`--resize`/`--snapshot`/`--expect`/`--record`; `make smoke` runs it in CI. `crates/ptyro/tests/e2e.rs` drives a real daemon in a temp `PTYRO_HOME` with the built-in fake agent. |
 | Manual compatibility matrix | `docs/compat.md`: Claude Code, Codex, OpenCode, nvim, vim, htop/btop, less, fzf, lazygit, tig, bash/zsh/fish readline, `vttest` sections — checked per release in Ghostty, kitty, WezTerm, Alacritty, iTerm2, Terminal.app, and inside tmux |
 
-**The fake agent behaves as the real ones do where ptyro looks [2026-11-07, the flakes task]:**
+**The fake agent behaves as the real ones do where ptyro looks:**
 - As Claude does, the fake Claude empties its input box when it takes a prompt (the prompt
   moves up into the conversation), and draws what it took itself: its terminal doesn't echo,
   as Claude's raw one doesn't, so a line typed ahead while it works can't land where the box is
-  redrawn. It used to leave the prompt in the box, so ptyro's WIN8 check ("this very prompt
-  still sits there unsent", §8.2) saw it unsent while a slow hook still left the status idle,
-  and pressed Enter again; the permission dialog that came next took that Enter as "no". This
-  was the `send --wait` flake of ROADMAP WIN13 (m5 on macOS: "a1 isn't waiting on a prompt",
-  "a1 matched answer: no"). The product's guard against it is in §8.2.
+  redrawn. A fake that leaves the prompt in the box makes ptyro's check ("this very prompt still
+  sits there unsent", §8.2) press Enter again while a slow hook still leaves the status idle, and
+  the permission dialog that comes next takes that Enter as "no" (the `send --wait` flake, 2026-11-07).
 - So the fake Claude never shows a typed-but-unsent draft: a dropped Enter on Claude's box
   isn't modelled (Codex's is, `PTYRO_FAKE_DROP_FIRST_ENTER`). A test that needs one would draw
   the draft from a raw-mode reader.
@@ -5813,11 +5438,8 @@ confine that.
 - A test that asserts which source a status came from first waits for the agent's first
   reliable word: before it, the output heuristic may guess "working" from start-up output (§9.3).
 
-CI: GitHub Actions on Linux + macOS runs `make check` (fmt-check, clippy `-D warnings`, tests,
-spike smoke) plus cargo-deny (`deny.toml`: licenses, advisories, bans, sources); release artifacts
-are built on tags later. CI only ever calls make targets.
+CI runs on GitHub Actions (below) and only ever calls make targets.
 
-**[built WIN13]**
 - **The flake budget.** `make test` runs every test binary through `ptyro-flaky` (a binary in
   `ptyro-testkit`): it builds the tests (`cargo test --no-run`, cargo's JSON names each binary
   and its package), runs each in its package's folder as cargo would, and runs any test that
@@ -5829,11 +5451,8 @@ are built on tags later. CI only ever calls make targets.
 - **Two tests at a time on macOS** (`RUST_TEST_THREADS=2`: its three-core runners ran m7's nine
   at once in 102 s and missed their windows, each alone 14 s). Stand-in programs on `PATH` (`gh`,
   `claude`, `ssh`, `tailscale`, an editor) go through `ptyro_testkit::program`, a `#!/bin/sh`
-  script. (CI's `windows` job, native tests in ConPTY, `make check-windows` and the debug
-  `ptyro.exe` shims went with the native Windows build on 2026-11-18; CI's `wsl` job stays.)
-
-**[built M8]**
-- **Fuzzing.** Ten targets live in `ptyro-testkit::fuzz`:
+  script. CI's `wsl` job runs the tests inside WSL.
+- **Fuzzing.** Eleven targets live in `ptyro-testkit::fuzz`:
   - `sniff`: the same findings however the reads are split;
   - `emulator`: random bytes, resizes and image round trips;
   - `protocol`: the decoder, with or without zstd;
@@ -5846,10 +5465,11 @@ are built on tags later. CI only ever calls make targets.
   - `hostjson`: arbitrary JSON as `Request`, `Reply`, `ClientMsg` and `ServerMsg` and the host
     API's parsing helpers;
   - `handoff`: arbitrary bytes as a live-upgrade image and as one session's compressed emulator;
-  - `parsers`: every config and project parser, and `names`.
+  - `parsers`: every config and project parser, and `names`;
+  - `kb`: the knowledge base's cutting, redaction, ignore globs and transcript readers.
 
   They're shared by two front ends. `ptyro-fuzz`, a stable-Rust mutation runner with seeds,
-  replay and saved crashes, runs 20 s per target in CI (`make fuzz-smoke`, about four minutes). `fuzz/` is a
+  replay and saved crashes, runs 20 s per target in CI (`make fuzz-smoke`). `fuzz/` is a
   cargo-fuzz crate (`make fuzz`, nightly). First long run (2026-10-21): 240 s per target, about
   1.05 billion runs, no crash.
 - **Benchmarks.** `make criterion` covers parse, frame build, scrollback, handoff image and TUI
@@ -5877,9 +5497,7 @@ are built on tags later. CI only ever calls make targets.
   won't run is removed by the script itself, with its completions. The installer is a release
   asset (in `SHA256SUMS` and the provenance), so the documented URL is
   `https://github.com/nealhardesty/ptyro/releases/latest/download/install.sh`, the installer of
-  the release it installs. (The two Windows zips and `scripts/install.ps1`, WIN3, were removed on
-  2026-11-18 with the native Windows build: releases from then on carry no Windows download, so an
-  old `ptyro.exe update` finds none.) Run by hand with `dry_run`, the workflow rehearses all of it on
+  the release it installs. Run by hand with `dry_run`, the workflow rehearses all of it on
   any branch and publishes nothing (`gate`'s tag checks and `publish` are skipped). Only then `publish` (the one job with a write token,
   in the `release` environment) writes `SHA256SUMS`, the bill of materials (`make sbom`,
   `scripts/sbom.py`: CycloneDX 1.5 from `Cargo.lock`, deterministic), release notes from
@@ -5908,11 +5526,12 @@ are built on tags later. CI only ever calls make targets.
   workspace entries in `Cargo.lock`; it refuses a version whose tag exists and never commits or tags.
 - **CI (`ci.yml`)** runs the same make targets on every push: `check` on the three platforms above
   (with Node installed and `PTYRO_REQUIRE_NODE=1`, so the web app's logic tests can't be skipped),
-  `msrv` (the oldest compiler `rust-version` claims), `fuzz-smoke`, `web`, `deny` (`make tools
-  deny`) and `installer`. `make check` is `fmt-check lint doc lock-check ratchet test smoke`:
-  rustdoc warnings and an out-of-date `Cargo.lock` fail, and so does a crate gaining
-  `unwrap()`/`expect()` in non-test code beyond `scripts/unwrap-baseline.txt` (`make ratchet`;
-  the count only goes down).
+  `wsl`, `msrv` (the oldest compiler `rust-version` claims), `fuzz-smoke`, `web` (`make web-check
+  web-test`, then `make web-e2e`), `deny` (`make tools deny`: licences, advisories, bans, sources)
+  and `installer`. `make ci` runs it all here. `make check` is `fmt-check lint doc lock-check
+  ratchet test smoke`: rustdoc warnings and an out-of-date `Cargo.lock` fail, and so does a crate
+  gaining `unwrap()`/`expect()` in non-test code beyond `scripts/unwrap-baseline.txt` (`make
+  ratchet`; the count only goes down).
 - **Locks that survive panics (H2.1).** `ptyro_core::sync` (`MutexExt::locked`,
   `RwLockExt::reading/writing`) take a `std` lock whether or not another thread panicked holding
   it; the daemon uses them everywhere, so one buggy handler no longer poisons a session's state
@@ -5927,8 +5546,7 @@ are built on tags later. CI only ever calls make targets.
   live-upgrade image has a committed fixture (`PTYRO_UPDATE_FIXTURES=1` regenerates it, on
   purpose), and an upgrade begun during a slow launch waits for it (`tests/upgrade_race.rs`).
   Notification sinks that fail or hang don't hold up status and leak no secret into a log
-  (`tests/sinks.rs`); `land` waits for CI to exist and merges only what it checked
-  (`tests/land.rs`). The web app runs in a real
+  (`tests/sinks.rs`). The web app runs in a real
   headless Chrome driven from Node over the DevTools protocol, with no packages
   (`make web-e2e`, `web/test/e2e.mjs`, `tests/web_e2e.rs`; CI requires it).
 - **Docs are tested against the code.** `make parity` (every command has a row in
@@ -5955,7 +5573,7 @@ are built on tags later. CI only ever calls make targets.
 | Emulator parse (in-process, 200×50) | 140–200 MB/s plain lines; 80–100 MB/s SGR-heavy | Almost all of it is alacritty's parser; our side-channel sniffer skips to the next ESC byte and runs at ≈ 4.8 GB/s (it was 0.5 GB/s scanning byte by byte, about 20% of the cost). |
 | End-to-end through the PTY and daemon | 70–85 MB/s long lines; 20–28 MB/s 8-byte lines (≈ 3.6 M lines/s) | Line-heavy output is bound by per-line scrolling. A viewer barely changes it (rows are hashed only when a frame is built, SPEC §5.4). |
 | Idle CPU, 10 idle sessions | 0 ms per 10 s | Purely event-driven, no timers while idle. |
-| RSS | ≈ 24 B per cell of *used* scrollback (≈ 48 MB for 10k lines × 200 columns) | Idle short sessions are small; full 200-column scrollback is heavy. Compact scrollback is in M8.3. |
+| RSS | ≈ 24 B per cell of *used* scrollback (≈ 48 MB for 10k lines × 200 columns) | Idle short sessions are small; full 200-column scrollback is heavy. Hence the 5000-line default (§7.6). |
 
 **Measured, 2026-10-21 (M8, Linux x86_64, release):**
 
@@ -5996,9 +5614,12 @@ are built on tags later. CI only ever calls make targets.
 | 17 | ~~**Structured sessions render their transcript into the session's emulator** (M10)~~ | removed 2026-12-08 with chats and structured sessions (§22, §7.1) | |
 | 18 | ~~**A change set is a run, and its members live side by side in the set's root** (M11)~~ | removed 2026-11-17 with change sets (§15.5) | |
 | 19 | ~~**A chat is ptyro's own durable record; the agent's conversation is a replaceable engine** (CHAT)~~ | removed 2026-12-08 with chats and structured sessions (§22, §7.1) | |
-| 20 | ~~**Chat text lives in its own `chat.db`** (CHAT)~~ | removed 2026-12-08 with chats and structured sessions (§22, §7.1) | |
+| 20 | ~~**Chat text lives in its own `chat.db`** (CHAT)~~ | removed 2026-12-08 with chats and structured sessions (§22, §7.1); its reasons live on in 23 | |
 | 21 | ~~**Seed-replay is the contract; native resume and fork are optimisations** (CHAT)~~ | removed 2026-12-08 with chats and structured sessions (§22, §7.1) | |
 | 22 | ~~**A chat belongs to a workspace on the machine that owns it; machines mirror, they don't sync** (CHAT, MM1)~~ | removed 2026-12-08 with chats and structured sessions (§22, §7.1) | |
+| 23 | **Knowledge text lives in its own `kb.db`** (KB, 2026-11-19) | sensitive and large; FTS churn and long writes must not touch the metadata store's thread (ADR 20's reasons); until chats were removed (2026-12-08) they stayed in `chat.db` and search read both | new tables in `ptyro.db` (contention, every `VACUUM INTO` copies them) |
+| 24 | **Every source enters through one ingest function** (KB) | redaction, identity (the URI), provenance and the profile stamp can't be skipped by a new source; ingest is idempotent, so a crash, a re-read and a backfill are all safe | each source writing its own rows |
+| 25 | **The knowledge base is a record with an index: no model call at ingest, vectors in SQLite, no graph** (KB) | deterministic, free, works offline and with any agent; an agent's last message and Claude's own compaction summary already give a summary; RESEARCH I6 found no independent evidence that a graph or a vector database retrieves better | LLM-extracted facts (Codex, mem0: cost, a silent model call, §1.2); a vector database (Qdrant, as orch: a second server to run); a wiki a model maintains (later, R-KB-12) |
 
 ---
 
