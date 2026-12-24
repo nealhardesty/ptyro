@@ -163,7 +163,6 @@ export function leftWords(l: Left): string {
   return v.join(" ");
 }
 
-export const projectOf = (w: Worktree): Project | undefined => data.projects.get(w.project);
 export const liveWorktrees = (): Worktree[] => [...data.worktrees.values()].filter((w) => w.state !== "removed");
 
 /// Does this device's scope allow `need`? (The daemon decides; this only hides what would fail.)

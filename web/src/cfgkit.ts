@@ -145,7 +145,7 @@ export function fieldsOf(view: View, path: string, name: string): Entry[] {
 }
 
 /// A member's one line, from its main field.
-export function summary(path: string, name: string, fields: Entry[]): string {
+export function summary(path: string, fields: Entry[]): string {
   const get = (suffix: string): string | undefined => {
     const e = fields.find((x) => x.key.endsWith(`.${suffix}`));
     return e && e.shown && !e.shown.startsWith("(") && e.shown !== "—" ? e.shown : undefined;
