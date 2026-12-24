@@ -7351,7 +7351,8 @@ read-only **[V]**; Gemini from 0.66.0's bundle **[S]**: it isn't used here):
   `doctor`'s interop check tells this case from interop turned off in `/etc/wsl.conf`. [V]
 - **`ps -o lstart` drifts on WSL.** For one PID 1 in one boot (same boot id) it printed 12:22:48,
   12:26:40 and 12:27:03 over the evening, so comparing it says "the distro restarted" when it
-  didn't. Field 22 of `/proc/1/stat` (clock ticks since boot) doesn't move; the WIN0.1 spike (since removed) used it. [V]
+  didn't. Field 22 of `/proc/1/stat` (clock ticks since boot) doesn't move; the WIN0.1 spike (since
+  removed) used it. [V]
 - **Networking:** `wslinfo --networking-mode` prints `nat` by default. Under NAT, a web app bound to
   every interface (`access = open`) reaches Windows' localhost but not the Wi-Fi, so a phone can't
   reach it. `networkingMode=mirrored` under `[wsl2]` in `%USERPROFILE%\.wslconfig` (or Tailscale)
@@ -7778,7 +7779,8 @@ ptyro shells watch <session> [--done|--activity|--silence DUR|--match RE|--off] 
 ```
 
 - `ls --json` prints `[{slot, pane, id, name, label, kind, state, workspace, cwd, live_cwd, command,
-  last_exit, watch, attention, lost, scratch, private}]`. Text is one line a shell: `3  ssh prod  ◉ bell  ~`.
+  last_exit, watch, attention, lost, scratch, private}]`. Text is one line a shell: `3  ssh prod  ◉
+  bell  ~`.
 - `new` attaches in a terminal unless `-d` (§12.1); detached it prints the slot and name
   (`4 quiet-jackdaw`), `--json` the session. A script (no terminal) never attaches, so
   `ptyro shells new --slot 9 -- htop` works there as it is.
@@ -7847,7 +7849,8 @@ Two additions, built on the OSC 133 marks shell integration already supplies:
 - **A daemon restart or a reboot** ends the processes. tmux loses its windows too, and its users
   install tmux-resurrect. `[shell] restore` decides what comes back (default `offer`):
   - `offer`: each loose session comes back as a **lost** row in its slot, with its name, title,
-    last directory (`live_cwd`; home when it is gone) and command, and its last screen from the recorder (§7.6) when one
+    last directory (`live_cwd`; home when it is gone) and command, and its last screen from the
+    recorder (§7.6) when one
     was kept. `⏎`, `C-r` or `Alt-N` starts it again there, in that directory, with that command.
   - `start`: loose *shells* start again by themselves in their last directory. Loose *commands*
     (`ssh`, a dev server) are still only offered, since running them again unasked might do
@@ -8041,14 +8044,17 @@ the daemon, the web shows one pane at a time with a pane strip, and a split is a
 - **Not here:** splitting a worktree's sessions into windows (their splits stay a TUI layout,
   §11.2i), a desktop split view on the web, and more than four panes.
 
-## 24. Bootstrap: agents, tools and updates **[decided 2026-11-06 (owner, ROADMAP BOOT); BOOT0 and BOOT1 built 2026-11-06; BOOT8, BOOT4, BOOT2, BOOT3, BOOT5, BOOT6, BOOT7 and BOOT9 built 2026-11-07: the feature is complete]**
+## 24. Bootstrap: agents, tools and updates **[decided 2026-11-06 (owner, ROADMAP BOOT); built 2026-11-06 to 2026-11-11]**
 
-The design is `docs/superpowers/specs/2026-11-06-bootstrap-agents-design.md`: one setup checklist
-that installs the coding agents, git, the GitHub CLI and their prerequisites, walks through the
-logins, and later offers updates. Each phase below records what it built and what the builder
-decided where the design left it open.
+One setup checklist that installs the coding agents, git, the GitHub CLI and their prerequisites,
+walks through the logins, and later offers updates. The design as it was agreed is
+`docs/archive/2026-11-06-bootstrap-agents-design.md`; this section is what is built. Tests never use
+the network, a real installer or a real login: `crates/ptyro/tests/boot*.rs` run on a
+fake machine (`PTYRO_TEST_SETUP`), with recorded replies (`PTYRO_TEST_LATEST`), a clock of their own
+(`PTYRO_TEST_NOW`) and a release server on this computer (`PTYRO_TEST_RELEASE_URL`,
+`PTYRO_TEST_SELF_EXE`), all debug-build knobs.
 
-### 24.1 The version table (BOOT0) **[built 2026-11-06]**
+### 24.1 The version table (BOOT0)
 
 **Where it lives:** `crates/ptyro-agents/src/catalog.toml`, embedded with `include_str!` and read
 by `ptyro_agents::catalog` (typed, `serde`, `deny_unknown_fields`; a table that failed to load would be empty, so nothing breaks, and the tests load it). Data, not code, so a fact can be
@@ -8057,55 +8063,53 @@ from the vendor's documentation (or, where marked, the vendor's installer script
 itself) on the row's `checked` date, and RESEARCH segment G records the same, with sources.
 
 **Rows:** the agents Claude Code (`claude`), Codex, Antigravity (`agy`) and OpenCode, and the tools
-git, the GitHub CLI (`gh`) and Node.js (`node`). (Gemini CLI's row went on 2026-11-17, §8.5;
-Antigravity's went then too, and came back on 2026-12-08.) An agent's row id is its built-in name (§8.1).
+git, the GitHub CLI (`gh`) and Node.js (`node`). An agent's row id is its built-in name (§8.1).
 
-**Per row:** `doc` (the vendor page) and `checked` (the date); `version` (the argv that prints the
+**Per row:** `about` (one line for the checklists), `doc` (the vendor page) and `checked` (the
+date); `version` (the argv that prints the
 installed version); `login` (`start`, and `check`, which exits 0 when logged in, absent when the
 vendor documents none); `latest` (the newest-version source); `prereqs` (an item, its minimum
 version when one is named, required or only recommended, and on which platforms); `methods` (in
-order of preference) and `others` (other ways it may already be installed, with how each updates:
-for BOOT5's updates and BOOT7's moves).
+order of preference); `others` (other ways it may already be installed, with how each updates and
+uninstalls: §24.7, §24.9); and `keeps` (where its settings and logins live, §24.9). Today's only
+prerequisite is a recommended one: git 2.23 for Codex's pull-request helpers.
 
-**Per method:** `platforms` (`linux`, `macos`, `wsl`; `windows-x64` and `windows-arm64` went with
-the native Windows build on 2026-11-18), `via` (`vendor`, `npm`, `brew`, `apt`, `dnf`, `xcode`,
-`node-dist`; `winget` went with them), `shell` (`sh`), `needs` (a program that must be on `PATH`, such as `apt-get`), `install`, `update`,
-`auto_update`, `admin`, and for `node-dist` the `url` and `sums` templates. `Item::method(platform,
-has)` picks the first method whose `needs` is present, so a Mac without Homebrew gets nodejs.org's
-build and Linux gets apt or dnf by what is there.
+**Per method:** `platforms` (`linux`, `macos`, `wsl`), `via` (`vendor`, `npm`, `brew`, `apt`, `dnf`,
+`xcode`, `node-dist`), `shell` (`sh`), `needs` (a program that must be on `PATH`, such as `apt-get`),
+`install`, `update`, `auto_update`, `admin`, for a vendor's installer `bin` (the folders it puts the
+program in, which `locate::places` searches, so a fresh install is found) and `places` (where its copy
+really is, §24.9), and for `node-dist` the `url` and `sums` templates. `Item::method(platform, has)`
+picks the first method whose `needs` is present, so a Mac without Homebrew gets nodejs.org's build and
+Linux gets apt or dnf by what is there. No agent's recommended method needs an administrator; apt, dnf
+and Xcode's tools do (`admin = true`; the tests require any `sudo` command to say so). Alpine and musl
+Linux aren't handled.
 
 **Marks:** every method, login and source carries `V`, `S` or `U` (§20 style), and anything not `V`
 carries a `note` saying what is second-hand or missing. A value nobody documents is left out:
-OpenCode's login has no `check` (OpenCode's `auth list` was one until BOOT4: it lists providers, and nothing documents that it fails when none is logged in), and the tests insist such a login says why.
+OpenCode's login has no `check` (`auth list` lists providers, and nothing documents that it fails
+when none is logged in), and the tests insist such a login says why.
 
 **Newest versions, without the network:** `Latest::url(platform, arch)` names what to fetch and
 `Latest::parse(body)` reads the reply. Sources: `npm` (`{"version"}`), `github-release`
 (`tag_name` less a prefix: `v` for gh, `rust-v` for Codex's channel), `plain-text` (Claude's
-`latest`) and `node-dist` (the newest LTS in
-`index.json`). The tests parse replies recorded on 2026-11-06 in
+`latest`), `node-dist` (the newest LTS in `index.json`) and `agy-manifest` (Antigravity's
+`{version, url, sha512}`, one file per platform: `{platform}` in its URL). The tests parse recorded
+replies in
 `crates/ptyro-agents/tests/fixtures/catalog/` (trimmed to the fields that matter; `make catalog-fixtures` records them again) and reject a
-reply that isn't a version (an HTML error page, the wrong tag prefix). git has no source: the
-design checks only agents and ptyro. `catalog::Version` reads `2.1.319 (Claude Code)`,
+reply that isn't a version (an HTML error page, the wrong tag prefix). git has no source: only
+the agents and ptyro are looked up. `catalog::Version` reads `2.1.319 (Claude Code)`,
 `codex-cli 0.162.1`, `v24.13.0` and `gh version 2.57.0 (…)`, and orders them (a pre-release before
 its release); `at_least` checks a minimum.
 
-**Decided by the builder** (the design's "verified when built"):
-- **Codex installs with its standalone installer, not npm:** the vendor's docs now lead with it
-  on every platform. So Codex no longer needs Node.js, and the design's "Node.js, because Codex
-  needs it" default tick no longer follows. npm and Homebrew are `others`.
-- **OpenCode is OpenCode 1** (`opencode-ai`): OpenCode 2 is beta and changed the server API the
-  adapter speaks.
-- **Claude Code updates itself**; its `update` is the manual form.
-- **Admin:** no agent's recommended method needs it. apt, dnf and Xcode's tools do (`admin = true`); the tests require any `sudo`
-  command to say so.
-- **Not handled:** Alpine and musl Linux generally.
+**The recommended ways:** Codex installs with its vendor's standalone installer, which needs no
+Node.js (npm and Homebrew are `others`). OpenCode is OpenCode 1 (`opencode-ai`): OpenCode 2 is beta
+and changed the server API the adapter speaks. Claude Code and Antigravity update themselves; their
+`update` is the manual form.
 
-**Uses:** `locate::install_hint` is the table's first method for the platform (`doctor`'s note
-for an agent run from npx's cache); BOOT1 builds the plan engine on the rest. A missing agent's fix
-was `install_hint`'s command to copy until BOOT9 made it `ptyro install <program>`
-(`locate::install_fix`, §24.10), the table deciding which programs setup installs here.
+**Uses:** the plan engine (§24.2), `locate::install_hint` (the table's first method for the platform:
+`doctor`'s note for an agent run from npx's cache) and `locate::install_fix` (§24.10).
 
-### 24.2 The plan engine, `ptyro setup` and `ptyro install` (BOOT1) **[built 2026-11-06]**
+### 24.2 The plan engine, `ptyro setup` and `ptyro install` (BOOT1)
 
 **One engine:** `ptyro_agents::setup` (`crates/ptyro-agents/src/setup.rs`, with `setup/host.rs`,
 `run.rs`, `fake.rs`). A library, so the CLI runs it with no daemon (a fresh machine has none),
@@ -8125,20 +8129,20 @@ the daemon runs it for the web, and the TUI shows its own checklist on it, then 
 3. **`run(plan, host, admin, on)`** runs the steps, each event to `on`; a failure never stops
    the rest, only what needs the failed item (`Skipped`, "it needs Node.js, which didn't install").
 
-**States** (the design left the model to the builder): `missing`; `installed`; `outdated`
-(installed older than a newest version passed in: BOOT5 passes them, the engine then runs the
-method's `update`); `other` (installed through one of the row's `others`, by its folder:
+**States:** `missing`; `installed`; `outdated`
+(installed older than the newest version remembered, §24.7: the engine then runs the method's
+`update`); `other` (installed through one of the row's `others`, by its folder:
 `node_modules`/`npm`/`_npx`, Homebrew's `Cellar`/`Caskroom`, read where the file
 really is (a link in `~/.npm-global/bin` names npm's folder); offered the move to the recommended
-installer unless kept, BOOT7, §24.9); `too_old` (older than a minimum something ticked needs:
-git below the 2.23 Codex's helpers want; Node.js 18 for Gemini CLI's 20 until 2026-11-17). Each entry has a `side`, `local` (BOOT8's WSL and Windows sides were removed 2026-11-18).
+installer unless kept, §24.9); `too_old` (older than a minimum something ticked needs: git below
+the 2.23 Codex's helpers want).
 
 **Prerequisites:** only *required* ones tick; recommended ones (git for Codex's PR helpers) don't, but
 git is a default tick. A ticked prerequisite can't be unticked while what needs it is ticked.
 `npm` counts as present when Node.js is installed or about to be, so a method through npm plans
 on a machine with no Node.js yet.
 
-**Node.js, the design's rule** (and BOOT0's review's open note): methods in the table's order,
+**Node.js:** methods in the table's order,
 skipping those whose `needs` is absent. apt's and dnf's are used only when the candidate version
 is known and meets the highest minimum of what needs it (and, for one too old already, is newer);
 an unknown candidate is not trusted. Homebrew ships the newest, so it is used as it
@@ -8150,11 +8154,13 @@ client for this.
 
 **ptyro's tools folder:** `Paths::tools()`, beside the data directory, not in it:
 `~/.local/share/ptyro-tools` (XDG), `$PTYRO_HOME/ptyro-tools`.
-`ptyro uninstall` leaves it, because the tools are the user's (the design's "`ptyro uninstall`
-leaves installed agents and tools alone"). In it: `node` (nodejs.org's build) and `npm` (the npm
+`ptyro uninstall` leaves it, because the tools are the user's: its plan lists the folder under Kept,
+and when it takes `ptyro shell-init`'s line out of an rc file it writes that shell's `path_lines` in
+its place (`rewrite_rc`, shown in the plan; if the file can't be written, the error gives the
+lines). In it: `node` (nodejs.org's build) and `npm` (the npm
 prefix used when npm's own global prefix isn't writable, as with a distro's Node.js: never `sudo
 npm`). `setup::path_dirs` names their program folders (`bin` under each):
-- **`ptyro shell-init`** (hidden since 2026-11-17: this line is all it is for now) prints
+- **`ptyro shell-init`** (hidden; this line is all it is for) prints
   `ptyro_core::shell::path_lines` first, for the folders that
   exist, before the snippet's `PTYRO` guard, so every shell gets them, not only ptyro's: each
   added at the front of `PATH` once (bash/zsh `case ":$PATH:"`, fish `contains`, PowerShell
@@ -8175,28 +8181,33 @@ computer itself: `ptyro install gh`". As root with no sudo (a fresh container), 
 
 **Running a step:** the method's `shell` argv (`sh -c`), stdin empty, stdout and stderr read line
 by line as they come (a progress bar's `\r` keeps its last state), with ptyro's tools folders
-first on `PATH`. An `Err` is the exit code and the last three lines. Afterwards the
+first on `PATH`. `pump` stops reading 1 s after the program exits, so a background process left
+holding stdout (a daemon an installer started) can't hang it. An `Err` is the exit code and the last
+three lines. Afterwards the
 item is looked for again, and `Done` carries the version found (none: "a new terminal may be
 needed").
 
 **Events** (`setup::Event`, JSON-tagged `event`): `elevating{ids}`, `blocked{id, reason, fix}`,
 `started{id, name, command, admin}`, `line{id, text}`, `done{id, version?}`, `failed{id, error,
 fix}`, `skipped{id, reason, fix}`, `logins{ids}`, `finished{report}` (`done`, `failed`, `skipped`,
-`blocked`, `tools`). **Fixes:** a failure offers `ptyro install <program>`
+`blocked`, `tools`). A ticked item with no way here (Linux without apt or dnf for git) is `blocked`
+before the steps, and the exit code is 1. **Fixes:** a failure offers `ptyro install <program>`
 again, the command to run yourself and the vendor's page; nodejs.org's build, the connection and
 the page. **Logins:** after the installs, `logins` names what was installed, or picked and here
-already, that has a login (`setup::login::after`); the CLI then walks through them (BOOT4, §24.4).
+already, that has a login (`setup::login::after`); the CLI then walks through them (§24.4).
 
 **`ptyro setup [-y] [--agents A,B] [--tools T,U] [--dry-run] [--json]`:** the checklist in a
 terminal (stderr): Agents and Tools numbered (`[x]` picked, `[+]` needed by something picked,
 with the method and "as administrator"), then Already here (✓ with version and path). Typing
-numbers (or names) ticks and unticks, Enter installs, `q` or end of input quits. Defaults: the
-design's ticks less what is installed (Claude Code, Codex, git, GitHub CLI; Codex needs no Node.js
-since BOOT0). With `--agents`/`--tools`, exactly those (`none` for none; an agent in `--tools` is
+numbers (or names) ticks and unticks, Enter installs, `q` or end of input quits. At a terminal it
+then goes on to the first run's accounts, preferences and repositories (§12.3); `--yes` and
+`--dry-run` stop after the checklist. Defaults (`setup::DEFAULTS`): Claude Code, Codex, Antigravity,
+git and the GitHub CLI, less what is installed. With `--agents`/`--tools`, exactly those (`none` for
+none; an agent in `--tools` is
 an error naming the right flag); with neither, the defaults. `--yes` asks nothing; without it and
 without a terminal it refuses and says to pass `--yes`. `--dry-run` prints the checklist and each
 step's command (`--json`: the `Plan`); `--json` on a run prints each event as a JSON line on
-stdout. `--move` is BOOT7's (§24.9); BOOT8's `--where` was removed 2026-11-18 (§24.3).
+stdout. `--move` is §24.9's; the removed `--where` is refused with what to do instead (§24.3).
 **`ptyro install NAME… [-y] [--dry-run] [--json]`:** names as people say them (`setup::resolve`:
 the id, the program or the name, any case, without spaces or dots: `codex`, `github-cli`,
 `"Claude Code"`, `nodejs`); an unknown one exits 3 listing the known. It shows the steps and asks
@@ -8205,67 +8216,24 @@ exit 0 when everything ran, 1 when anything failed or was skipped, and never tal
 explicit `--remote` elsewhere is refused: setup is about this computer).
 
 **TUI:** `app.install` (palette) runs `ptyro install` in a split (UX1.21's `cli_actions`), a
-real terminal where sudo can ask. `app.setup` was the same with `ptyro setup` until BOOT2 made it
-the checklist on screen (§24.5).
-**Web:** More → Set up ptyro → "Install agents and tools" (`setup.plan`, `setup.install` in
-`web/src/settings.ts`): the plan with checkboxes (re-planned on each tick, so prerequisites tick
-themselves), Install, and the run's lines from `setup_progress` events; administrator steps are
-shown with `ptyro install …` to run on the computer. BOOT3 gave it its full place (Settings, a
-first-run banner, §24.6).
+real terminal where sudo can ask; `app.setup` is the checklist on screen (§24.5).
+**Web:** the checklist page (`setup.plan`, `setup.install` in `web/src/settings.ts`), §24.6.
 
 **Protocol 1.31** (§6.4): `SetupPlan{picks?}` → `SetupPlan{plan}` (`read` scope: it only looks,
 but runs each agent's `--version`); `SetupRun{picks}` → `SetupStarted{run, plan}` (`full`), then
 `DomainEvent::SetupProgress{run, event}` to every watcher. One run at a time (two package
-managers fight over their locks): a second is a conflict. An unknown name is `not_found` before
+managers fight over their locks): a second is a conflict (§24.6). The guard is a drop guard, so a
+panicking run frees it. An unknown name is `not_found` before
 anything runs.
 
-**Tests, without the network or real installers:** the engine's logic in
-`crates/ptyro-agents/src/setup/tests.rs` (an in-process `Host`: defaults, ordering, the Node.js
-rule, too old, other and outdated, admin per mode, a failure's skips, names, the plan as JSON);
-the CLI end to end in `crates/ptyro/tests/boot1.rs` through the **fake machine**:
-`PTYRO_TEST_SETUP=<dir>` (debug builds, `ptyro_core::test_knob`) makes `setup::host` a fake that
-reads `<dir>/world.json` (platform, programs, installed versions, other installers, apt's or dnf's
-Node.js, `elevation` ready/prompt/unavailable, whether `elevate` succeeds, per-item outcomes
-`ok`/`fail`/`slow`/`quiet`) and runs each step as `ptyro fake-installer` (hidden, debug builds), a
-real child whose output streams like an installer's and which "installs" by writing
-`<dir>/installed/<id>`; `<dir>/calls.log` records each step and each elevation asked. They cover
-success, a failure with its fix, live output (lines 300 ms apart arrive 300 ms apart), admin asked
-once / never with `--yes` / refused, the checklist's ticks and quitting, the Node.js rule with the
-tools folder on `PATH` through a real `bash`, the rc line `ptyro uninstall` removes again, and the
-daemon's `SetupPlan`/`SetupRun` with its events and its never-admin rule. With the knob set, the
-checklist reads its answers from stdin even when it isn't a terminal.
-
-**Review fixes (2026-11-07):**
-- **Blocked items count.** A ticked item with no way here (Linux without apt or dnf for git)
-  gets `Event::Blocked{id, reason, fix}` before the steps and is in `Report::blocked`. `ok()` is
-  false, so `ptyro setup`/`install` exit 1. The CLI, `--json` and the web all show it, and a step
-  that needs a blocked item is skipped.
-- ~~**Windows' PATH follows installers**~~ (the registry's stored `Path` read after each step and
-  by the daemon), ~~**the user's `Path` is written as stored**~~ and ~~**MSYS's PATH form**~~
-  [removed 2026-11-18 with the native Windows build].
-- **A step ends when its program does.** `pump` stops reading 1 s after the program exits, so a
-  background process left holding stdout (a daemon an installer started) can't hang it.
-  `capture` kills at its limit.
-- ~~**WinGet runs with no input.**~~ [removed 2026-11-18 with the table's WinGet methods]
-- **The daemon's one-run guard** is a drop guard, so a panicking run frees it.
-- **Uninstall keeps the tools working.** The plan lists `ptyro-tools` under Kept. When it removes `ptyro shell-init`'s line from an rc file while
-  the tools folder exists, it writes `path_lines` for that shell in its place (`rewrite_rc`, shown
-  in the plan). If the file can't be written, the error gives the exact lines.
-
-**Decided by the builder** (the design's "Left to the builder"): the states above; elevation per
-mode as above; the engine in `ptyro-agents` (beside the table it reads; the protocol crate now
-depends on it for the wire types); the tools folder beside the data directory; `curl` and `tar`
-for nodejs.org's build; required prerequisites tick, recommended ones don't; outdated ones update
-through the recommended method's `update`.
-
-### 24.3 Windows: WSL, Windows, or both (BOOT8) **[built 2026-11-07; removed 2026-11-18 (owner)]**
+### 24.3 Windows: WSL, Windows, or both (BOOT8) **[removed 2026-11-18 (owner)]**
 
 Removed with the native Windows build: on Windows, ptyro runs inside WSL2 and sets up that one
 computer (§3.4), so setup has no Windows side, no `--where`, and no WSL probe through `wsl.exe`.
 
-### 24.4 Logins (BOOT4) **[built 2026-11-07]**
+### 24.4 Logins (BOOT4)
 
-The design's goal 5: each installed agent and the GitHub CLI logged in once, to the default
+Each installed agent and the GitHub CLI logged in once, to the default
 profile, through the tool's own flow; setup ends by saying how to add more accounts.
 
 **The engine** (`ptyro_agents::setup::login`): `status(host, item)` is `logged_in`, `logged_out`,
@@ -8280,11 +8248,10 @@ and stderr the person's own, to its end). Programs are found as the survey finds
 **Credentials never pass through ptyro.** "Logged in" is the `check` command's exit code alone:
 its stdout and stderr go to the null device, unread (`gh auth status` prints the account and a
 masked token; none of it reaches ptyro). The login itself is the tool's, in a terminal ptyro
-doesn't read. No pattern matching on output: no row needs it, and not reading is the stronger
-promise. A row's `check` must exit 0 only when logged in; OpenCode's `auth list` couldn't be shown
-to, so it was taken out of the table (§24.1) and OpenCode is `unconfirmed`.
+doesn't read. A row's `check` must exit 0 only when logged in; OpenCode names no such command
+(§24.1), so it is `unconfirmed`.
 
-**Where a login runs** (the design's "where the user sees a browser or device code"):
+**Where a login runs:**
 - **The CLI:** in the terminal it was typed in, with no daemon (a fresh machine has none). While
   it runs, Ctrl+C is the login's (an agent quits with it, a
   flow gives up), not ptyro's: a handler (a thread with its own Tokio runtime, from the first
@@ -8298,12 +8265,9 @@ to, so it was taken out of the table (§24.1) and OpenCode is `unconfirmed`.
   disk; `profile login`'s session is unrecorded too), and opens it. The tool's
   link and code show in that terminal. A browser the tool opens opens on the computer running
   ptyro, which helps only someone sitting there, so the page says to follow the link and enter
-  the code. Check again asks the status commands. No new daemon request; the one protocol change
-  is 1.33's `SpawnSpec.unrecorded`. **[final fix wave, 2026-11-07]** The session runs this ptyro's
-  installed name (`own::installed_name`, as the self-update's session does): after `ptyro update
-  ptyro`, `current_exe` can be `…/ptyro (deleted)`. (The ops' `where`, a Windows daemon listing
-  and logging in WSL's side, went with the native Windows build on 2026-11-18.)
-- ~~**WSL's side** (from Windows)~~ [removed 2026-11-18 with the native Windows build].
+  the code. Check again asks the status commands. The session runs this ptyro's installed name
+  (`own::installed_name`, as the self-update's session does): after `ptyro update ptyro`,
+  `current_exe` can be `…/ptyro (deleted)`.
 
 **`ptyro login [NAME…] [--check] [--json]`:** no names, every item with
 a login that is installed. Each logged in says ✓; each logged out runs its login ("▸ Logging in to
@@ -8331,36 +8295,14 @@ profiles, each with its own logins (`ptyro profile new work`, then `ptyro profil
 claude`). The exit code stays the installs': a login not done is said with its fix, never a
 failed setup.
 
-**Tests, with no real login and no credential:** the fake machine's `world.json` gains
-`logged_in` (ids logged in already) and `logins` (per id: `ok`, `fail` (exit 1), `nothing` (exit
-0, still logged out), `slow` (two seconds before it logs in)). `interact` runs `ptyro fake-installer login ID` in the terminal, a real
-child that prints a device code and writes `logged-in/<id>`; `status` answers for the rows'
-`check` argv from those files; both log to `logins.log` (not `calls.log`, whose steps BOOT1's
-tests count). `crates/ptyro/tests/boot4.rs` covers setup's walk after the installs with the
-profiles line last; `--yes` running none; a failed and a "nothing done" login with their fixes;
-the unconfirmed one only when named; `--check`/`--json` asking only the status commands; the web's
-`login.list`, and a `login.start` session showing the code, ending logged in, and leaving no
-recording; an unconfirmed agent started only when just installed or named, and quitting it a
-skip; a just-installed one not found yet pointing at a new terminal; and SIGINT to ptyro during
-a login (the fake's `slow` login), leaving it running to the end. The engine's rules are in `setup/tests.rs`.
+### 24.5 The TUI checklist (BOOT2)
 
-**Decided by the builder:** the exit code alone decides (no output read, so no patterns);
-OpenCode's `check` dropped; the CLI runs logins in its own terminal and the web in a daemon
-session running `ptyro login`, so both confirm the same way; setup walks without a question per
-login; an unconfirmed login runs only when named or just installed (never because it was picked
-and was here already), and quitting it is a skip; login sessions are unrecorded (protocol 1.33).
-
-### 24.5 The TUI checklist (BOOT2) **[built 2026-11-07]**
-
-The design's "where the checklist lives": the first part of the onboarding screen
-(`crates/ptyro-tui/src/onboard.rs`, UX1.19), and the same screen with only that part any time
-later. The owner chose one checklist screen (option A); the approved mockup's shape is kept:
-Agents, Tools and Already here, a line per item, prerequisites ticked with the reason, and
-"⏎ install N · Space toggle · s not now". (BOOT8's second side, Windows' and WSL's cells, was
-removed 2026-11-18 with the native Windows build: one computer, one column.)
+The first part of the onboarding screen (`crates/ptyro-tui/src/onboard.rs`, UX1.19), and the same
+screen with only that part any time later: Agents, Tools and Already here, a line per item,
+prerequisites ticked with the reason, and "⏎ install N · Space toggle · s not now".
 
 **One set of ticking rules.** The CLI's checklist and the TUI's share
-`ptyro_agents::setup::checklist` (moved out of `crates/ptyro/src/setup.rs`): this computer's
+`ptyro_agents::setup::checklist`: this computer's
 survey, `Picks` (what is ticked), `rows` (what can be ticked: not here), `already` (here),
 `toggle` (picked → unticked; else ticked where it can be; a prerequisite something ticked needs
 stays, saying "untick that first"; what's here can't be) and the `mark`/`cell` words.
@@ -8369,12 +8311,12 @@ The plan is still `setup::plan`; the TUI has no plan or run logic of its own.
 **Where it looks** (`crates/ptyro-tui/src/setup_list.rs`): in the TUI's own process, as `ptyro
 setup` does: `setup::host` + `setup::survey` on a blocking thread. It arrives as
 `AppMsg::SetupFound`; until then the part says "looking at what's installed…". A daemon on
-another computer (`--remote`) is set up there: the first run says so, and `app.setup` runs that computer's `ptyro setup` in a split, as
-before.
+another computer (`--remote`) is set up there: the first run says so, and `app.setup` runs that
+computer's `ptyro setup` in a split.
 
 **On screen:** under Agents and Tools, each row is `[x]` picked, `[+]` ticked for something
 picked, `[ ]` not, then its name and one line, parts joined by ` · ` and wrapped between parts:
-the catalog's new `about` (one line per row, `catalog.toml`),
+the catalog's `about`,
 the method it would use (`through` the action's when ticked, else the table's first method whose
 `needs` is present), "asks for admin", "needs Node.js" (required prerequisites), "ticked because
 OpenCode needs it", an outdated or too-old state, "can't here: …" for a blocked one, and "then
@@ -8399,11 +8341,9 @@ the fix, administrator rights asked once (sudo's prompt in that terminal), the t
 checklist already asked; nothing else changes. **One split at a time** (`setup_list::SetupRun`,
 `App::setup_tick`). **While it runs, the checklist doesn't open again**: `U`, the palette's `app.setup` and
 `first.run`, and a health fix show the running split instead and say "setup is still running in
-<split>: the checklist opens again once it's done" (no second install beside the first). That
-guard is this TUI client's (`App::setup_run`): another TUI attached at the same time, or this one
-after a reattach, doesn't know of the split and opens the checklist; but the machine's setup lock
-(§24.6) is under every install, so that checklist says setup is already running (and from where)
-and ⏎ starts nothing, and the web's runs are refused the same way. A split
+<split>: the checklist opens again once it's done". That guard is this TUI client's
+(`App::setup_run`), and it stays while a spawn asks to be confirmed first; every other client is
+kept off by the machine's setup lock (§24.6). A split
 is running from its spawn's reply on (it is in the session list from then); a failed spawn frees
 the checklist at once, and a split closed or ended (its session gone, or not live) frees it on the
 next tick. When the split ends, the health badge looks again
@@ -8423,51 +8363,21 @@ to open it again (`C-q U opens the setup checklist (agents and tools) any time`)
   the defaults); flags' values are never names
   (`--agents`/`--tools` lists are). With a daemon on another computer, the fix runs that
   computer's `ptyro install <names>` in a split (`ptyro setup` when it names none).
-  The doctor's lines offer setup in BOOT9's words (§24.10): "No coding agent is installed:
-  `ptyro setup` installs one (…)", "codex not found: `ptyro install codex` installs it".
-- **`ptyro setup`** (the CLI, at a terminal): the checklist first, then what `ptyro init` asked
-  (merged 2026-11-17, §12.3); `--yes` and `--dry-run` stop after the checklist.
+  The words are §24.10's.
 
-**Tests, with no real installer:** the ticking rules in
-`setup_list.rs` (defaults and `install … --confirmed`, a prerequisite ticked with its reason and
-kept, a daemon elsewhere); the screen in `app.rs`'s tests (the first run's sections, lines
-and footer count, Space on a row ticking its required prerequisite, ⏎'s `install` words and the config; the
-checklist alone and `s`); `health.rs` (which findings open it, with what ticked);
-`crates/ptyro/tests/boot2.rs`, `ptyro` in a PTY (`ptyro_testkit::headless`, `send_when`/`until`)
-on BOOT1's fake machine: the first run's ⏎ installing the defaults in a split with sudo asked once
-and each login, then the profiles line and the config; `C-q U` once while that install runs,
-saying setup is still running, each item installed once; `C-q U` later, `s` installing nothing, and
-Space then ⏎ installing only OpenCode (and its sign-in, just installed; Antigravity until
-2026-11-17); `ptyro setup` at a terminal starting with the checklist, then asking the rest (it was
-`ptyro init` offering the checklist until the merge). UX1.19's first-run test now leaves the first run with `s`, so it installs nothing, and
-both UX1.19 tests point `PTYRO_TEST_SETUP` at an empty fake machine, so the checklist never looks
-at the machine running the tests. The unit tests add: a running install refused a second; a failed spawn, a closed split and a died one each
-freeing it, and the badge looking again after a doctor run in flight; the 80-column screens. The headless test of a running install asserts the "still running"
-message, then (once the split finishes in the daemon) that one install split ran and each item
-installed once.
+### 24.6 The web checklist, and the setup lock (BOOT3)
 
-**Decided by the builder:** the checklist surveys in the TUI's process like the CLI (a daemon may
-not exist yet), not through `SetupPlan`; installs run as the
-CLI in a split rather than through `SetupRun`, which never runs admin steps (the owner's
-exception keeps those to the TUI and the CLI on the computer); `--confirmed` for the question
-already asked; `U` for `app.setup`; the catalog's `about` lines; `s` keeps the first run's other
-choices; the health badge opens it for missing agents and git (BOOT9 then rewrote the doctor's
-lines to offer setup, §24.10).
-
-### 24.6 The web checklist (BOOT3) **[built 2026-11-07]**
-
-The design's "the web has it under Settings, and as a first-run banner when no agent is
-installed", with the owner's parity exception: a step that needs administrator rights never runs
-from the web (a sudo password would go through it, over the network); the page
+The web has the same checklist, with the owner's parity exception: a step that needs administrator
+rights never runs from the web (a sudo password would go through it, over the network); the page
 shows the command to run on the computer, and the TUI's and the CLI's ways that do it. Recorded
 as a waiver in the web cells of `setup` and `install` in `docs/parity.md`.
 
-**One page, reached three ways.** BOOT1's More → Set up ptyro became the checklist page
-(`setupView` in `web/src/settings.ts`, `#/setup`), not a second one beside it:
+**One page, reached three ways.** The checklist page is `setupView` in
+`web/src/settings.ts`, `#/setup`:
 - **Settings → Agents and tools**: the first link of the settings panel's sections (wide
   screens) and a card at the top of its home (narrow ones), `#/setup/settings` (its back arrow
   returns to Settings).
-- **More → Set up ptyro**, as before.
+- **More → Set up ptyro**.
 - **The first-run banner** (`setupBanner`, `setup.banner`) at the top of the Sessions tab while no
   coding agent is installed (`noAgent`: every agent's state `missing`; an outdated
   one counts as there): "Set up agents and tools" opens the page; "Not now" hides it on that
@@ -8478,30 +8388,27 @@ as a waiver in the web cells of `setup` and `install` in `docs/parity.md`.
   plan has shown this device an agent (`ptyro.setup.agent` in its storage), the banner stops
   asking at all. A plan that shows no agent (the setup page's) clears that again.
 
-**The page:** the checklist first, then Log in (BOOT4's, with the profiles line), then the first
-run's accounts and repositories. The doctor's "Your agents" list went: Already here says the same,
-with versions and paths. The checklist is the TUI's shape (§24.5): Agents, Tools and Already
+**The page:** the checklist first, then Log in (§24.4, with the profiles line), then the first
+run's accounts and repositories. The checklist is the TUI's shape (§24.5): Agents, Tools and Already
 here; each row a checkbox, the name, and the TUI's own line under it; a prerequisite ticked for
 something is checked and locked (untick that first). Already here: each item's state and path,
-the default agent marked. (A box per side, Windows' and WSL's, went with the native Windows build
-on 2026-11-18.) The button counts what the web
+the default agent marked. The button counts what the web
 will run ("Install 2": ticked, with an action that needs no administrator rights), or says
 "Nothing to install from here".
 
 **The words come from the engine.** The page has no catalog, so the daemon sends each entry's
 line with the plan (protocol 1.34's `lines`, `checklist::lines`): `about` (what the TUI shows after
 the name: the catalog's `about` or the label, the method, "asks for admin", "needs Node.js",
-"ticked because …", an outdated state, "then log in"), `how` (the cell without its mark), `why` (what a cell can't say) and `state` (in words). `about` and
-`why` moved from the TUI (`setup_list.rs`, `onboard.rs`) into `ptyro_agents::setup::checklist`,
-which both use, so the two can't drift. The page reads the plan's own fields (ticked, picked,
-side, action) only for its checkboxes and counts.
+"ticked because …", an outdated state, "then log in"), `how` (the cell without its mark) and `state`
+(in words). The TUI uses the same functions, so the two can't drift. The page reads the plan's own
+fields (ticked, picked, action) only for its checkboxes and counts.
 
 **Administrator steps** (`setup.admin`, `adminSteps` in `web/src/setupkit.ts`): what is left for
 the computer (`leftForComputer`): each ticked step that needs administrator rights, and each
 ticked item that waits for one (`action.after`, transitively). A box gives the command to run on
 the computer, `ptyro install <ids>`, with Copy, the items it covers ("left for the
-computer"), why a waiting one is in it ("OpenCode needs Node.js first, so it's in that command
-too"), and the TUI's way ("press the prefix … then U", `app.setup`, which asks for the password
+computer"), why a waiting one is in it, and the TUI's way ("press the prefix … then U", `app.setup`,
+which asks for the password
 once) or `ptyro setup`. The run still gets every pick (so its plan is the one shown, and a
 prerequisite the plan re-ticks is skipped the same either way); the daemon skips what is left,
 with its fix (`Admin::Never`, §24.2). The page words it so: Install counts only what will run
@@ -8510,38 +8417,36 @@ with its fix (`Admin::Never`, §24.2). The page words it so: Install counts only
 reasons: "1 installed. git and GitHub CLI are left for the computer (administrator rights): run
 ptyro install git gh there."
 
-**One install at a time on a machine, from any client** (the review's ruling, 2026-11-07). The
-guard is where every path meets: `ptyro_agents::setup::lock`, an exclusive lock on
-`<state>/setup.lock` (the operating system's, `File::try_lock`: `flock`, so it is let go however
-the holder ends). `ptyro install` and `ptyro setup` take it
-first, before the checklist is walked or `Install? [Y/n]` is asked (holding it across those
-questions), and keep it through their installs (`go` in `crates/ptyro/src/setup.rs`; the logins
-after them run without it; `--dry-run` takes none); the TUI's splits, which run them, do too.
-The daemon's `SetupRun` takes it with its own flag (`Running`). The holder writes who it is to `<state>/setup.who` (a file of its own): "`ptyro install`",
-"`ptyro setup`", "the TUI's setup checklist", "the web app, through the daemon", each with its
-process id. A second run on that machine stops before installing
-anything there: "setup is already running (from the web app, through the daemon (process 4242)):
-wait for it to finish, then try again" (the CLI's error, exit 5, `conflict`; on the web a toast).
-A filesystem that can't lock doesn't stop an install (it goes ahead unguarded,
-as before).
+**One install at a time on a machine, from any client.** The guard is where every path meets:
+`ptyro_agents::setup::lock`, an exclusive lock on `<state>/setup.lock` (`File::try_lock`: `flock`,
+so it is let go however the holder ends).
 
-**Said up front, everywhere.** Who holds it is asked before anyone chooses
-(`Lock::held_by`: only the operating system's lock decides, by a non-blocking probe that takes
-the lock *shared*, so two probes at once never see each other as a holder [fixed 2026-11-07: an
-exclusive probe made a checklist say setup was running when another one was only looking]. The
-probe opens the file for reading as well: where `flock` is emulated with POSIX locks (NFS), a
-shared lock is a read lock, which a file open only for writing can't take; held,
-`setup.who` names who; free, a `setup.who` a holder left behind (Ctrl-C, a closed window, power
-lost) is removed while the probe holds the lock, whatever process now has its id; the holding
-process itself answers from its own set of held locks without probing, since a POSIX lock (NFS's
-`flock` emulation) belongs to the process and a probe would let go of it; BOOT5 review):
-- **the CLI** takes the lock before its checklist or question, so it refuses at once;
+- **Who takes it:** `ptyro install` and `ptyro setup` before the checklist is walked or
+  `Install? [Y/n]` is asked, through their installs (the logins after them run without it;
+  `--dry-run` takes none), and so the TUI's splits, which run them; `ptyro update` (§24.7); the
+  daemon's `SetupRun`, with its own flag (`Running`), off the runtime's workers.
+- **Who holds it** is in `<state>/setup.who`, with the process id: "`ptyro install`", "`ptyro setup`",
+  "the TUI's setup checklist", "the web app, through the daemon". A second run stops before
+  installing anything: "setup is already running (from the web app, through the daemon (process
+  4242)): wait for it to finish, then try again" (the CLI's exit 5, `conflict`; on the web a toast).
+  For an instant before a new holder has written `setup.who`, a refusal may name "another ptyro".
+- **Asking** (`Lock::held_by`) is a non-blocking *shared* probe, so two probes at once never see each
+  other as a holder. The probe opens the file for reading as well: where `flock` is emulated with
+  POSIX locks (NFS), a shared lock is a read lock, which a file open only for writing can't take. A
+  `setup.who` left behind by a holder that is gone is removed while the probe holds the lock.
+- **Taking** (`Lock::take`) tries again for 400 ms while the lock is held (a probe holds it for
+  microseconds, a run for minutes), so asking can't make a run starting that instant be refused.
+- **Inside one process** a POSIX lock doesn't exclude, and closing any descriptor of the file lets go
+  of it. So `take` claims its path in this process before it opens the file, gives the claim up on
+  every way out without the lock, and closes the file before the claim goes; the holding process
+  answers "who" from its own claims, without probing.
+- A filesystem that can't lock doesn't stop an install: it goes ahead unguarded.
+
+**Said up front, everywhere:**
 - **the TUI's checklist** looks when the survey is in (`Setup::check_busy`): it says "setup is
   already running on this computer (from …): ⏎ installs nothing now; open the checklist again
-  once it's done", ⏎ counts nothing, and ⏎ looks again before opening a split (a toast with the
+  once it's done", ⏎ counts nothing, and looks again before opening a split (a toast with the
   refusal instead);
-- **the daemon's `SetupRun`** refuses at once when another holds the lock, and takes it off the
-  runtime's workers (the take waits out a probe's instant);
 - **the web**: `SetupPlan.held_by` (protocol 1.34) names a holder that isn't the daemon's own run
   (while `running` is empty). The page says "Setup is already running on the computer (from
   `ptyro install` (process 4242)): Install waits until it's done", disables the boxes and Install
@@ -8550,14 +8455,8 @@ process itself answers from its own set of held locks without probing, since a P
   names it and the page joins it (below); a refused `SetupRun` asks for the plan, so the page then
   shows either.
 
-Asking can't make a run starting that instant be refused: `Lock::take` tries again for 400 ms
-while the lock is held (a probe holds it for microseconds, a run for minutes) before it refuses.
-For an instant after a holder locks and before it writes `setup.who`, a refusal may name "another
-ptyro": cosmetic.
-
-**Following a run on the web.** The daemon's guard already refused a second `SetupRun`; a page
-that hadn't started the run didn't know of it. Now the daemon keeps the run
-going (`CURRENT` in `crates/ptyro-daemon/src/setup.rs`: its id, the plan it runs, its latest 500
+**Following a run on the web.** The daemon keeps the run going (`CURRENT` in
+`crates/ptyro-daemon/src/setup.rs`: its id, the plan it runs, its latest 500
 events), numbers each event (`seq`, from 1), and every `SetupPlan` carries it as `running`. The
 page follows it (`SetupLog.adopt`, `web/src/setupkit.ts`): "Setup is already running on the
 computer …: its progress is below" at the top, its lines so far, every box and Install disabled
@@ -8579,57 +8478,18 @@ away: the checklist below is how the computer is now", frees Install and refresh
 (the report itself is gone). A plan asked for before this page's own run was known never ends it. What it ran is counted
 from the run's own plan (`SetupStarted`'s, or `running.plan`), never a cached one. Recording an
 event and sending it happen under one lock, so a plan holds an event or comes before it. `CURRENT`
-is cleared when the run lets go of its place (`Running`'s `Drop`, a panic included). The TUI's
-splits run the CLI, which takes the machine's lock, so they and the web's runs exclude each other
-too (the TUI keeps its own guard as well, §24.5, so it doesn't open a second split).
+is cleared when the run lets go of its place (`Running`'s `Drop`, a panic included).
 
-**Tests, with no real installer:** the logic without a browser, `web/test/setup.mjs` (`make
-web-test`): the banner's rule and who it asks for (`full` only, not after "Not now" or an agent
-seen); what is left for the computer, its commands, and Install's count; the report's
-"left for the computer"; a run that ended while away (and not one asked before the run was known);
-a gap filled from `running`, and what the daemon no longer has said; a run's
-own events (early ones, a duplicate shown once, an older daemon's unnumbered
-ones); joining a run going already from `running` with what came between, once and in order; a
-finish that arrives before the plan that names the run; not joining its own run while starting
-it. `checklist::lines` in `setup/tests.rs`. The daemon, `boot1.rs`
-(`the_daemon_says_a_run_is_going_with_its_progress`): the lines and default agent; a run going
-(the fake machine's new `wait` outcome: an installer that waits for a file `go`) shows in every
-plan with its events exactly as sent, numbered from 1; a second run refused, and `ptyro install`
-on the same machine refused with "from the web app, through the daemon"; gone after the report.
-`two_installs_at_once_the_second_is_refused` (`boot1.rs`): two CLI installs on the fake machine,
-the second refused saying `ptyro install`, `ptyro setup` refused before its checklist, nothing of
-them installed, the lock free afterwards; `the_daemon_says_and_refuses_while_a_terminal_installs`:
-a terminal's install named in `SetupPlan.held_by` and refusing the daemon's `SetupRun` (whose own
-flag is let go, so the next starts); the TUI's `the_setup_checklist_says_when_setup_runs_elsewhere`;
-`setup::lock`'s own tests (a second holder refused and told who, then free again; a stale
-`setup.who` naming a live, unrelated process never blocking and tidied away; a probe racing 200
-takes never refusing one; asking in the holding process showing the holder and keeping the lock)
-and boot5's `a_stale_note_of_who_holds_setup_blocks_nothing` (a real lock taken and let go, then
-a stale note: `doctor`'s look and `ptyro update` both proceed). In a real browser (`make web-e2e`, `web/test/e2e.mjs`): the banner opening the page;
-Settings → Agents and tools with the TUI's lines, the admin command and the TUI's way, Install 2's
-report and Already here with the default agent; a page opened again while a run waits saying it is
-already running, with its lines and no second Install, then its report and Already here; a
-terminal's `ptyro install` named on the page with Install held back, then offered again once it
-ends; then the server stopped mid-run, the run ending meanwhile, and the page, reconnected, saying it finished
-away, with the checklist as it is now.
+### 24.7 Out of date, offered (BOOT5)
 
-**Decided by the builder:** the words travel with the plan (not a catalog in the web, nor rules
-re-written in TypeScript); the running run rides on `SetupPlan` rather than a request of its own,
-since the page always asks for the plan first; the run's events are numbered so a page can join
-mid-way without losing or repeating one; the banner hides per device; the button counts only what
-the web runs.
-
-### 24.7 Out of date, offered (BOOT5) **[built 2026-11-07]**
-
-The design's goals 6 and 8 (the owner: "tell us how to update on startup when it's detected out
-of date. on 'doctor' as well"; "once a day, remembered in between, or with doctor"): an installed
-agent with a newer version is reported with a one-step update and the command shown, never
-updated silently; newest versions are fetched at most once a day, remembered, and fetched afresh
-by `doctor`. What is checked is the agents (Claude Code, Codex, OpenCode): not git, the GitHub CLI or Node.js (the design's non-goal). ptyro itself is one more row (BOOT6, §24.8).
+An installed agent with a newer version is reported with a one-step update and the command shown,
+never updated silently; newest versions are fetched at most once a day, remembered, and fetched
+afresh by `doctor`. What is checked is the agents (Claude Code, Codex, Antigravity, OpenCode), not
+git, the GitHub CLI or Node.js; ptyro itself is one more row (§24.8).
 
 **The engine** (`ptyro_agents::updates`, beside the version table and the plan engine):
-- `sources()`: each agent row with a `latest` source (§24.1); `looked_up()` adds ptyro's own
-  (BOOT6, §24.8) as one more source and finding under the id `ptyro`.
+- `sources()`: each agent row with a `latest` source (§24.1); `looked_up()` adds ptyro's own (§24.8)
+  as one more source and finding under the id `ptyro`.
 - `lookup(host)`: every source at once (a scoped thread each), each reply through
   `Host::latest_reply(url)` (the real host: `curl -fsSL --connect-timeout 5 --max-time 10`, as the
   rest of setup downloads; the fake machine: offline), read by `Latest::parse`. A dead network
@@ -8656,16 +8516,17 @@ by `doctor`. What is checked is the agents (Claude Code, Codex, OpenCode): not g
   shows: "Codex 0.170.0 is out (you have 0.162.1): `ptyro update codex` updates it (it runs
   `curl -fsSL https://chatgpt.com/codex/install.sh | sh`)".
 
-**Remembered: `<state>/versions.json`** (state, not database content: the design's database
-rule): `checked` (when the newest versions were last looked up, ms, whether that worked or not:
+**Remembered: `<state>/versions.json`** (state, not database content): `checked` (when the newest
+versions were last looked up, ms, whether that worked or not:
 a failed look waits a day too), `latest` (by item id), `failed` (why each couldn't be had, said
 only by `doctor`), `surveyed` and `outdated` (the last survey's findings), `noted` (per agent,
-the newest version the start-up note said) and `generation` (below). It is changed only under
+the newest version the start-up note said), `announced` (the release the desktop notification
+named, §24.8a), `movable` and `unmovable` (§24.9) and `generation` (below). It is changed only under
 `<state>/versions.lock` (the OS's file lock), read whole, changed, written to a temporary file and
 moved into place, so the daemon's look, a `ptyro update` and the start-up note never undo each
 other. `due(v, now)`: never looked, a day (`DAY_MS`) since `checked`, or the clock went back.
 
-**Who looks** (decided by the builder, as the coordinator asked): the daemon, in the background,
+**Who looks:** the daemon, in the background,
 so the TUI's badge, the web's Health page and the start-up note all read one result.
 `start_updates` (`crates/ptyro-daemon/src/setup.rs`) waits a minute after the daemon starts
 (never on its start-up path), then every hour: with `updates.check = "daily"` and no install
@@ -8675,7 +8536,7 @@ running, it looks if a day has passed, else only refreshes. `ptyro doctor`, `pty
 Start-up never touches the network: the TUI asks its daemon, which answers from what the last
 look remembered (asking each agent's version again, beside the installs).
 
-**A TUI shows its daemon's machine** (the coordinator's ruling, the review's I1 and I2): its
+**A TUI shows its daemon's machine:** its
 badge's `updates` findings and its start-up note come from the daemon it is attached to
 (`Request::Updates`), whose machine runs the sessions, never from this computer's file when the
 daemon is elsewhere; its own `doctor --quick`'s per-agent `updates` findings are dropped (its other `updates` warnings,
@@ -8684,23 +8545,22 @@ too: `ptyro update` in a split the daemon starts (this computer's ptyro, or the 
 computer's). With an ssh daemon each finding and the note say where ("on box: Codex 0.170.0 is
 out …").
 
-**A look beside an install** (the review lessons: no race where a second action starts while one
-runs, no stale view after one): every install and update takes the machine's setup lock (§24.6),
+**A look beside an install:** every install and update takes the setup lock (§24.6),
 and taking it bumps `generation` (`updates::started`). Every write of `versions.json` by someone
 not holding the lock goes through `look_beside` (the daemon's hourly look, `doctor`, `ptyro update
 --check`, the web's "look now", the `Updates` request): it reads `generation`, then whether the
 lock is held (`held_by`'s probe); while held it writes nothing and answers from
 memory; and its write keeps the newest versions it found but drops its view of what is installed
 if `generation` moved meanwhile. An install or update refreshes while it still holds the lock. So
-a look that began before an update never writes the old version back over it (unit-tested:
-`a_look_that_began_before_an_update_never_writes_the_old_version_back`).
+a look that began before an update never writes the old version back over it. (Holding the setup
+lock while looking instead would make `ptyro install` wait on a daily look.)
 
 **Offline is quiet.** A failed lookup never prints at start-up, never blocks it (start-up never
 touches the network: the daemon answers from what the last look remembered), and is tried again the next day. Only `doctor` says so, as a note: "couldn't look for
 newer versions (offline?): ptyro looks again tomorrow" (or which agents' sources couldn't be
 reached). `ptyro update` offline says the same and exits 0.
 
-**Protocol 1.35** (additive, §6.4): `Request::Updates{note}` → `Reply::Updates{offered, note}`,
+**Protocol 1.35** (§6.4): `Request::Updates{note}` → `Reply::Updates{offered, note}`,
 the daemon machine's `Outdated` findings (less what is skipped; none when off), and with `note`
 those the start-up note says now, marked said.
 
@@ -8745,7 +8605,7 @@ and says where each installed agent stands; `--json` prints `{outdated, ignored,
 checked}`. `--remote` is refused, as for setup (the agents are this computer's). The hidden `--tty` is
 setup's.
 
-**An agent in use** (the design's call): the update goes ahead, and ptyro names the sessions that
+**An agent in use:** the update goes ahead, and ptyro names the sessions that
 still run the old version until they restart: before the question ("2 sessions still run Codex
 0.162.1 until they restart: brisk-rook, calm-fox") and after the update. Sessions are this
 computer's daemon's live ones whose agent is that item (or whose program is its command); with no
@@ -8754,8 +8614,7 @@ daemon running there are none. On the web the question names them from the page'
 **A program that can't be replaced while it runs.** An update failing with npm's or an
 installer's words for it ("being used by another process", `EBUSY`, "resource busy or locked",
 "text file busy", os error 32, "sharing violation": `setup::in_use`) gets the fix to end the sessions running it (or quit it wherever it runs), then `ptyro update
-codex` again (on every client: the web's log shows it). (Windows' own wording, "Windows won't
-replace a program while it runs", went with the native Windows build on 2026-11-18.)
+codex` again (on every client: the web's log shows it).
 `ptyro update` at a terminal then names the sessions running it and asks "Try again
 now? [Y/n]", and tries those again on a yes (as often as asked); one that updated itself meanwhile
 counts as done ("✓ Claude Code is up to date now"); `--yes` and `--json` don't ask. The event
@@ -8782,41 +8641,16 @@ update --check --json` in `ptyro serve`), then Health and the checklist reload. 
 refreshes `versions.json` before it lets go of the lock. An update needing administrator rights is
 the owner's parity exception (§24.6): the page shows the command to run on the computer.
 
-**Settings** (`[updates]`, the panel's new Updates section, both screens; `settings.rs`):
-`updates.check = "daily" | "off"` (default `daily`; the design's form) and `updates.ignore` (a
+**Settings** (`[updates]`, the panel's Updates section, both screens; `settings.rs`):
+`updates.check = "daily" | "off"` (default `daily`) and `updates.ignore` (a
 list: `codex` skips every Codex update, `codex@0.170.0` only that version; names as people say
 them, any case). The config checks each entry's shape (`name` or `name@version`, no spaces).
 With `off`, nothing is fetched (the daemon, `doctor`) and nothing offered (the note, the badge, the
 checklists); only `ptyro update` and `--check`, asked for, still look.
 
-**Tests, never the network:** the knob `PTYRO_TEST_LATEST=<dir>` (debug builds,
-`ptyro_core::test_knob`) makes `lookup` read `<dir>/<id>` (each source's reply, in BOOT0's
-fixtures' shapes; a missing one is offline) and log each to `<dir>/asked.log`; the testkit sets
-it to an empty folder for every daemon and command it starts, so no `doctor` in a test reaches
-the network. `PTYRO_TEST_NOW` sets the clock (ms, or `@file` so a test moves it under a running
-daemon); `PTYRO_TEST_UPDATES_FIRST_MS` and `PTYRO_TEST_UPDATES_EVERY_MS` the daemon's waits. The
-fake machine's new `busy` outcome fails once as a busy file does. The engine in `setup/tests.rs`
-(found, remembered, due, offline keeping the last versions; one installed through npm updating
-through npm; `updates.ignore` by name and version, `off`; the note once per version; refresh asking
-no source; a busy file's fix); the CLI and daemon in `crates/ptyro/tests/boot5.rs` (doctor
-afresh vs. `--quick` remembered, `--check --json`; offline quiet and `off` fetching nothing; the
-question, `n`, the ignore list, named ones; the lock held refusing it; npm's update; the busy retry
-and its refusal; the daemon looking once a day by the moved clock, refreshing hourly, and the web's
-update as a `SetupRun` with the daemon's hourly look running beside it never writing the old view
-back); the TUI's note once and its fix's split one at a time (`app.rs`); the web's finding parsing,
-running sessions and "1 updated." (`web/test/setup.mjs`); and in a real browser (`make web-e2e`):
-Health → Look for newer versions now → Update → the setup page's "1 updated." → nothing offered.
+### 24.8 ptyro updates itself (BOOT6)
 
-**Decided by the builder:** the daemon looks (the badge, the note and the web share one result) and
-the CLI note is the TUI's start; a TUI shows its daemon's machine (the coordinator's ruling); refreshes between looks and after every install keep findings true without
-the network; `generation` instead of holding the setup lock while looking (a daily look must never
-make `ptyro install` wait or be refused); `ptyro update --check` and `ptyro update` look even when
-off (asked for); an agent installed another way updates through its own installer, and BOOT7
-offers the move beside it (§24.9); protocol 1.35 (above).
-
-### 24.8 ptyro updates itself (BOOT6) **[built 2026-11-07]**
-
-The design's goal 7 (the owner: "download, and offer to install and upgrade"): install ptyro from
+Install ptyro from
 its binary once, and from then on ptyro keeps itself current the way it keeps the agents current.
 It is **one more row of §24.7's machinery**, under the id `ptyro`, not a system beside it: the same
 daily look and `versions.json`, the same `Outdated` finding in the same four places (the start-up
@@ -8841,8 +8675,8 @@ machine setup lock (§24.6) and `updates.check` / `updates.ignore` (`ptyro`, `pt
     root): replaced with sudo, at a terminal only.
   - `Brew`: `/Cellar/`, `/homebrew/`, `/linuxbrew/`: `brew upgrade ptyro`, never overwritten.
   - `Managed`: cargo (`~/.cargo`), a system package (`/usr/bin`, `/bin`, `/snap`):
-    said, with how it updates ("it was installed with cargo, so update it that way"), never
-    replaced; `ptyro update` (all) passes over it, `ptyro update ptyro` says so (exit 1).
+    and Nix's or Guix's store: said, with how it updates ("it was installed with cargo, so update it
+    that way"), never replaced; `ptyro update` (all) passes over it, `ptyro update ptyro` says so (exit 1).
   - `Build`: a cargo `target/{debug,release}` (or `target/<triple>/…`): never offered, never
     looked up (so a developer's build and every test of another feature never reach the network
     for it).
@@ -8857,7 +8691,8 @@ machine setup lock (§24.6) and `updates.check` / `updates.ignore` (`ptyro`, `pt
   ptyro`, then upgrades the daemon live)"; an administrator's "`ptyro update ptyro` in a terminal
   on the computer updates it (it replaces /usr/local/bin/ptyro as administrator …)", whose
   `command` is the installer line to run there instead (`curl -fsSL
-  …/releases/download/v<v>/install.sh | sudo env PTYRO_PREFIX='/usr/local' PTYRO_VERSION=<v> sh`). The start-up note with ptyro among others
+  …/releases/download/v<v>/install.sh | sudo env PTYRO_PREFIX='/usr/local' PTYRO_VERSION=<v>
+  sh`, its prefix in single quotes, a quote in it escaped). The start-up note with ptyro among others
   says "2 newer versions are out: ptyro 0.0.64, Codex 0.170.0".
 - **The update** (`own::update`, only after the person's yes, under the setup lock), reporting
   setup's events under the id `ptyro`, exactly as `install.sh` checks a release. The
@@ -8914,8 +8749,6 @@ finding goes); then, the lock released:
   binary>` (§4.5): every session carries on, in `daemon upgrade`'s own words ("upgraded
   in 41 ms: daemon … N session(s)"). No daemon: "the next one starts as ptyro 0.0.64". A failed
   upgrade leaves the new binary installed and says the fix (`ptyro daemon upgrade`).
-- ~~**On Windows with WSL, both halves**~~ (Windows' `ptyro.exe` and WSL's ptyro updated together)
-  [removed 2026-11-18 with the native Windows build].
 
 **The four places**, unchanged in shape: the TUI's start-up note (`C-q u`) and badge (⏎: `ptyro
 update ptyro` in a split where the daemon is, tracked as §24.7's), and `app.update` in the palette;
@@ -8930,39 +8763,15 @@ only an administrator can replace (the owner's parity exception, §24.6), the pa
 to run on the computer, with Copy, and `ptyro update ptyro` / `C-q u` there; the host operation
 refuses it too. A package manager's says how it updates.
 
-**Decided by the builder:**
-- **Nothing is downloaded before the yes.** The daily look fetches the release's metadata only (a
-  small JSON, as for the agents); the binary (tens of MB) is fetched by the update the person said
-  yes to. Downloading ahead would make the yes quicker by seconds but would spend the network
-  unasked on every machine, every release, against the anti-goal (no network install or update
-  without the user's yes).
-- `ptyro update ptyro` rather than a separate `self-update` command: ptyro is a row like the
-  agents, and `ptyro update` (everything) covers it.
-- The version is the file's (`--version`), not the process's; a build in `target/` is never a row.
-- ~~The halves are kept in step by each updating itself~~ (Windows' and WSL's) [removed
-  2026-11-18 with the native Windows build].
-- After a swap the daemon is upgraded onto the binary just installed (`--binary`), so a daemon
-  started from elsewhere (a build) still ends up on it.
+**Nothing is downloaded before the yes.** The daily look fetches the release's metadata only (a small
+JSON, as for the agents); the binary (tens of MB) is fetched by the update the person said yes to.
+Downloading ahead would spend the network unasked on every machine, every release.
 
-**Tests, never the network** (`crates/ptyro/tests/boot6.rs`): a fake release server on 127.0.0.1
-(a thread serving a folder, each request logged) with the archive (`tar`) and `SHA256SUMS`; the registry's `ptyro`; the installed binary is the test's own
-(`PTYRO_TEST_SELF_EXE`), never the build. Offered in `--check --json` and `doctor` (with `data`),
-the question answered no fetching nothing, `updates.ignore = ["ptyro"]` skipping it; **a tampered
-download refused** (the sums say another file's: exit 1, nothing replaced, nothing left beside it);
-**a new binary that doesn't run rolled back** (the old one answers again, still offered); a build
-never looked up; a yes installing it and **the daemon upgraded live with a session kept** (its
-generation moves, the session's process alive, the finding gone); the web's `updates.self` running
-it in a session whose daemon is upgraded under it; Homebrew's through a stand-in `brew` with its keg never overwritten; cargo's said and
-never replaced. The success paths use shell-script stand-ins. Unit tests: `classify`,
-`checksum_for`, the administrator's command, `swap` keeping and restoring (with an injected check,
-on every platform), `sweep` removing only leftovers (`own.rs`); the TUI's finding and note
-(`app.rs`); the web's `selfUpdate` (`web/test/setup.mjs`).
+### 24.8a Updating everywhere at once (BOOT10)
 
-### 24.8a Updating everywhere at once (BOOT10) **[built 2026-11-11]**
-
-The owner (2026-11-11): one update should bring the whole setup along: the binary, the daemon,
-every open TUI and the machines linked here, with a desktop notification when a release is out.
-Still nothing is installed without a yes (the owner kept "always ask").
+One update brings the whole setup along: the binary, the daemon, every open TUI and the machines
+linked here, with a desktop notification when a release is out. Still nothing is installed without a
+yes (the owner's "always ask").
 
 - **Open TUIs restart in place** (`ptyro-tui/src/restart.rs`). Each (re)connect compares the
   daemon's `Welcome.daemon_version` with the TUI's own; when they differ, the TUI asks its binary
@@ -9020,25 +8829,16 @@ Still nothing is installed without a yes (the owner kept "always ask").
     behind this one's version; asks first. The TUI's `machine.update` (first in a mirrored
     workspace's row menu while its machine runs an older ptyro; the palette) runs it full sized;
     the web's machine menu has "Update its ptyro" (asked first) sending `MachineUpdate`.
-- **Tests:** the TUI's decision (`a_replaced_binary_restarts_the_tui_once_it_is_idle`: waits for a
-  dialog, ignores a binary that isn't the daemon's version or is its own);
-  `a_new_ptyro_release_is_announced_once` (off, once, the next, ignored); `boot6.rs`
-  `a_daemon_asked_to_update_itself_does_in_a_session_its_upgrade_keeps` (`SelfUpdate` through the
-  fake release server, `--here`, checksum, live upgrade); `mm1.rs`
-  `another_machine_is_asked_to_update_itself_and_answers_for_itself` (over a real link; the
-  other's own refusal comes back); `linked.rs`'s which machines are behind. Not tested end to end:
-  a real TUI re-exec in a terminal (the decision and the `exec` are; the two aren't run together).
 
-### 24.9 Moves to the recommended installer (BOOT7) **[built 2026-11-07]**
+### 24.9 Moves to the recommended installer (BOOT7)
 
-The design's goal 9 (the owner: "offer to move it to the recommended installer"): an agent
-installed some way other than the version table's recommended one (Codex through npm, Claude Code
-through npm or Homebrew) is offered the move; the offer can be dismissed per agent, after
-which it updates the way it is installed. In all three clients.
+An agent installed some way other than the version table's recommended one (Codex through npm, Claude
+Code through npm or Homebrew) is offered the move; the offer can be dismissed per agent, after which
+it updates the way it is installed. In all three clients.
 
-**Detected** as before (§24.2's `other` state, by where the program's file really is: Homebrew's
+**Detected** (§24.2's `other` state, by where the program's file really is: Homebrew's
 `Cellar`/`Caskroom` first, since a Homebrew formula can be an npm install inside its keg; then
-`npm`'s `node_modules`; then `homebrew`), now through the canonical path, so a
+`npm`'s `node_modules`; then `homebrew`), through the canonical path, so a
 link in `~/.npm-global/bin` or `/usr/local/bin` counts as npm's. `Installed.system`: the file's
 folder is neither the user's nor writable by everyone (a system npm prefix,
 `/usr/lib/node_modules`), so removing it needs administrator rights. `Installed.prefix`: npm's
@@ -9055,7 +8855,7 @@ into its `versions/`) [V 2026-11-07, the setup page]; Codex `~/.codex/packages/s
 links `~/.local/bin/codex` into `…/current`; `$CODEX_HOME` first when set, as the installer
 follows it) [S 2026-11-07, the vendor's install.sh];
 OpenCode `~/.opencode` [V, its docs]. A place naming an unset variable is skipped; `~` is the
-home. (Windows' own places were removed 2026-11-18 with the native Windows build.)
+home. Antigravity has no `places` and no `others`: its installer is the only way the table knows.
 `setup::installed_by(copy, method)`: a package manager's copy
 by its folder (`via`); a vendor's only when its file (or where it really is) is under one of those
 places. A copy from an installer nothing classifies (Nix's store, Scoop's shims, mise or asdf
@@ -9065,7 +8865,7 @@ known) offers no move, and the table's tests require them wherever another way e
 **The offer** (`setup::offer`, `setup::Moving`): for an `other` agent that `Survey.keep` doesn't
 name, when the platform's recommended method is usable here (its `needs` present; an npm
 method needs Node.js) and the old installer's `others` row has an `uninstall`. Each `others` row in the
-table now carries `uninstall` (the vendor's documented one for Claude Code [V 2026-11-07, the setup
+table carries `uninstall` (the vendor's documented one for Claude Code [V 2026-11-07, the setup
 page's "Uninstall Claude Code"]; npm's and Homebrew's own forms for Codex and OpenCode
 [S], marked in the row's note), never with `sudo` (the tests insist): ptyro adds `sudo ` for a
 `system` copy on Unix, and the whole move is then an administrator's step. Never for Homebrew,
@@ -9077,13 +8877,12 @@ the offer whether ticked or not; ticked, `Action{via: recommended, command: inst
 uninstall, admin: either, moving: true}`. Each agent row gains `keeps`, where its settings and
 logins live, said in every offer.
 
-**Nothing is lost** (the ruling's checks, recorded in RESEARCH G18):
+**Nothing is lost** (RESEARCH G18):
 - **Settings and logins stay.** They live in the home, which neither installer touches: Claude
   Code `~/.claude` and `~/.claude.json` [V 2026-11-07: the docs remove them in a step of their own,
   apart from every uninstall]; Codex `~/.codex` (`config.toml` [V 2026-11-07, config-basic];
   `auth.json` there [S: the binary, §10.10]); OpenCode
-  `~/.config/opencode` and `~/.local/share/opencode` [S]. The tests confirm the login holds across a move (the fake
-  machine's `logged_in`: setup's login walk after the move says ✓).
+  `~/.config/opencode` and `~/.local/share/opencode` [S].
 - **The new one first** (`setup/moving.rs`): the recommended method's install runs; then
   `Host::copies` (every copy of the program, `PATH` first, then npm's, nvm's and the vendors'
   folders: `locate::find_all`) must show a copy the recommended method installed
@@ -9123,7 +8922,7 @@ logins live, said in every offer.
 **Dismissed for good: `updates.keep_installer`** (a list of agent names, `["codex"]`; `[updates]`,
 in both settings screens with its schema entry; the config checks each is a bare name). Kept
 agents are `Survey.keep` (filled by `updates::survey` from the config): no `moves`, the row is "Already here", and ticking an out-of-date one runs its
-own installer's update (BOOT5). `ptyro update` never moves (it plans with every agent kept); the
+own installer's update (§24.7). `ptyro update` never moves (it plans with every agent kept); the
 move is `ptyro install`'s.
 
 **Where it shows:**
@@ -9142,8 +8941,7 @@ move is `ptyro install`'s.
   recommended installer needs a yes (`ptyro install codex` in a terminal, or --move); left as it
   is"; `--move` (with `--yes`) is the unattended opt-in, on `ptyro setup` as on `ptyro install`
   (`setup --yes` without it says the same for each ticked one it passes over). The TUI's
-  `--confirmed` moves (its row was ticked). (A move on WSL's side from Windows, `--where wsl` and
-  the hidden `--moves`, was removed 2026-11-18 with the native Windows build.)
+  `--confirmed` moves (its row was ticked).
 - **The TUI checklist**: `Space` ticks the row (⏎ runs `ptyro install codex --confirmed` in a
   split as for any install); `K` keeps it, written with the settings panel's own writer; the footer adds "K keep as installed" when
   any row is offered the move.
@@ -9170,57 +8968,17 @@ move is `ptyro install`'s.
   through npm and never moves. The checklist's Install sends `moves` for the rows ticked where the
   move is offered.
 
-**Tests, never the network or a real installer:** the fake machine gains two copies for an `other`
-item (`new/<id>`, written when a step installs it the recommended way; `removed/<id>`, written by
-`ptyro fake-installer ID VIA uninstall ADMIN`), the old first on `PATH` until removed, and
-`world.json`'s `system` (copies in an administrator's folder) and `uninstalls` (`ok`, `fail`,
-`leftover`: exits 0 but the copy stays; `both`: takes the new copy too), `second` (another copy of
-the old installer, ahead of the new one), `third` (a third installer's copy), `no_prefix` (npm's
-copy in no prefix) and outcome `once` (installs once, then fails); each removal's command goes to
-`uninstall.log`. `crates/ptyro/tests/boot7.rs`: a successful move (the question's words, both
-commands in order, the removal against the old copy's prefix, the login still there, nothing
-offered afterwards); a new install that fails leaving the old one (and still offered); a removal
-that fails, its fix, and the retry running only the removal; a removal that leaves the old copy,
-said with the exact fix and no loop; another old copy first on `PATH`; a removal that takes the new
-copy, put back at once, or (put back failing) said plainly with no ✓; a third installer's copy not
-counted; `--yes` alone and `setup --yes` moving nothing; no move offered without a prefix; `k`
-written to the config, nothing run, never offered again, and the kept agent updating with npm; an
-up-to-date one a note in `doctor` and `ptyro update` never moving; the daemon's plan offering it,
-the Health page's update (no `moves`) running npm's update, and the checklist's tick moving it while
-an administrator's move is left for the computer. Unit tests: the engine's offer, plan, run, a
-failed install, a failed removal and its retry, kept, `system`'s sudo and `Admin::Never`, the
-findings with and without keep (`setup/tests.rs`); the catalog's `uninstall` and `keeps`
-(`catalog.rs`); the TUI's `K` and its tick (`setup_list.rs`) and the badge's move finding
-(`app.rs`); the web's `isHere`, `moveOffer`, `moveWords` and the moved summary
-(`web/test/setup.mjs`); in a real browser (`make web-e2e`'s `move`): Claude Code and Codex through
-npm offered, Keep npm moving Claude Code to Already here (the host operation also asks the daemon to
-`ReloadConfig`, so the plan asked for next already keeps it), and Codex ticked, "1 moved to the
-recommended installer." with both installers' lines.
+**Not offered, and why:** `doctor` notes an agent installed another way that isn't offered the move
+(`updates::Versions.unmovable`: the vendor's place unknown, no npm prefix, someone else's Homebrew).
 
-**Decided by the builder:** `ptyro install NAME` at a terminal offers the move in its question
-(`--move` with `--yes` unattended), and `k` there is the CLI's dismissal; `updates.keep_installer` as the setting's name, beside `updates.ignore`; the new copy is
-installed even when the old one shadows it and found through every copy (`locate::find_all`), so
-the old is removed only after the new one answered; a move counts as failed when the old copy still
-runs first (the goal is the new one running); `system` by the file's folder not being writable;
-`ptyro update` never moves; protocol 1.36's `SetupRun.moves` (absent: nothing moves).
-`PTYRO_NO_AUTOSPAWN=1` wins in the CLI's shared `Ctx::connect`, so no command (`doctor`'s check
-included) starts a daemon when it is set and no test leaves one running; the tests of autospawn
-itself (`e2e.rs`'s `cli_autospawns_and_maps_errors_to_exit_codes` and
-`only_one_daemon_per_home_and_stale_sockets_are_recovered`, `hardening.rs`) clear it. `doctor` notes an agent installed another way that isn't offered the
-move, and why (`updates::Versions.unmovable`: the vendor's place unknown, no npm prefix,
-someone else's Homebrew).
+### 24.10 A missing agent or tool is an offer of setup (BOOT9)
 
-### 24.10 The stale suggestions (BOOT9) **[built 2026-11-07]**
-
-The design's last call: the "no agent found" and "isn't installed" messages, which put Gemini CLI
-first with npm commands to copy, become offers of setup. Every
-such message now offers the fix, in one set of words shared by the CLI, the TUI and the web.
-(Until 2026-11-17 the words also named Antigravity for a Google account and Gemini CLI for API
-keys; both went with those agents, §8.5.)
+Every "no agent found" and "isn't installed" message offers the fix, in one set of words shared by
+the CLI, the TUI and the web.
 
 **The words** (`ptyro_agents::locate`, so no client writes its own):
-- `no_agent()`: "No coding agent is installed: `ptyro setup` installs one (Claude Code, Codex or
-  OpenCode)" (`WHICH_AGENT`).
+- `no_agent()`: "No coding agent is installed: `ptyro setup` installs one (Claude Code, Codex,
+  Antigravity for a Google account, or OpenCode)" (`WHICH_AGENT`).
 - `install_fix(program)`: "`ptyro install codex` installs it", for a program the version table
   knows and can install on this platform (`None` otherwise: an agent of your own keeps "install
   it, or set [agents.NAME] command to its full path").
@@ -9234,87 +8992,38 @@ keys; both went with those agents, §8.5.)
 **Where they are said:**
 - **`doctor`** (`agents` and `git`): no agent at all is `no_agent()`; a configured
   agent not found, "claude not found: `ptyro install claude` installs it"; git, "git not found:
-  projects and worktrees need it; `ptyro install git` installs it"; gh, "gh not found: pull
-  requests (`wt new --pr`) need it; `ptyro install gh` installs it".
+  projects and worktrees need it; `ptyro install git` installs it"; gh, "gh not found
+  (optional): starting work from a GitHub issue (`--issue`) needs it; `ptyro install gh` installs it".
 - **The daemon:** a session whose agent's
   program isn't anywhere ptyro looks (`not_installed`, instead of "cannot start session: No such
-  file or directory"; a missing working folder still gives the OS's words); `gh` missing for PR
-  features and git missing for a project, each with `install_fix`.
+  file or directory"; a missing working folder still gives the OS's words); `gh` missing ("the
+  GitHub CLI (`gh`) isn't
+  installed: starting from an issue needs it") and git missing for a project, each with
+  `install_fix`. The errors carry the CLI's words, a command, which every client can show; the TUI
+  and the web act on them through `setup_offer`.
 - **The CLI:** the messages as they are: a command to run, which is the CLI's way. `ptyro update`
-  with no agent says `no_agent()`. `ptyro setup` starts with the checklist anyway (§12.3).
+  with no agent says `no_agent()`.
 - **The TUI:** any refused request whose message carries an offer (a session's spawn, a new
   worktree's agent) shows it with `toast.act`: "… · C-q u set it up (the
   checklist)", which runs `app.setup` with that one ticked (`app.setup`'s argument: names), or
   "set up agents (the checklist)" for the defaults (`offer_for`, UX1.17's mechanism). The health
-  badge's findings already opened the checklist (§24.5) and now read the same words.
+  badge's findings open the checklist (§24.5) with the same words.
 - **The web:** a refused request (`ui.fail`, which `ask` and `withConfirm` use) whose message carries an offer opens a sheet with its words and "Set up codex" (or "Set up
   agents and tools"), which opens the checklist with it ticked (`offerSetup`, `openSetup`,
-  `setup.offer`); any other is a toast as before. The button names each by the checklist's
+  `setup.offer`); any other is a toast. The button names each by the checklist's
   name ("Set up GitHub CLI", never its program `gh`: `setupLabel`, through the daemon's agent
   list and the plan's entries). Only a device paired with full scope is offered setup (the sheet,
   Health's item and the new-task link); others get the message as a toast, and
   the new-task sheet says to run `ptyro setup` on the computer. Health's findings in `agents` and `git` with an
   offer get the same item in their menu. The new-task sheet links "Install another agent", or,
   with none installed, says "No coding agent is installed on the computer yet: Set up agents and
-  tools (Claude Code, Codex or OpenCode)".
+  tools (Claude Code, Codex, Antigravity for a Google account, or OpenCode)".
 
-**Tests:** `locate.rs` (the words, `setup_offer` and
-what it refuses); `doctor.rs` (`fix_for`); the TUI's `a_missing_agent_offers_the_setup_checklist`
-(a refused spawn, with the offer and its `app.setup` argument) and
-`health.rs` (the doctor's new lines opening the checklist); `web/test/setup.mjs` (`setupOffer`).
+### 24.11 The final fix wave
 
-**Decided by the builder:** the daemon's errors carry the CLI's words (a command, which every
-client can show), and the TUI and the web act on them through `setup_offer` rather than each
-error growing a field; offers are recognised only in their "`…` installs" form, so a message
-merely naming `ptyro install` never turns into a setup button.
-
-### 24.11 The final fix wave **[built 2026-11-07]**
-
-What the whole-feature review found, and the rulings carried into one change (PR #87):
-- ~~**The daemon's PATH follows installers on Windows**~~ (§24.2, the review's I1) [removed
-  2026-11-18 with the native Windows build].
-- **`locate` searches the version table's vendor folders.** Each vendor method names its `bin`,
-  the folders its installer puts the program in (`~/.local/bin` for Claude and Codex's
-  install.sh, `~/.opencode/bin`),
-  and `locate::places` adds them for this platform (`vendor_bins`,
-  expanded by `expand_place`; one unset variable skips that entry). OpenCode's
-  `~/.opencode/bin` was missing, so a fresh install was "nowhere
-  ptyro looks", and BOOT7's move of OpenCode from Homebrew never found its new copy (`fresh()`
-  reads `find_all` over the same places; the copy in `~/.opencode/bin` is OpenCode's by its
-  `places`). The catalog's test requires a `bin` of every vendor method with `places`, and
-  `locate::vendor_tests::every_vendor_bin_in_the_table_is_searched` requires each to be
-  searched, so the two can't drift.
-- **The web's Log in** runs the installed name (§24.4; logging in WSL's side from Windows was
-  removed 2026-11-18).
-- **The administrator's update command quotes its prefix** in each shell's single quotes
-  (`PTYRO_PREFIX='/Users/Jane Doe'`), a quote in it escaped.
-- **A ptyro in Nix's or Guix's store is theirs** (`How::Managed`, "update it with Nix (`nix
-  profile upgrade`, or your Nix configuration)"), never a sudo swap into a read-only store.
-- ~~**`wsl.exe` in the background has no window.**~~ (`ptyro_core::os::no_window` for the Windows
-  client's `wsl.exe` runs) [removed 2026-11-18 with the native Windows build]. The holder that
-  keeps a WSL distro open starts `wsl.exe` from inside WSL, through interop, and stays.
-- **The setup lock is airtight on NFS.** `Lock::take` claims its path in this process before it
-  opens the file (a second take here is refused without touching it: closing any descriptor of
-  the file lets go of an fcntl-emulated lock), gives the claim up on every way out without the
-  lock, and `Drop` closes the file before the claim goes. Tests:
-  `a_second_take_here_never_opens_the_lock_file` (a folder where the lock file was: opening it
-  would let the take through), `a_refused_take_leaves_no_claim_behind`.
-- **The TUI's setup guard** stays while a spawn asks to be confirmed first (`NeedsConfirmation`:
-  a `y` still starts the split), and goes when that is declined.
-- **A once-only shell watch clears before its attention is raised.** `raise` sends the
-  attention, then awaits the desktop notification (slow inside WSL, through interop); a client
-  between the two saw a fired `match` or `done` watch still set (WSL CI's
-  `shells::long_commands_and_watches_say_so`, twice in run 42409928325).
-- **The prompt watch** looks for a dialog before anything else, and keeps watching an agent that
-  spoke (§8.2).
-- **Smaller:** the repair line after a move says "install it again" once; `sh_quote`'s doc
-  comment is back on it; `docs/config.md`'s sample has `updates.keep_installer`; boot4's Ctrl+C
-  test waits for the login's line and no longer sleeps after it (the handler is in place before
-  the login starts); the web offers setup only to a full-scope device and names each item by the
-  checklist's name (§24.10); the chat picker's missing agent set itself up on ⏎ (chats: removed
-  2026-12-08); `ptyro init`'s
-  default-yes was tested (`boot2::init_offers_the_setup_checklist`) until the merge into `ptyro
-  setup` on 2026-11-17 (`boot2::setup_at_a_terminal_starts_with_the_checklist_then_asks_the_rest`).
+The whole-feature review of 2026-11-07 (PR #87). What it changed is said where it applies: the
+vendors' `bin` folders (§24.1), the setup lock (§24.6), the installed name (§24.4), Nix and Guix
+(§24.8), the watches' order (§23.9) and the prompt watch (§8.2).
 
 ---
 
