@@ -10961,60 +10961,65 @@ tasks of their own (§25.6.3, §25.6.4).
 
 ### 25.6 Sources
 
-#### 25.6.1 Agent sessions (KB1)
+#### 25.6.1 Agent sessions
 
-- **When.** At the end of a turn (`Stop`), at `SessionEnd`, when the session's process exits,
-  and once at daemon start for every session whose transcript grew since its cursor.
-  - *As built (KB1.4)*: `Adapter::hook_transcript(event, payload)` says which hooks end a turn
-    or the session (Claude: `Stop`, `SessionEnd`; Codex: `Stop`, and `notify`'s
-    `agent-turn-complete`, which still comes when its hooks are held for review) and gives the
-    file the hook names; `Daemon::kb_hook` keeps that path with the session (it crosses a
-    live upgrade in the session's image) and queues the read once the hook's signals are
-    applied. `Daemon::kb_session_changed` queues one at every turn's end as ptyro counts it
-    (`turn_ended`: this is what reads an agent whose hooks are switched off, and what writes
-    the card of an agent with no transcript) and when the process exits.
-    `Daemon::kb_catch_up` runs once the sessions are back after a start or a live upgrade:
-    every agent session whose item's cursor is not where its file ends (or that has no item),
-    and every item whose session ptyro no longer has, is queued.
-  - **`Stop` is a signal to read soon, not proof the turn is in the file.** Claude writes the
-    turn's last assistant line 14 to 17 ms after `Stop` fires **[verified 2026-11-19, 2.1.328 and
-    2.1.329, §20.1]**; Codex's rollout has it already **[verified 2026-11-19, 0.167.1]**. The
-    queue carries `(session, conversation id, last_assistant_message)`; the path is the
-    session's. A read that doesn't find
-    that reply as the file's last assistant text leaves the cursor where the complete lines end
-    and is tried again after 250 ms, then 2 s; `SessionEnd`, the process's exit and the next
-    turn's `Stop` catch whatever is still missing. A last line with no newline yet is never
-    parsed. *As built*: the reply is compared by a hash kept in memory with the last reply
-    read of that session, so the second signal of one turn (Codex's `notify` after its `Stop`)
-    finds it taken and doesn't wait. A wait is a timer that queues the session again; while it
-    runs the queue is not idle (`kb_idle`).
-  - A compaction fires no `Stop` (`PreCompact` and `PostCompact` only, which ptyro doesn't
-    install): its lines are read with the next turn, or at `SessionEnd`.
+Every Claude Code, Codex and Antigravity session that runs in ptyro is read from the agent's own
+transcript as it happens (`crates/ptyro-daemon/src/kb/sessions.rs`). Only a session of kind agent
+is read.
+
+- **When.** Four things say "read now", and all of them only queue; a session already waiting in
+  the queue is not queued twice:
+  - **the hook that ends a turn or the session.** `Adapter::hook_transcript(event, payload)`
+    says which (Claude: `Stop`, `SessionEnd`; Codex: `Stop`, and `notify`'s
+    `agent-turn-complete`, which still comes when its hooks are held for review; Antigravity:
+    `Stop`) and gives the file the hook names. `Daemon::kb_hook` keeps that path with the
+    session (it crosses a live upgrade in the session's image);
+  - **a turn's end as ptyro itself counts it**, and **the process's exit**
+    (`Daemon::kb_session_changed`): this reads an agent whose hooks are switched off, and writes
+    the card of an agent with no transcript;
+  - **the daemon's start** or a live upgrade (`Daemon::kb_catch_up`): every agent session whose
+    item's cursor is not where its file ends (or that has no item), and every item whose session
+    ptyro no longer has.
+- **`Stop` is a signal to read soon, not proof the turn is in the file.** Claude writes the
+  turn's last assistant line 14 to 17 ms after `Stop` fires **[verified 2026-11-19, 2.1.328 and
+  2.1.329, §20.1]**; Codex's rollout has it already **[verified 2026-11-19, 0.167.1]**. The job
+  carries the reply `Stop` named (`last_assistant_message`). A read that doesn't find it as the
+  file's last assistant text writes what it read, leaves the cursor where the complete lines
+  end, and is made again after 250 ms, then 2 s, on a timer and never in the hook;
+  `SessionEnd`, the process's exit and the next turn's `Stop` catch whatever is still missing. A
+  last line with no newline yet is never parsed. The reply is compared by a hash kept in memory
+  with the last reply read of that session, so the second signal of one turn (Codex's `notify`
+  after its `Stop`) finds it taken and doesn't wait. While a wait runs the queue is not idle
+  (`kb_idle`).
+- A compaction fires no `Stop` (`PreCompact` and `PostCompact` only, which ptyro doesn't
+  install): its lines are read with the next turn, or at `SessionEnd`.
 - **Where.** The hook's `transcript_path` (Claude and Codex, on `Stop`, `SessionStart` and
   `UserPromptSubmit` alike **[verified 2026-11-19, §20.1, §20.2]**; Codex's `notify` has none),
-  else the path the adapter derives (Claude: `<config dir>/projects/<cwd>/<session id>.jsonl`).
-  Only `ptyro-agents` knows a format: `Adapter::transcript(&TranscriptAt) -> Option<PathBuf>` and
-  `Adapter::read_transcript(bytes, from) -> Option<Transcript>`. The formats are §20.8's; the
-  parsers are CHAT5's import (`crates/ptyro-daemon/src/chats/import.rs` before commit `b80632f`),
-  moved to `ptyro_agents::transcript` and corrected to the fixtures.
-  - *As built*: a `TranscriptAt` is the agent's folder under the session's profile (the
-    profile's `CLAUDE_CONFIG_DIR` or `CODEX_HOME`, else the agent's default), the session's
-    working directory, the conversation's id and the hook's path. **The hook's path is taken
-    only when it is that conversation's file inside that folder** (Claude: `<id>.jsonl` under
-    `projects/`; Codex: `rollout-…-<id>.jsonl` under `sessions/` or `archived_sessions/`).
-    Else Claude's is derived, and if the working directory was another, found by its name in
-    any project folder; Codex's is the newest rollout of the thread, looked for by day,
-    newest first.
-  - A read takes at most 32 MiB; a longer file is read in several, one after another. A line
-    over 4 MiB is passed over unread.
+  else the file the adapter finds in the agent's folder under the session's profile (its
+  `CLAUDE_CONFIG_DIR` or `CODEX_HOME`, else the agent's default). **The hook's path is taken only
+  when it is that conversation's file inside that folder** (Claude: `<id>.jsonl` under
+  `projects/`; Codex: `rollout-…-<id>.jsonl` under `sessions/` or `archived_sessions/`;
+  Antigravity: `antigravity-cli/brain/<id>/.system_generated/logs/transcript_full.jsonl`): a hook
+  can't point the reader at another file. Claude's is derived from the working directory and, if
+  that was another, found by its name in any project folder; Codex's is the newest rollout of the
+  thread, looked for by day, newest first.
+- **A reader is given bytes from an offset and gives parts back** (`Adapter::read_transcript` →
+  `Transcript`: parts, the offset where the whole lines end, the conversation's id, its title, the
+  model, the files changed; `ptyro_agents::transcript`, the only code that knows a format). It
+  keeps no state: a piece read twice is the same parts, with the same anchors. A read takes at
+  most 32 MiB; a longer file is read in several, each carrying on from where the last stopped
+  whether or not it left an item (`SessionJob.from`), and a piece with more after it is never
+  skipped as too old. A line over 4 MiB is passed over unread, and one longer than a read without
+  holding it.
 - **Claude** **[the format: verified 2026-11-19, 2.1.328 and 2.1.329, §20.8]**. Only `user` and
-  `assistant` lines are read; every other type is skipped unparsed (they hold the account's
-  email, the system prompt, and the prompt a second time).
+  `assistant` lines are read; every other type is skipped unparsed: they hold the account's
+  email and the system prompt (`attachment`, `api-request-blob`), and the prompt a second time
+  (`queue-operation`, `last-prompt`).
   - `user` lines that are yours: content a string, not `isMeta`, not `isCompactSummary`, not a
     wrapped kind (`<local-command-stdout>`, `<bash-…>`, `<task-notification>`,
     `<system-reminder>`); a slash command is kept as `/name args`. Content in blocks: its
-    `text` blocks by the same rules (the words beside a pasted image **[unverified]**: CHAT5's
-    reader took them, no fixture holds one); a `tool_result` block is never read.
+    `text` blocks by the same rules (the words beside a pasted image **[unverified]**: no
+    fixture holds one); a `tool_result` block is never read.
   - `assistant` `text` blocks, and a **tool's title** for each `tool_use` (its name and its one
     telling input: a path, a command's first 200 characters, a pattern, a URL, a query). An MCP
     tool is `mcp__<server>__<tool>`. Never `thinking`, never a tool's result, and not
@@ -11030,8 +11035,7 @@ tasks of their own (§25.6.3, §25.6.4).
   - The anchor is the line's `uuid` (never repeated). Order is the file's: timestamps around a
     compaction are not in order.
   - Side chains and sub-agents' own files (`<session id>/subagents/agent-*.jsonl`, beside the
-    session) are not read: not as they happen and not by the backfill (KB1 to KB3 did not
-    build it; §25.18 has it among what comes later, with its own decision).
+    session) are not read: not as they happen and not by the backfill (§25.18).
 - **Codex** **[the format: verified 2026-11-19, 0.167.1, §20.8]**. `response_item` messages: the
   user's own (`content_item_kinds` include `user.text`) and the assistant's `output_text`. Never
   `reasoning`, never `*_output`, never Codex's own context messages (`developer`, and `user`
@@ -11040,109 +11044,150 @@ tasks of their own (§25.6.3, §25.6.4).
     `CommandExecution` (the command's first 200 characters), a `FileChange` (the paths of
     `changes`, which are also the card's changed files) or an `McpToolCall` (`server.tool` and
     its telling argument). Today's Codex makes every call through an `exec` tool whose input is a
-    JavaScript program, so the call itself names nothing. A rollout with none of those items
-    (an older Codex) gives a title per `function_call` and `custom_tool_call` instead.
-    *As built*: this is decided for each piece read (a reader at a cursor doesn't see the
-    rollout): a piece with such an item takes its titles from the items; one with none takes
-    them from its `function_call`, `custom_tool_call`, `local_shell_call` and
-    `web_search_call` lines, an `apply_patch`'s from the files its patch names, and never
-    from the `exec` wrapper. Titles read `shell: cat notes.txt`, `patch: /repo/notes.txt`,
+    JavaScript program, so the call itself names nothing. This is decided for each piece read (a
+    reader at a cursor doesn't see the rollout): a piece with none of those items (an older
+    Codex) takes its titles from its `function_call`, `custom_tool_call`, `local_shell_call` and
+    `web_search_call` lines, an `apply_patch`'s from the files its patch names, and never from
+    the `exec` wrapper. Titles read `shell: cat notes.txt`, `patch: /repo/notes.txt`,
     `ptyro.recall: retry policy`.
   - The other `event_msg` lines repeat the messages and are skipped. The anchor is the message's
     `id` (a tool's: its item's `id`; a line with none: `L<its offset in the file>`). The title
     is `session_index.jsonl`'s `thread_name`. The model is the last `turn_context`'s.
+- **Antigravity** (§8.6b has the format). A `USER_INPUT` step's request (what stands inside
+  `<USER_REQUEST>`), a `PLANNER_RESPONSE` step's text and a title for each of its tool calls;
+  never a `GENERIC` step (a tool's result).
 - **OpenCode and other agents.** No transcript is read (OpenCode: **[unverified]**, §25.18). The
-  session still gets an item with its card, from what the daemon knows.
-  - *As built*: the item is `session://<adapter>/<ptyro's session id>` (the agent's own id may
-    be learned late or never), written at each turn's end. What the daemon knows is the agent,
-    the place, the times and the turns, and the first prompt and the last reply **only where a
-    hook gives them** (neither for OpenCode today). The daemon forgets those two at a restart:
-    a later card keeps them from the card it replaces, and counts the turns since that start.
-    For an agent with a transcript whose file can't be found, the same card is written until
-    the file is; once a transcript was read into an item, the item is never made less by a
-    file that is gone (Claude removes them after 30 days).
-- **The card** is chunk 0 of every session, rebuilt at each ingest, with no model: the task (the
-  first prompt, 500 characters; `SessionInfo.task` when there is no transcript), the outcome
-  (the last assistant text, 1,000 characters; else `last_reply`), the files it changed (from
-  Claude's `Edit` and `Write` titles and Codex's `FileChange` items, at most 30, also in
-  `item.files`), then agent, model,
-  project, worktree, branch, start, end and the number of turns. A finished agent's last message
-  is usually its own summary, which is why this works without a summariser.
-  - *As built* (`ptyro_core::kb::card`; its anchor is `card`, so each piece's card stands in
-    for the one before):
-    ```
-    Task: <the first prompt, on one line>
-    Outcome: <the last assistant text, on one line>
-    Files changed: <path>, <path>
-    Agent: claude (claude-opus-5-5)
-    Project: shop, worktree fix-login, branch ptyro/fix-login
-    Started 2026-11-19 22:38 UTC, ended 2026-11-19 22:39, 3 turns
-    ```
-    A line is left out when nothing is known for it. The task and the turns come from what
-    `kb.db` holds of the session already (`KbDb::session_facts`) and the piece just read, so
-    no text waits anywhere unredacted; the outcome is the piece's last assistant text, else
-    the session's last reply as its hook gave it, else the stored one. Files also count
-    Claude's `MultiEdit` and `NotebookEdit`. A turn is a user message (a slash command is one).
-    A card over 1,500 characters is two chunks. `item.agent` is the configured agent's name
-    (`claude-work`); the URI names the adapter.
+  session still gets an item with its card, `session://<adapter>/<ptyro's session id>` (the
+  agent's own id may be learned late or never), written at each turn's end from what the daemon
+  knows: the agent, the place, the times and the turns, and the first prompt and the last reply
+  **only where a hook gives them** (neither for OpenCode today). The daemon forgets those two at
+  a restart: a later card keeps them from the card it replaces, and counts the turns since that
+  start. For an agent with a transcript whose file can't be found, the same card is written until
+  the file is; once a transcript was read into an item, the item is never made less by a file
+  that is gone (Claude removes them after 30 days).
+- **The card** is chunk 0 of every session, rebuilt at each ingest, with no model
+  (`ptyro_core::kb::card`; its anchor is `card`, so each piece's card stands in for the one
+  before). A finished agent's last message is usually its own summary, which is why this works
+  without a summariser.
+
+  ```
+  Task: <the first prompt, on one line, 500 characters>
+  Outcome: <the last assistant text, on one line, 1,000 characters>
+  Files changed: <path>, <path>
+  Agent: claude (claude-opus-5-5)
+  Project: shop, worktree fix-login, branch ptyro/fix-login
+  Started 2026-11-19 22:38 UTC, ended 2026-11-19 22:39, 3 turns
+  ```
+
+  A line is left out when nothing is known for it. The task and the turns come from what `kb.db`
+  holds of the session already (`KbDb::session_facts`) and the piece just read, so no text waits
+  anywhere unredacted; the outcome is the piece's last assistant text, else the session's last
+  reply as its hook gave it, else the stored one. The files (at most 30, also in `item.files`)
+  are those of Claude's `Edit`, `Write`, `MultiEdit` and `NotebookEdit` and Codex's `FileChange`.
+  A turn is a user message (a slash command is one). A card over 1,500 characters is two chunks.
+  `item.agent` is the configured agent's name (`claude-work`); the URI names the adapter.
 - **Identity.** One item per conversation (`session://claude/<uuid>`): a resumed conversation
   carries on in its item. **[verified 2026-11-19, §20.1, §20.2]** `claude --resume <id>` and
   `codex exec resume <id>` keep the id and append to the same file, leaving its earlier bytes as
   they were, so the cursor's offset stays good across a resume and a compaction. (Claude's
   `--fork-session` is the case with a new id and file: a new item.) `item.session` is ptyro's
   session, so a hit can offer **resume** (§25.10).
-- **Not sessions.** The backfill skips a working directory under `<data>/chat/` (old chats'
-  engines, removed 2026-12-08) or `<data>/summaries/`. (Not everything under `<data>/`:
-  worktrees are in `<data>/worktrees/`.) *As built*: only a session of kind agent is read. An
-  unrecorded session is refused by the gate and named in `kb_skipped`.
-- **Rewinds.** A transcript that shrank or was replaced (another inode) is read again from the
-  start. Chunks are matched by anchor (a message's uuid), so nothing doubles. *As built*: also
-  when the byte before the cursor is not a line's end (cut back, then grown past it). What the
-  item held of a part of the file that is gone stays in the item. **[unverified]**
-  what Claude's rewind writes: it needs the TUI, and no transcript here holds one (§20.1). Every
-  file seen only ever grew, so a rewound branch is expected to stay in the file beside the new
-  one; if so, both are kept, which a record should do.
-- **Backfill (KB3.6, built 2026-11-20; "As built" above has how).** `ptyro ingest --history` reads what the agents kept before ptyro did:
-  each profile's Claude `projects/` and Codex `sessions/` and `archived_sessions/`, and
-  Antigravity's `~/.gemini/antigravity-cli/brain/` (one per user, read as the default profile's;
-  since 2026-12-08). It says how
-  many conversations it found before it reads any (`--dry-run` stops there). An item's profile
-  is the profile whose config directory held it; its project is the registered project its
-  working directory is in, else none; its writer is `import`. Antigravity's transcript names no
-  working directory: it comes from its prompt history (`antigravity-cli/history.jsonl`,
-  `{conversationId, workspace}`; `Adapter::conversation_cwd`).
+- **Rewinds.** A transcript is read again from its start when it is shorter than its cursor,
+  another file (device and inode), or the byte before the cursor is not a line's end (cut back
+  and grown past it). Chunks are matched by anchor, so nothing doubles. What the item held of a
+  part of the file that is gone stays in the item. A file cut back to a line's end and grown past
+  the cursor between two reads is not noticed. **[unverified]** what Claude's rewind writes: it
+  needs the TUI, and no transcript here holds one (§20.1). Every file seen only ever grew, so a
+  rewound branch is expected to stay in the file beside the new one; if so, both are kept, which
+  a record should do.
+- **The history's backfill** (`ptyro ingest --history`; `kb/history.rs`) reads what the agents
+  kept before ptyro did, and what someone started by hand in a shell (it has no hooks, and ptyro
+  doesn't know its conversation): each profile's Claude `projects/` and Codex `sessions/` and
+  `archived_sessions/`, and Antigravity's `~/.gemini/antigravity-cli/brain/` (one per user, read
+  as the default profile's).
+  - **Counted before anything is read**: by file name and time alone, no file opened, each
+    conversation one of kept already (or forgotten, or private), too old (`--since`,
+    `kb.retain_days`) or new; `--dry-run` stops there. The new ones are read behind everything
+    else (`Kb.backlog`, taken only while the queue is empty), the gate asked before the file is
+    opened and again once its folder is known (the project's switch).
+  - An item's profile is the one whose config directory held it (two profiles that share a
+    directory: the first's; no secret is resolved to find them); its project is the registered
+    project its working directory is in, else none; its writer is `import`. The working directory
+    is `Transcript.cwd` (Claude's lines carry `cwd`, Codex's `session_meta` does); Antigravity's
+    transcript names none, so it comes from its prompt history
+    (`antigravity-cli/history.jsonl`; `Adapter::conversation_cwd`).
+  - A conversation that ran under `<data>/chat/` or `<data>/summaries/` (the folders of features
+    since removed) is passed over when it is read, so it is counted as new each time. (Not
+    everything under `<data>/`: worktrees are in `<data>/worktrees/`.)
+  - A file longer than one read is carried on piece by piece as `Job::Item`, and so is, at the
+    daemon's next start, an imported conversation that grew.
+  - **Unverified**: a real Claude Code's or Codex's own folders (the fixtures are real
+    transcripts; `ingest --history` was never run on a real `~/.claude`).
 
 #### 25.6.2 Chats **[removed 2026-12-08]**
 
-Chats were never copied into `kb.db`: search read `chat.db` beside it. They were removed on
-2026-12-08 (§22), so nothing in `kb.db` changed.
+Chats were never copied into `kb.db`: search read `chat.db` beside it (§22).
 
-#### 25.6.3 Projects and folders (KB3; built 2026-11-20: what differs is in §25's "As built" list)
+#### 25.6.3 Projects and folders
 
-- **Roots.** Every project in `ptyro.db` is a root by itself while `kb.projects` is on (a new
-  project becomes one when it is registered; `[knowledge] enabled = false` in its `.ptyro.toml` takes it
-  out). `ptyro ingest <path>` adds any other folder or file. A root is **the checkout at that
-  path, as it is on disk**: a project's own checkout, never its worktrees under
-  `<data>/worktrees/`, so a file is found once and not once per agent.
+`crates/ptyro-daemon/src/kb/roots.rs`, `ptyro_core::kb::file`, `ptyro-git`'s `log.rs`.
+
+- **Roots.** Every local project in `ptyro.db` is a root of kind `project` by itself while
+  `kb.projects` is on (`[knowledge] enabled = false` in its `.ptyro.toml` takes it out).
+  `Daemon::kb_roots_reconcile` makes and removes them: at the start, when the config is
+  reloaded, and when a project is added, changed or removed. A change of its pin removes the
+  root and makes it again (an unchanged item's hash would keep its old profile). `kb rm` of a
+  project's root is refused, with the ways that do take it out. `ptyro ingest <path>` adds any
+  other folder or file. A root is **the checkout at that path, as it is on disk**: a project's
+  own checkout, never its worktrees under `<data>/worktrees/`, so a file is found once and not
+  once per agent.
+- **The innermost root owns a file.** Roots may lie inside one another (`ptyro ingest ~/work`,
+  and a project in it pinned to a profile). A pass leaves alone what is inside another root or
+  inside a project that keeps itself out, so a pinned project's files are behind its profile's
+  wall whatever folder around it was ingested, and `[knowledge] enabled = false` holds there too.
 - **Which files.** In a git repository, `git ls-files -co --exclude-standard` (tracked, plus
   untracked that isn't ignored). Elsewhere, a walk that skips hidden folders and `node_modules`,
   `target`, `dist`, `build`, `vendor`, `.venv`. Then the root's `include` and `exclude` globs,
   the never list (§25.7), a binary check (a NUL in the first 8 KiB) and `kb.max_file` (1 MiB).
-  At most 50,000 files a root; past that the root says so and `--include` narrows it.
+  At most 50,000 files a root; past that the root says so and `--include` narrows it. The never
+  list is asked of a file's path inside its root, and of a root's own path when it is added
+  (`ptyro ingest ~/.ssh` is refused; so is a path in ptyro's data directory, and nothing under
+  it is ever listed). A file that is not text is passed over in silence; one that is too big, or
+  holds more than 25 credentials, is named in `ptyro kb`; each is remembered as it was (time and
+  size) and not read again until it changes. The project's own `[knowledge]` table (§25.13) is
+  read for any root that has a project, at each pass.
+- **A pass has its own task, not the ingest queue** (`Daemon::kb_roots_kick`): one root at a
+  time, listing and reading off the async threads, each file its own write. The queue is the
+  sessions': eight jobs then 50 ms would be 160 files a second, and fifty thousand files queued
+  before a session's turn would starve it. A pass that is asked for while one runs is run once
+  more after it. **Measured** (2026-11-20, a debug build, an M4 Pro): this repository's own
+  checkout, 544 files and 505 commits, in 4.4 s, into 17 MiB (16,220 pieces); 20,000 small
+  documents in 6.7 s (26 MiB); a pass over those 20,000 that finds nothing changed, 0.3 s with
+  the command's own start; removing that root, 8 s.
+- **Resumed, not restarted.** A root is `syncing` in `kb.db` from the moment it is added and
+  while a pass writes; the daemon's start asks at once for a pass over every root that is
+  `syncing` or was never read, and a file whose cursor is its item's is not read again. The
+  cursor also says how it was read (comments, code), so switching `kb.code` on reads every
+  source file again.
+- **No watcher on a root**: a recursive watch of fifty thousand files costs a Linux machine its
+  inotify watches. The stat pass at a turn's end is what makes an agent's new document
+  findable. Only the notes folder is watched.
+- **A file's item** is `file://<absolute path>`; `title` and `rel` are its path inside the root.
 - **Four things are made of a file**, each a tier with its own switch:
 
   | Tier | Chunks | Default | Searched by |
   |---|---|---|---|
-  | **Paths** | one `path` chunk per file: the path inside the root, then its name's parts (`RateLimiter.ts` also gives `rate limiter`) | on, always | words |
+  | **Paths** | one `path` chunk per file: the path inside the root, then its name's words when they differ (`RateLimiter.ts` also gives `rate limiter`, `HTTPServer` `http server`) | on, always | words |
   | **Documents** | `text` chunks of `.md .mdx .markdown .txt .rst .adoc .org` and extensionless `README`, `CHANGELOG`, `NOTES`, `TODO`: split at headings, each chunk under its heading path | on | words and meaning |
   | **Comments** | `comment` chunks of source files | on (`kb.comments`) | words and meaning |
   | **Code** | `code` chunks: windows of 60 lines | **off** (`kb.code`, `ingest --code`) | words only |
 
-- **Comments, by simple rules** (`ptyro_core::kb::comments`, **built and measured in KB0.4,
-  2026-11-19**; `make spike-kb-comments` runs it over any folder). No parser per language: a
+  A source file is one the comment table knows: `data.json` is its path alone, with code on too.
+- **Comments, by simple rules** (`ptyro_core::kb::comments`, **measured 2026-11-19**;
+  `make spike-kb-comments` runs it over any folder). No parser per language: a
   table from a file's name to its language's comment marks, and one pass over the lines (linear:
   10 MB in about a second in a debug build, whatever is in it).
-  - **The table, as built.** `//` and `/* */`: C, C++, Objective-C, Go, Java, JavaScript and
+  - **The table.** `//` and `/* */`: C, C++, Objective-C, Go, Java, JavaScript and
     TypeScript (with `.mjs .cjs .jsx .tsx .mts .cts`), C#, Zig, Groovy, Gradle, Protobuf, SCSS,
     Less, JSONC, GLSL, Verilog; the same with blocks that nest: Rust, Swift, Kotlin, Scala,
     Dart, D. `/* */` alone: CSS. `#`: shells, YAML, TOML, Make, CMake, Docker, Elixir, R, Perl,
@@ -11170,16 +11215,15 @@ Chats were never copied into `kb.db`: search read `chat.db` beside it. They were
     `heading`, and `anchor` is its lines (`L120-L161`): the first line of code after it, or for
     a docstring the `def` or `class` line above it. A comment followed by a blank line and then
     another comment has none.
-  - **Four rules drop a block**, in this order (the thresholds were SPEC's first guesses,
-    changed by what the survey below showed):
+  - **Four rules drop a block**, in this order (their thresholds come from the survey below):
     1. **A tool's directive**: every line starts as one (`eslint-…`, `@ts-…`, `noqa`,
        `type: ignore`, `go:build` and Go's other `go:x`, `+build`, `shellcheck …`, `NOLINT…`,
-       `-*- … -*-`, `<reference …>`, `clang-format off`…). *New*: these were 1.9% of Go's blocks.
+       `-*- … -*-`, `<reference …>`, `clang-format off`…). These are 1.9% of Go's blocks.
     2. **A licence header**: the block starts before the file's first line of code and names
        one (`copyright`, `SPDX-License`, `licensed under`, `all rights reserved`, `permission is
-       hereby granted`, `governed by a`, `public license`…). *Changed*: the word "licence" alone
-       dropped the opening comments of files that are about licences (3 in this repository);
-       and every block before the first line of code is looked at, not the first alone.
+       hereby granted`, `governed by a`, `public license`…). The word "licence" alone is not
+       enough: it dropped the opening comments of files that are about licences (3 in this
+       repository). Every block before the first line of code is looked at, not the first alone.
     3. **Code switched off**: more than half of the lines at the comment's margin read as code.
        A line reads as code when it ends in `{` or `}`; ends in `;` and holds a call or an
        operator and fewer than four plain words; ends in `)` or `]` and *starts* as code does
@@ -11187,14 +11231,14 @@ Chats were never copied into `kb.db`: search read `chat.db` beside it. They were
        word, then a flag, a path or a variable). What is between backticks is not looked at,
        lines further in than the margin and lines between ``` fences are examples and are not
        judged, and a documentation comment (`///`, `//!`, `/** */`, a docstring) is never code
-       switched off. *Changed*: "half its lines ending in `;`, `{`, `}` or `)`" dropped prose,
+       switched off. (Rejected: "half its lines ending in `;`, `{`, `}` or `)`" dropped prose,
        not code: in this repository 10 of its 12 catches were sentences that end in a
        semicolon or a bracket, and in Go and Python it dropped comments that end by naming a
-       call ("Handle len(slice)").
+       call, "Handle len(slice)".)
     4. **Too short**: fewer than three words or fewer than 12 letters in them; a word all in
-       capitals is a label and is not counted. *Changed* from 20 characters: that dropped
-       one-line documentation that says something ("Rename a workspace", on the command it
-       documents). A script that writes no spaces counts a word for every two characters.
+       capitals is a label and is not counted. (Twenty characters was too many: it dropped
+       one-line documentation that says something, "Rename a workspace" on the command it
+       documents.) A script that writes no spaces counts a word for every two characters.
   - **What it keeps and drops, measured** (2026-11-19, on this machine; blocks, and the share of
     all comment lines that are trailing comments and so never read):
 
@@ -11220,21 +11264,28 @@ Chats were never copied into `kb.db`: search read `chat.db` beside it. They were
     survey): a `#` line inside a shell here-document is taken for a comment; JSX's
     `{/* … */}` and Elixir's `@doc """…"""` are not; nor are files of languages the table
     lacks (`.bat`, `.vim`, assembly).
-  - KB3 **stores a block that another file of the root holds only once** (it is the largest
-    source of noise that was found; built, "As built" above), and may skip generated files
-    (**not built in KB3**: nothing marks a file as generated; `--exclude`, the project's
-    `[knowledge] exclude` and `kb.exclude` are how one is kept out). A real parser can replace the table without changing the schema.
-- **Commits** (`kb.commits`, on): in a git root, the default branch's history, newest 5,000 at
-  first and only the new ones after (`root.head`). One item a commit: a `message` chunk (subject
-  and body, words and meaning) and a `path` chunk (the files it changed, at most 50, words). Its
-  time is the commit's. Through `ptyro-git`, with the git CLI as everywhere (§10.2).
+  - **A block that another file of the root holds is stored once** (it is the largest source of
+    noise that was found; `Roots.repeats`: the block's hash and the file that holds it, in
+    memory). It is exact for a pass that reads the whole root and approximate after a restart (a
+    file read again then keeps its blocks). Generated files are not skipped: nothing marks a file
+    as generated; `--exclude`, the project's `[knowledge] exclude` and `kb.exclude` are how one is
+    kept out. A real parser can replace the table without changing the schema.
+- **Commits** (`kb.commits`, on): in a git root, the default branch's history when that is a
+  commit here, else what is checked out: newest 5,000 at first and only the new ones after. One
+  item a commit, `commit://<root id>/<sha>`: a `message` chunk (subject and body, words and
+  meaning) and a `path` chunk (the files it changed, at most 50, words). Its time is the
+  commit's. Merges are left out (`--no-merges`: they say nothing of their own). `root.head` is
+  written when the pass ends, so an interrupted first pass plans its commits again and writes
+  none twice; a head that is no longer a commit (a rewritten history) reads the newest 5,000
+  again. Commits switched off: their items go. Through `ptyro-git`, with the git CLI as
+  everywhere (§10.2).
 - **Staying current.** A root is re-read at daemon start (after a minute, so start stays fast),
   every `kb.sync_every` (1 h), on `ptyro kb sync`, and **when an agent's turn ends in that
   project** (at most once in 5 minutes), which is how a document an agent just wrote becomes
   findable. A pass stats every file and reads only those whose size or time changed, then
   compares hashes. A file that is gone loses its item. A root whose path is gone becomes
   `missing` and keeps its items until it is back or removed. `--once` reads now and never again.
-- **Dated by the last commit** (KB6.6, R-KB-18; built 2026-12-14). In a git root, a file's
+- **Dated by the last commit** (KB6.6, R-KB-18). In a git root, a file's
   item is dated by the last commit of what is checked out that changed it: one `git log
   --no-merges --relative --name-only` over the newest 5,000 commits
   (`ptyro_git::Git::file_dates`), path → time, newest first, run again only when `HEAD` moved
@@ -11249,8 +11300,8 @@ Chats were never copied into `kb.db`: search read `chat.db` beside it. They were
   the day it was read. A file dated anew with the same text has its pieces and their vectors'
   copy dated anew with it, so `since:`/`before:` (which go by a piece's date) agree with the
   item's (*review*).
-- **Read on its default branch only** (KB6.4, R-KB-16, `kb.default_branch_only`, on; built
-  2026-12-14; owner, 2026-12-14: unpushed commits are fine, no "level with origin"). A pass
+- **Read on its default branch only** (KB6.4, R-KB-16, `kb.default_branch_only`, on; owner,
+  2026-12-14: unpushed commits are fine, no "level with origin"). A pass
   over a git root looks at the branch its checkout is on and the default one
   (`Git::default_branch`: `origin/HEAD`, else `main`/`master`, else the current branch). Where
   the remote never said its `HEAD` (`Git::told_default_branch` is none), the note says the
@@ -11265,7 +11316,7 @@ Chats were never copied into `kb.db`: search read `chat.db` beside it. They were
   pass on the default branch, whatever the setting. A root an older ptyro read whole (a file
   item whose cursor has no date) counts as read there: off it, its text is kept, never cut down
   to names, and `branch_read_ms` takes its last pass's time (*review*).
-- **A removal that waits** (KB6.7, R-KB-19; built 2026-12-14). A pass that would delete more
+- **A removal that waits** (KB6.7, R-KB-19). A pass that would delete more
   than 50 files' items of a root (`WAIT_OVER`), and more than a quarter of them, deletes none
   of those whose file is **gone from the disk** (what your rules or a project's own file now
   leave out, and all of a project that keeps itself out, goes at once: *review*),
@@ -11285,7 +11336,14 @@ Chats were never copied into `kb.db`: search read `chat.db` beside it. They were
   end, a placement, a confirmation) reads and writes it in one step (`KbDb::update_root`), so
   none is lost to another made meanwhile (*review*). A root of a kind a newer ptyro made reads
   as `RootKind::Other`: listed, never read or written.
-- **Not in KB3:** web pages, PDFs, Office files, images (§25.18).
+- **`KbIngest` asks nothing**: reading deletes nothing and `kb rm` undoes it. It answers with the
+  root and a plan (files, documents, source files, which tiers, whether commits, the cap) and the
+  pass runs after; the command waits for it by asking `KbRoots`, which carries `progress`.
+  **`KbRemove` asks** (`needs_confirmation`) and removes in the background, in batches.
+- **Roots, ingest, removal and the backfill are refused from inside an agent's session** (it
+  could read another profile's folder in for everyone); `KbRoots` there lists what its profile
+  may see.
+- **Not read:** web pages, PDFs, Office files, images (§25.18).
 
 #### 25.6.4 Notes (KB2; built 2026-11-20: what differs is in §25's "As built" list)
 
