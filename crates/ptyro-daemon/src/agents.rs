@@ -830,7 +830,10 @@ impl Daemon {
                 m.last_prompt_ms = Some(started);
             }
         }
-        s.record_event("prompt", serde_json::json!({ "chars": text.chars().count() }));
+        s.record_event(
+            "prompt",
+            serde_json::json!({ "chars": text.chars().count(), "draft": !enter }),
+        );
         let _ = self.events.send(DomainEvent::SessionUpdated { info: self.info(s) });
         if enter && !text.is_empty() && !text.contains('\n') {
             self.check_taken(s, text);
@@ -976,8 +979,9 @@ impl Daemon {
         }
     }
 
-    /// Type `prompt` into the agent once it's ready (SPEC §8.2).
-    pub(crate) fn deliver_prompt(self: &Arc<Self>, s: Arc<Session>, prompt: String) {
+    /// Type `prompt` into the agent once it's ready (SPEC §8.2). `enter` false: a draft, typed
+    /// and left in the input box (no Enter, no turn, nothing to confirm); the person finishes it.
+    pub(crate) fn deliver_prompt(self: &Arc<Self>, s: Arc<Session>, prompt: String, enter: bool) {
         let me = Arc::clone(self);
         s.meta.lock().unwrap_or_else(std::sync::PoisonError::into_inner).prompt_pending = true;
         tokio::spawn(async move {
@@ -991,7 +995,9 @@ impl Daemon {
                 }
                 let r = me.readiness(&s);
                 if r == Readiness::Ready {
-                    me.type_prompt(&s, &prompt, true).await;
+                    // A draft's trailing newline would only leave an empty line in the box.
+                    let text = if enter { prompt.as_str() } else { prompt.trim_end() };
+                    me.type_prompt(&s, text, enter).await;
                     return;
                 }
                 // Waiting on a dialog is fine (the user may answer it); give up only on silence.
@@ -1107,6 +1113,7 @@ impl Daemon {
                     name: m.place.agent.clone().unwrap_or(adapter),
                     resume: Some(conv),
                     prompt: None,
+                    draft: false,
                     command: None,
                 }),
             })

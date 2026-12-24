@@ -33,7 +33,7 @@ pub struct Version {
 }
 
 /// This build's protocol version. A different `major` is rejected (SPEC §6.3).
-pub const PROTO: Version = Version { major: 1, minor: 69 };
+pub const PROTO: Version = Version { major: 1, minor: 70 };
 
 /// Requests an older ptyro answered and this one no longer has (the pare-down, 2026-11-17;
 /// chats, 2026-12-08): the request's `t`, what went, and when. A client that still sends one is
@@ -523,8 +523,13 @@ pub enum Request {
         token: Option<String>,
         #[serde(default)]
         force: bool,
+        /// The id of the device that claim made there (1.70, MM1.D): `MachineRemove` revokes
+        /// it over the link while the link is up.
+        #[serde(default)]
+        device: Option<String>,
     },
-    /// Stop mirroring it (its token is deleted here; revoke it there too). Replies `Done`.
+    /// Stop mirroring it (its token is deleted here, and its device there revoked over the
+    /// link while it is up, 1.70; else revoke it there too). Replies `Done`.
     MachineRemove {
         name: String,
     },
@@ -1578,6 +1583,10 @@ pub enum Reply {
         /// A new session is private unless the person says otherwise (`kb.private`; 1.55).
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         private: bool,
+        /// A task typed to start a session is left in the agent's input box, not sent
+        /// (`ui.first_prompt = "draft"`): the new-task form's default. An older daemon omits it.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        draft: bool,
     },
     /// How the web app's server is, and what a change did (`Request::Web`).
     Web {

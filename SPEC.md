@@ -1205,6 +1205,13 @@ How the wire stays compatible both ways, with nothing kept for the dead fields:
   v0.0.10 becomes "the scratchpad's editor" and still shows the old project file; quit it
   (`:q`) and the next `C-q ;` starts the global one.
 
+**[built 2026-12-18] Protocol 1.71** (additive; the first prompt as a draft): `SpawnSpec.draft?` and `WorktreeSpec.draft?` (type the first prompt without Enter, §8.2), and `Reply::Agents.draft` (the setting `ui.first_prompt`, so a client starts its sheet on it).
+**[built 2026-12-18] Protocol 1.70** (additive; MM1.D): `MachineAdd.device?` (the id of the device
+a claim made on the other machine, from `POST /api/pair`'s reply), kept in the machine's record so
+`MachineRemove` can send `DeviceRevoke` over the link while it is up (§16.4b). An older daemon
+ignores the field; an older client never sends it, so the machine keeps no id and `machine rm`
+says how to revoke it by hand.
+
 **[built 2026-12-14] Protocol 1.69** (additive; KB6: the Library's lens, GitHub accounts,
 cloning one's repository, whose a root is, and a removal that waits). Four parts:
 
@@ -2071,6 +2078,20 @@ Verified against Claude Code **2.1.304** (§20).
     encoded for keyboard modes it hasn't turned on (lost once in two tries on Windows). Its input
     box must be on screen too: the `❯` (or old `│ >`) line right under a rule, so the `❯`
     prompts of the conversation above it don't count, and a dialog counts only below the last box.
+  - **[2026-12-18] A draft is typed, never sent** (`SpawnSpec.draft`, `ptyro new --draft`, `[ui]
+    first_prompt = "draft"`, the default for what a person types in the task box, the form or
+    the web's new-task sheet). The daemon waits for the same readiness as for a send, then types
+    the text without Enter (several lines as one bracketed paste; a trailing newline dropped) and
+    leaves it editable in the agent's box. `prompt_pending` clears and a `prompt` event says
+    `draft: true`, but no `last_prompt_ms` is set, no turn counts, nothing is watched for
+    confirmation (`check_taken` runs only for a send), and the status stays what the agent says
+    (idle). The person's own Enter submits it like any prompt (the agent's `UserPromptSubmit`
+    sets `task` then). A resume or restart never types it again (its launch carries no
+    prompt), so a draft not sent is gone once the agent exits. The session's name, title and a
+    new worktree's name still come from the text. `ptyro new --prompt` still sends, and so
+    does everything a program starts (MCP and orchestration spawns, `--wait` flows); `--draft`
+    is how a script asks for the other. Reply `Agents` says which the person's setting is
+    (`draft`, additive), so the web's sheet starts on it.
   - **[WIN8]** After typing, ptyro watches the input box (`pending_input`): while this very prompt
     still sits there unsent and the agent waits for input (idle, done, or not yet said), it
     presses Enter again, twice at most within ~10 s; never while working (that Enter would be lost
@@ -3655,7 +3676,11 @@ learning anything up front.
   knowledge base's titles (§25.15).
 - **`n` asks what to do** (UX1.9). One box, "What should it do?", with a preview under it:
   `→ fix-flaky-test · claude · new worktree in myrepo`. ⏎ starts the default agent on it in a
-  new worktree named after it (here, with no project), the prompt also its title. Tab edits the
+  new worktree named after it (here, with no project), the prompt also its title. What it does
+  with the text is `[ui] first_prompt` (2026-12-18, the owner found auto-sending never gave an
+  agent enough to go on): `draft`, the default, types it into the agent's input box without
+  Enter and puts you in that pane to add detail and press Enter yourself; `send` sends it as
+  before (§8.2). Tab edits the
   name, which starts from the suggestion and stops following the prompt; a bad name says why and
   ⏎ waits. `C-o` opens the full wizard (agent, then where) with the prompt carried along. An
   empty ⏎ is the old `n ⏎ ⏎`: the default agent in a new worktree with a random name.
@@ -4170,10 +4195,18 @@ holding every option of the matching CLI command (§1.3, "Creating shows every o
 - **Where.** `+ new workspace` (name, profile (the one named like it chosen) or
   `+ new profile…`, which makes it and comes back to this form, notifications);
   `profile.new` (name, label, colour, each agent's directory to adopt, git identity, SSH
-  key, matching remotes, then a login); the task box's `C-o` and `N` (task, agent, shell or
+  key, matching remotes, then a login); the task box's `C-o` and `N` (task, prompt (typed in its
+  box, or sent: `[ui] first_prompt` is the default; `--draft`), agent, shell or
   command, profile, where, start from, base, name, title, setup,
   fetch, private (§25.7a)); `project.add` and `project.workspaces`; `shells.command`;
   `remote.pair`, `machine.add`, `machine.pair`.
+- **"Where" is ordered by the fewest keys (2026-12-18).** With a project, or a worktree of one,
+  in context: its main checkout first and chosen (`⏎` runs in the checkout you are in; the task
+  box's own `⏎` still makes a new worktree named after the task), then the worktree in context
+  and the project's others, then "a new worktree of <project>"; every other project the same
+  way (checkout, worktrees, a new one); "here" last. `N` (a free name already in the form)
+  still starts on the new worktree. The wizard's "where" step (`open_targets`) and the web's
+  sheet (`placeOptions`) use the same order; with no project in context, here is the default.
 - **Quick creates stay quick.** `n` ⏎ (the task box), `C-q C-c` (a shell, at once) and
   `Alt-N` keep their one-key paths; their form is one key away (`C-o`, `shells.command`).
 - **A project in several workspaces** shows under each in the sidebar; a session is listed
@@ -4271,7 +4304,7 @@ also takes `--title`);
 ptyro                                  # TUI
 ptyro attach [<session>] [--raw] [--view-only] [--workspace <ws>]
 ptyro new [--agent <a>[@<profile>]] [--profile <pr>] [--project <p>] [--wt <name>|--new-wt [<name>]|--here|--cwd <dir>]
-          [--name <n>] [--prompt <text>|--prompt-file <f>] [--detach] [--override-pin] [-- <args…>]
+          [--name <n>] [--prompt <text>|--prompt-file <f>] [--draft] [--detach] [--override-pin] [-- <args…>]
 ptyro ls [--status live|active|exited|dormant|<agent status>] [--project <p>] [--machine <m>] [--profile <pr>] [--all] [--json]   # §2.3's words; --machine/--profile §11.2k
 ptyro status [<session>] [--explain] [--json]
 ptyro send <session…> <text> [--no-enter] [--raw] [--wait-ready]
@@ -4356,7 +4389,9 @@ and then removes the session unless `--keep` (changed 2026-11-09: `kill` is SIGK
     2026-11-17).
 - **Hidden:** `hook` and `statusline-relay`. They run before any tokio runtime starts.
 - **`new`** gains `--prompt TEXT|@snippet` and `--prompt-file F`. The prompt is delivered once
-  the agent is ready (§8.2), and `@name` comes from the project's `[prompts]`.
+  the agent is ready (§8.2), and `@name` comes from the project's `[prompts]`. `--draft`
+  (also `wt new --draft`, 2026-12-18) types it into the agent's input box without Enter,
+  for you to finish; `ptyro "a task"` (UX1.9) follows `[ui] first_prompt`, as the task box does.
 - **`send --raw`** writes bytes as-is (no paste brackets, no Enter).
 - **`daemon stop`** returns only once the daemon's lock is released (its pid can linger as a
   zombie).
@@ -5355,7 +5390,8 @@ is "the web is up when the daemon is".
   you (the name is `https://<name>.<tailnet>.ts.net:<port>` with ptyro's certificate, trusted
   once; `ptyro uninstall` still switches off a `tailscale serve` mapping to our port that an
   older ptyro made), and there is no plain-HTTP or trusted-proxy mode (so no `X-Forwarded-For`
-  handling). The one exception is not a setting: `ptyro serve --loopback-http` (or
+  handling, 2026-10-28; since 2026-12-18 a request from loopback is counted against its
+  `X-Forwarded-For`'s last entry, §16.4b). The one exception is not a setting: `ptyro serve --loopback-http` (or
   `PTYRO_LOOPBACK_HTTP=1`, which the daemon's child inherits) speaks plain HTTP on 127.0.0.1
   for the tests (a browser counts loopback as secure); it refuses any `access`
   but `localhost`.
@@ -5910,12 +5946,13 @@ host name; set `[daemon] machine_name` for a name other than the macOS ComputerN
 changed name up when it next checks the manifest; iOS keeps what was installed. The name is read at connect: a changed `machine_name` shows after
 the next reconnect.
 
-### 16.4b Many machines: workspaces on other machines **[decided 2026-10-27 (owner, ROADMAP MM1.0); built MM1.B]**
+### 16.4b Many machines: workspaces on other machines **[decided 2026-10-27 (owner, ROADMAP MM1.0); built MM1.B; MM1.A and MM1.D built 2026-12-18]**
 
 One sidebar, one phone app, every laptop's agents. A daemon **links** to the daemons of other
 machines and **mirrors** their workspaces next to its own; every client of it (TUI, CLI, `serve`
 and so the web app) sees one daemon. RESEARCH R-REM-13; the alternative (R-REM-12, the PWA
-holding several machines) was not chosen.
+holding several machines) was not chosen as *the* design, and is built as the part of it that
+MM1.B can't give (below, "A page that talks to other machines itself").
 
 **Decided by the owner:**
 - **Symmetric.** Each machine links the others; the phone is paired with each. Whichever is awake
@@ -5930,6 +5967,8 @@ holding several machines) was not chosen.
   device with `full` scope) or `ssh://` (`ptyro proxy`, §16.2). Adding a machine asks which and
   checks the link before saving it.
 - **Full scope** between linked machines; revoking the token (or removing the machine) cuts it.
+  *A machine scope without `DevicePair`/`DeviceRevoke` stays an open owner decision (MM1.D, asked
+  2026-12-18): until the owner says so a machine link is `full`, as written here.*
 - **Same version.** A link to a daemon of another version stays down and says what to do and
   where: `laptop2 runs ptyro 0.0.11, this is 0.0.12: run \`ptyro daemon upgrade\` on laptop2 (after
   updating ptyro there)` (the older side is named); the TUI and web offer it as the fix, a toast
@@ -6000,8 +6039,12 @@ holding several machines) was not chosen.
   or that `devices revoke` would read as another device's id (a hex suffix), is numbered instead.
 - **A refused token** (`unauthorized` from the other daemon: revoked there, or replaced) leaves the
   link offline with the fix to pair again, not "is it awake?".
-- **What stays:** `machine rm` deletes the token here and says how to revoke its device there
-  (`ptyro devices revoke ME` on it); until then it stays listed there, never seen again. A token
+- **`machine rm` revokes its own device there** (MM1.D, protocol 1.70): `MachineAdd.device` is the
+  id the claim made (`POST /api/pair`'s `device.id`; `MachineRecord.device`), and while the link is
+  up `MachineRemove` sends `DeviceRevoke{id}` over it (5 s, best effort) before it deletes the token,
+  so re-pairing doesn't leave a stale `bear` beside `bear-2`. A link that was down, an ssh machine
+  (nothing was claimed) and a machine added before 1.70 (no id kept) leave the device there:
+  `machine rm` says how to revoke it (`ptyro devices revoke ME` on it). A token
   left under a temporary name (`.adding-*`) by an add the daemon never finished is deleted at
   start.
 - **Same version** is checked against `Welcome.daemon_version`; a mismatch leaves the link down
@@ -6049,6 +6092,97 @@ holding several machines) was not chosen.
   but its screens are only what a client already had (none is kept by the daemon); the wizard
   offers this machine's
   agents and editors in a remote workspace too.
+
+**[built MM1.A, 2026-12-18; protocol unchanged] A page that talks to other machines itself**
+(R-REM-12). How it relates to MM1.B: the web app already sees a linked machine's workspaces through
+its one daemon, so the *workspaces* half of MM1.A (one list of every machine's agents) is MM1.B's,
+and is not built twice: it needs the daemons linked, and when the machine that serves the page
+sleeps, the page loses all of them. What MM1.B can't give, and this does: the page keeps a list of
+machines of its own (`web/src/peers.ts`, `peerkit.ts`), each an address and a device token, paired
+from the page, and talks to each over its own WebSocket, so either laptop asleep leaves the other
+reachable, with no daemon link between them (ssh isn't needed, nor a `machine pair`).
+- **Pairing.** More → Machines → *Pair with another machine's app*: paste the link `ptyro pair`
+  printed there (`https://HOST:PORT/#pair=ptp_…`: the origin and the one-time code; a bare code says
+  nothing of where). The page asks its own server (host op `web.peer.add`, `full` only) to allow that
+  origin in its policy, keeps the code, and reloads once (a page's policy is read once, so the
+  reload is what makes the new connection legal; the service worker is network-first, so the
+  new policy is what loads); then the page claims the code at the other machine
+  (`POST /api/pair`, cross-origin) and keeps `{id, name, url, token, device}` in IndexedDB (`kv`
+  key `peers`; the token sits only with its machine, never in a request to another). A failed claim
+  takes the origin out of the policy again. The name is what the machine calls itself (its
+  welcome), numbered when taken.
+- **Showing a machine.** A switcher over the session list (one chip per machine, `⚠N` waiting, a
+  badge when it is offline, or its pairing was revoked); the one picked is **the machine shown**: the
+  page reloads onto it (`localStorage` `ptyro.active`), and `conn.ts` aims its WebSocket, `/api/host`
+  and every request at that machine with *its* token and scope (`can()` follows). The machine's name
+  is in the title, the header, the favicon dot as ever. Everything the app does is then that
+  machine's: sessions, terminals, projects, settings. A reload instead of swapping state in place is
+  deliberate: no stale session, screen or project of the other machine can survive it.
+- **One merged list.** Every machine but the one shown has a watcher (a `Conn` of its own with the
+  `list` and the events), whether the page is at its home or on a peer (home is watched with the
+  page's own token). The session list is one list in the list's order, **who needs you first,
+  whichever machine** (`mergeOrder`: status rank, then this machine, then the others in the order
+  they were paired, then the name), under the same `all/running/active` filter and the search box;
+  every row of another machine has its machine chip (`● laptop2`, its colour), and a blocked one has
+  Allow / Deny that answer over its watcher (when its device may approve); a tap on any other row
+  shows its machine on that session. An offline machine's rows go (nothing is kept, there is no
+  last known: it says offline on its chip). The tab and the title count only the machine shown.
+- **The server's part** (`serve.rs`; all of it applies to MM1.A's pages and to nothing else):
+  - *Page policy.* `connect-src 'self'` becomes `'self'` plus, for each machine the page was told
+    about, its origin and the matching `ws(s)` one: only those, each an origin that passed
+    `norm_origin` (`https`, or `http` to loopback and Tailscale addresses as `machine add`; no user,
+    path, query, quote, `;`, space or `*`; lowercase, default port dropped, as a browser writes an
+    `Origin`), at most 32. They are `web-peers.json` in the data directory (no secret in it),
+    changed only by `web.peer.add` / `web.peer.remove` (a `full` device; the daemon decides) and
+    emitted on every response.
+  - *Who may use a server from another page.* The CSRF defence (`origin_ok`) stands: a request
+    whose `Origin` isn't the server's own is refused (403) **unless** it is a page whose origin
+    *claimed a code of this server* (`pages` in the same file: the origin and the device that claim
+    made). Such a page may open `/ws` and call `/api/request` and `/api/host` (with the CORS
+    answer naming that one origin and `Vary: Origin`; no cookies, so no credentials mode), and the
+    entry goes when that device is revoked or removed (looked at every 15 s, and before every
+    cross-origin decision; asked of the daemon, and nothing is dropped when it doesn't answer), or
+    by `web.page.remove`. At most 32. The one request any page may make is the claim itself
+    (`POST /api/pair` and its preflight): the code is the secret (one use, 10 minutes, 256 bits),
+    and a wrong code counts toward the lockout like anywhere else. An `Origin` that isn't an origin
+    (`null`, a sandboxed page) never gets anything.
+  - *What this does not open.* No token is shared: a page holds one per machine and sends it only
+    to that machine; a hostile page has none, so being allowed an origin gives a stranger nothing
+    but the login prompt it always had. A machine learns of a page only by a claim of its own
+    code, and the page's own server (`full`) decides which machines it may reach, so a script in the
+    page can't add a destination by itself (the policy is the server's, per load).
+  - *Plain HTTP* (`http://127.0.0.1…`, a Tailscale address) is for peers on this computer and the
+    tailnet; a page served over `https` can't reach an `http` address (the browser forbids it), and
+    the form says so.
+- **Push stays per page.** A browser keeps one push subscription per service worker and key, so
+  the phone's notifications come from the machine that serves the page (the one `push_key` it
+  subscribes with); showing a peer leaves that subscription alone (`syncPush` and *Turn on
+  notifications* say which machine they belong to). The other machines' waiting sessions reach the
+  phone through the merged list while the app is open, and through MM1.B's relay (§16.4b) when the
+  machines are linked, which a phone that wants every machine pushed should also do. (One
+  subscription *per machine* needs a push service key per machine and a browser that holds several
+  for one origin, which none does; not built.)
+- **Removing** a machine (`⋯` → Remove) revokes the device the pairing made there while it answers
+  (`device_revoke` over its watcher), forgets the token and takes the origin out of the page's
+  policy. The page that was showing it returns to this machine.
+- **Parity.** Web only, as decided (ROADMAP MM1.A): the TUI and the CLI reach other machines through
+  the daemon's links (MM1.B), which gives the same one list. It adds no CLI command, so
+  `docs/parity.md` has no row for it beyond `machine add`'s web cell. Tests: `web/test/peers.mjs`
+  (addresses, links, names, the list's order), `crates/ptyro/tests/mm1_web.rs` (two `ptyro serve`
+  processes: the claim, the origin check, revocation, the policy; the lockout) and the browser
+  scenario `machines` in `web/test/e2e.mjs` (two daemons: pair, merged list, switch, remove).
+- **Behind a reverse proxy on this computer** (MM1.D). `ptyro serve` is its own HTTPS server and
+  needs no proxy, but one on loopback (Caddy, nginx) made every client one address, with one shared
+  lockout and one open-connection budget. A request from a loopback address that carries
+  `X-Forwarded-For` is now counted (login lockout, logins in flight, the audit `via` as
+  `ws:CLIENT (proxy 127.0.0.1:PORT)`) against **the last entry**, the one the proxy itself
+  appended; earlier entries are the client's to write and are never believed, nor is the header
+  from any other address, so a client can't choose whose lockout it counts against. A header that
+  isn't an address is ignored. The open-connection cap per address still sees the proxy
+  (`MAX_PER_PROXY`). The proxy must append (the default of Caddy's and nginx's
+  `$proxy_add_x_forwarded_for`) and must itself be the only thing that reaches this port from
+  this computer (anything else on it can write the header, but the OS user is the boundary there,
+  §17).
 
 ### 16.5 E2E relay (much later)
 
@@ -6448,7 +6582,7 @@ learn something the hard way.
   `PTYRO_SOCKET`) lists `mcp__ptyro__recall` and `mcp__ptyro__recall_read`; **`--allowedTools
   mcp__ptyro__recall,mcp__ptyro__recall_read` as one comma-separated word** lets `recall` run
   with no permission request; the fenced answer reached the model (it gave the kept session's
-  address back). Not run: an interactive session, a resume with these flags (below: a resume
+  address back). Interactive session: see KB0.3 below. Not run: a resume with these flags (below: a resume
   needs both again), and a second `--mcp-config` or `--allowedTools` of the user's own beside
   ptyro's **[unverified]**.
 - **[verified 2026-11-19, 2.1.328 and 2.1.329; `make verify-kb`] MCP tools in a session (KB0.3).**
@@ -6457,8 +6591,15 @@ learn something the hard way.
     `.mcp.json` server stayed; the account's claude.ai connectors connect a moment later and are
     not yet in `init.mcp_servers`). The tools are named `mcp__ptyro__recall`,
     `mcp__ptyro__recall_read`, `mcp__ptyro__remember`. `--mcp-config` and `--allowedTools` are
-    session flags in `--help`, not print-mode ones **[help; an interactive session was not
-    driven]**.
+    session flags in `--help`, not print-mode ones. **[verified 2026-12-18, 2.1.352; `make
+    verify-kb`, `spike_claude_tui`] In the interactive TUI too** (driven through a pty, `--model
+    haiku --permission-mode default`; the user's own mode may be `auto`, which would hide a
+    prompt): the stand-in server starts and its tools are listed, `recall` is called with no
+    permission prompt under `--allowedTools`, the project's `Bash(cat:*)` rule and its
+    `.mcp.json` server still apply, and the control, the same call without `--allowedTools`,
+    does show the permission prompt. The ready screen is the `❯` line; the folder-trust
+    dialog is answered with Enter. A pty write to a TUI that has stopped reading blocks: set the
+    descriptor non-blocking.
   - Claude first sends `server/discover` (MCP `2026-07-28`) and falls back to `initialize`
     (`2025-11-25`) when that is answered with an error: `ptyro mcp` must answer an unknown method
     with an error, not silence.
@@ -11594,8 +11735,8 @@ One search, used by `ptyro recall`, the Library, the web and the agents' `recall
     title, date, project, who wrote it) and its snippet; `recall_read`'s first line is the
     provenance, and the piece asked for is marked `▶`.
 - **How each agent is given them.**
-  - **Claude** **[verified 2026-11-19, 2.1.328 and 2.1.329, §20.1; an interactive session was
-    not driven, the flags are session flags in `--help`]:** `--mcp-config
+  - **Claude** **[verified 2026-11-19, 2.1.328 and 2.1.329, and in an interactive session
+    2026-12-18, 2.1.352, §20.1]:** `--mcp-config
     '{"mcpServers":{"ptyro":{"type":"stdio","command":"<ptyro>","args":["mcp"],"env":{…}}}}'`
     beside the user's own servers (no `--strict-mcp-config`), and `--allowedTools
     mcp__ptyro__recall,mcp__ptyro__recall_read,mcp__ptyro__remember` (as built: one
@@ -12390,8 +12531,6 @@ stand, and notes stay in ptyro's data folder.
 **Unverified** (each belongs to the task that needs it):
 - OpenCode's MCP configuration and how to read its sessions: read from its docs only (§20.4),
   which no longer match what §8.6 was built from; nothing run (after KB1).
-- Claude's `--mcp-config` and `--allowedTools` in an interactive session: shown in `-p` mode and
-  by `--help`, not by driving the TUI (KB1.6 sees it the first time it runs).
 - What a rewind leaves in Claude's transcript, and what a compaction leaves in Codex's rollout
   (§25.6.1): neither could be made without the agents' TUIs.
 - **The one-bit sketch's recall on the real model** (§25.8): measured on the synthetic one

@@ -406,6 +406,10 @@ enum Cmd {
         /// Read the prompt from a file
         #[arg(long)]
         prompt_file: Option<PathBuf>,
+        /// Type the prompt into the agent's input box without sending it: you add to it and press
+        /// Enter yourself
+        #[arg(long)]
+        draft: bool,
         /// What it's for, for people to read (default: the prompt); the name stays its address
         #[arg(long)]
         title: Option<String>,

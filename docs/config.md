@@ -56,6 +56,7 @@ most; `ptyro config show` lists every key with the value in effect.
 prefix = "C-]"            # one key or a list; default ["C-q", "C-Space"]
 theme = "ptyro-light"     # ptyro-dark (default), ptyro-light or high-contrast (Settings → Interface); NO_COLOR turns colour off
 tint_borders = true       # colour pane dividers with the session's profile
+# first_prompt = "send"  # a task you type to start a session: left in the agent's input box for you to finish (draft, default) | sent when it is ready (send)
 # shell_exit = "keep"     # an exited shell stays in the sidebar as exited (default: it disappears)
 # agent_exit = "close"    # an agent that exits cleanly or that you stop disappears (default: it stays, to restart); a crash stays
 # on_stop = "stay"        # after you stop a pane's session, keep showing it (default: the next one)

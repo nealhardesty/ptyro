@@ -11,11 +11,25 @@ export const store = {
   set(k: string, v: string): void { try { localStorage.setItem(k, v); } catch { /* private window */ } },
   remove(k: string): void { try { localStorage.removeItem(k); } catch { /* private window */ } },
 };
-export const token = (): string | null => store.get("ptyro.token");
+
+/// Where a connection goes: a machine's address (`""`: the server this page came from) and the
+/// device token that machine gave this app.
+export interface Target { base: string; token: string | null }
+/// The machine the app is showing: this page's own server unless a machine paired in the app
+/// (MM1.A, `peers.ts`) was picked.
+let active: Target | null = null;
+export const setActive = (t: Target | null): void => { active = t; };
+export const homeToken = (): string | null => store.get("ptyro.token");
+export const target = (): Target => active ?? { base: "", token: homeToken() };
+export const token = (): string | null => target().token;
+const wsUrl = (base: string): string => (base || location.origin).replace(/^http/, "ws") + "/ws";
 
 export type Listener = (msg: any) => void;
 
 export class Conn {
+  /// `where`: a machine of its own (a watcher of another machine, `peers.ts`); none: the active one.
+  constructor(private where?: () => Target) {}
+  private at(): Target { return this.where ? this.where() : target(); }
   ws: WebSocket | null = null;
   nextId = 1;
   pending = new Map<number, (o: Outcome) => void>();
@@ -38,12 +52,13 @@ export class Conn {
   lastRx = Date.now();
 
   connect(): void {
-    const t = token();
+    const at = this.at();
+    const t = at.token;
     if (!t) return;
     if (this.ws && this.ws.readyState <= WebSocket.OPEN) return; // already on its way, or there
     this.state = "connecting";
     this.onState();
-    const ws = new WebSocket(location.origin.replace(/^http/, "ws") + "/ws");
+    const ws = new WebSocket(wsUrl(at.base));
     this.ws = ws;
     ws.onopen = () => {
       ws.send(JSON.stringify({ t: "hello", proto: PROTO, client: { kind: "web", version: "web", pid: 0, token: t }, features: ["input_seq"] }));
@@ -179,10 +194,13 @@ setInterval(() => { if (document.visibilityState === "visible" && Date.now() - c
 
 /// Something the machine does for the app (`POST /api/host`, `crates/ptyro/src/host.rs`): the
 /// config file, the doctor, profiles… A device with `full` scope only.
-export async function host(op: string, args: Record<string, unknown> = {}): Promise<any> {
-  const r = await fetch("/api/host", {
+/// `home`: this page's own server, not the machine being shown (what a page's policy is, which
+/// machines it may reach, is its server's).
+export async function host(op: string, args: Record<string, unknown> = {}, home = false): Promise<any> {
+  const at = home ? { base: "", token: homeToken() } : target();
+  const r = await fetch(`${at.base}/api/host`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token() ?? ""}` },
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${at.token ?? ""}` },
     body: JSON.stringify({ op, ...args }),
   });
   if (!r.ok) throw new Error(r.status === 401 ? "this device isn't paired any more" : await r.text());

@@ -35,3 +35,4 @@ rustc-ice-*.txt
 
 # Brainstorming mockups (superpowers visual companion)
 .superpowers/
+__pycache__/

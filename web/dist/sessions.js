@@ -54,6 +54,20 @@ const numberIn = (t) => {
     return m ? Number(m[1]) : undefined;
 };
 const AUTO_PROFILE = "automatic (worktree → project pin → workspace)";
+/// "Where", fewest taps first: the project in context (`where`), its main checkout (the
+/// default), the worktree in context and its others, a new worktree of it; then every other
+/// project the same way.
+export function placeOptions(projects, wts, where) {
+    const ctx = where?.startsWith("p:") ? where.slice(2) : where?.startsWith("w:") ? data.worktrees.get(where.slice(2))?.project : undefined;
+    const ordered = [...projects].sort((a, b) => Number(b.id === ctx) - Number(a.id === ctx));
+    return ordered.flatMap((p) => {
+        const mine = wts.filter((w) => w.project === p.id).sort((a, b) => Number(b.is_root) - Number(a.is_root) || Number(`w:${b.id}` === where) - Number(`w:${a.id}` === where) || a.name.localeCompare(b.name));
+        return [
+            ...mine.map((w) => [`w:${w.id}`, `${w.project_slug}/${w.name}${w.is_root ? " (main checkout)" : ""}${w.title ? ` — ${w.title}` : ""}`]),
+            [`p:${p.id}`, `${p.slug} · in a new worktree`],
+        ];
+    });
+}
 /// The new-task sheet (UX1.9): what to do, which agent, and where. `where` preselects a
 /// project (`p:<id>`) or a worktree (`w:<id>`). Under a tab (TABS) it starts there: a place on
 /// the tab's machine and the tab's profile, so the new session stays in the list shown.
@@ -71,14 +85,13 @@ export function newTask(where, task) {
         ["@shell", "A shell (no agent)"],
         ...(can("full") ? [["@command", "A command…"]] : []),
     ];
-    const place = [
-        ...projects.map((p) => [`p:${p.id}`, `${p.slug} · in a new worktree`]),
-        ...wts.map((w) => [`w:${w.id}`, `${w.project_slug}/${w.name}${w.is_root ? " (main checkout)" : ""}${w.title ? ` — ${w.title}` : ""}`]),
-    ];
+    const place = placeOptions(projects, wts, where);
     const input = (el) => el;
     const prompt = input(h("textarea", { rows: 3, placeholder: "What should it do? e.g. “fix the flaky login test”", autocapitalize: "sentences" }));
     if (task)
         prompt.value = task;
+    const delivery = input(h("select", {}, h("option", { value: "draft" }, "Typed in its input box, not sent: you add detail"), h("option", { value: "send" }, "Typed and sent as soon as it is ready")));
+    delivery.value = data.draftDefault ? "draft" : "send";
     const agent = input(h("select", {}, ...agentOptions.map(([v, l]) => h("option", { value: v }, l))));
     agent.value = data.defaultAgent in Object.fromEntries(agentOptions) ? data.defaultAgent : agentOptions[0][0];
     const command = input(h("input", { placeholder: "e.g. npm run dev", autocapitalize: "off", spellcheck: "false" }));
@@ -90,7 +103,8 @@ export function newTask(where, task) {
         return slug ? splitMachine(slug)[0] : null;
     };
     const tabPlace = tab ? place.find(([v]) => machineOf(v) === tab.machine)?.[0] : undefined;
-    placeSel.value = where && place.some(([v]) => v === where) ? where : tabPlace ?? place[0][0];
+    // The project in context's main checkout is the first place (its default, `placeOptions`).
+    placeSel.value = where && place.some(([v]) => v === where && !v.startsWith("p:")) ? where : where ? place[0][0] : tabPlace ?? place[0][0];
     const source = input(h("select", {}, ...SOURCES.map(([v, l]) => h("option", { value: v }, l))));
     const which = input(h("input", { placeholder: "", autocapitalize: "off", spellcheck: "false" }));
     const names = h("datalist", { id: "branch-names" });
@@ -108,6 +122,7 @@ export function newTask(where, task) {
     const check = (c, label, hint) => h("label", { class: "field check" }, c, h("span", {}, label), h("small", {}, hint));
     const err = h("p", { class: "form-err" });
     const commandRow = h("label", { class: "field" }, h("span", {}, "Command"), command);
+    const deliveryRow = h("label", { class: "field" }, h("span", {}, "Prompt"), delivery, h("small", {}, "What the task does once the agent is ready (the default is Settings → Interface → first prompt)"));
     const sourceRow = h("label", { class: "field" }, h("span", {}, "Start from"), source);
     const whichRow = h("label", { class: "field" }, h("span", {}, "Which one?"), which);
     slugInput(name, "name");
@@ -132,7 +147,7 @@ export function newTask(where, task) {
         sourceRow.hidden = !fresh;
         whichRow.hidden = !fresh || !["pr", "issue", "branch"].includes(source.value);
         which.placeholder = source.value === "pr" ? "number or URL" : source.value === "issue" ? "number or URL" : "branch name";
-        prompt.hidden = agent.value === "@shell" || agent.value === "@command";
+        prompt.hidden = deliveryRow.hidden = agent.value === "@shell" || agent.value === "@command";
         for (const r of freshOnly)
             r.hidden = !fresh;
         // A new worktree's agent takes no extra arguments (`worktree_new` has none).
@@ -162,7 +177,7 @@ export function newTask(where, task) {
         ? h("p", { class: "form-err" }, "No coding agent is installed on the computer yet: ", setupLink, " (Claude Code, Codex, Antigravity for a Google account, or OpenCode).")
         : full ? h("small", { class: "sub" }, setupLink) : null;
     const s = sheet("New task", [
-        h("label", { class: "field" }, h("span", {}, "Task"), prompt),
+        h("label", { class: "field" }, h("span", {}, "Task"), prompt), deliveryRow,
         h("label", { class: "field" }, h("span", {}, "Agent"), agent), agentHint, commandRow,
         h("label", { class: "field" }, h("span", {}, "Where"), placeSel), sourceRow, whichRow, names, nameRow,
         check(priv, "Private", "The knowledge base keeps nothing of it (the agent keeps its own history)"), more, err,
@@ -196,14 +211,14 @@ export function newTask(where, task) {
                 const w = data.worktrees.get(id);
                 const spec = { worktree: w.id, cwd: "", profile: prof, name: name.value.trim() || undefined, title: label, private: priv.checked };
                 if (isAgent)
-                    Object.assign(spec, { agent: a, prompt: text, argv: argWords(args.value) });
+                    Object.assign(spec, { agent: a, prompt: text, draft: delivery.value === "draft" || undefined, argv: argWords(args.value) });
                 else if (a === "@command")
                     spec.command = command.value.trim();
                 s.close();
                 await startSession(spec);
             }
             else {
-                const wt = { project: id, name: name.value.trim() || undefined, agent: isAgent ? a : undefined, prompt: isAgent ? text : undefined, title: label, profile: prof, base: base.value.trim() || undefined, private: priv.checked };
+                const wt = { project: id, name: name.value.trim() || undefined, agent: isAgent ? a : undefined, prompt: isAgent ? text : undefined, draft: isAgent && delivery.value === "draft" ? true : undefined, title: label, profile: prof, base: base.value.trim() || undefined, private: priv.checked };
                 if (noSetup.checked)
                     wt.setup = false;
                 if (noFetch.checked)

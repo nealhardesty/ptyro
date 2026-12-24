@@ -567,6 +567,114 @@ def spike_claude(want_fixtures):
         fx["cwd"] = [proj, plain]
 
 
+ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][A-Z0-9]|\x1b[=>]")
+
+
+def claude_tui(exe, name, cwd, prompt, *flags, server=None, done, timeout=150):
+    """KB0.3: one turn in Claude's real interactive TUI, driven through a pty (what a ptyro session is).
+    Returns the screen text (ANSI removed), whether a permission prompt showed, and whether `done`
+    appeared in the reply (after the prompt was typed). The folder-trust dialog is answered with Enter."""
+    args = [exe, "--model", "haiku", "--permission-mode", "default"]   # default: the user's own mode may be auto
+    if server is not None:
+        args += ["--mcp-config", json.dumps({"mcpServers": {"ptyro": {
+            "type": "stdio", "command": sys.executable, "args": [ME, "--mcp"], "env": server}}})]
+    args += list(flags)
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.chdir(cwd)
+        os.execve(exe, args, {**env_clean(), "TERM": "xterm-256color", "COLUMNS": "140", "LINES": "50"})
+    import fcntl, struct, termios
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 50, 140, 0, 0))
+    buf, sent, trusted, asked, ok = "", False, False, False, False
+    os.set_blocking(fd, False)
+    t0, quiet = time.time(), time.time()
+    try:
+        while time.time() - t0 < timeout:
+            r, _, _ = select.select([fd], [], [], 0.5)
+            if r:
+                try:
+                    d = os.read(fd, 65536)
+                except OSError:
+                    break
+                if not d:
+                    break
+                buf += ANSI.sub("", d.decode("utf-8", "replace"))
+                quiet = time.time()
+            if not trusted and re.search(r"trust this folder|Yes, proceed|Yes, I trust", buf):
+                trusted = True
+                os.write(fd, b"\r")
+                buf = ""
+            elif not sent and time.time() - quiet > 3 and time.time() - t0 > 4 and (not trusted or "Welcome" not in buf[-300:]) and re.search(r"\u276f|\? for shortcuts", buf):
+                sent = True
+                os.write(fd, prompt.encode())
+                time.sleep(0.5)
+                os.write(fd, b"\r")
+                buf = ""
+            elif sent:
+                if re.search(r"Do you want to|Would you like to|Allow this|Yes, and don't ask again|1\. Yes", buf):
+                    asked = True
+                    if "--allowedTools" in flags:
+                        break               # that is the failure: stop here
+                    os.write(fd, b"\x1b")  # the control: it asked, as it must; refuse and be done
+                    break
+                if done in buf.replace("\n", " ") and time.time() - quiet > 1.5 and buf.count(done) > 0 and done_seen(buf, done, prompt):
+                    ok = True
+                    break
+        screen = buf
+    finally:
+        os.set_blocking(fd, False)
+        try:
+            os.write(fd, b"\x03\x03")
+        except OSError:
+            pass
+        time.sleep(0.5)
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
+        for _ in range(50):
+            try:
+                if os.waitpid(pid, os.WNOHANG)[0]:
+                    break
+            except OSError:
+                break
+            time.sleep(0.1)
+        os.close(fd)
+    return {"screen": screen, "asked": asked, "ok": ok, "sent": sent}
+
+
+def done_seen(buf, done, prompt):
+    """The reply word shows on a line of its own (the prompt line, which repeats it, is not that)."""
+    return any(l.strip().lstrip("\u23fa\u25cf ").strip() == done for l in buf.splitlines())
+
+
+def spike_claude_tui(exe):
+    """KB0.3's open piece: `--mcp-config` and `--allowedTools` in an interactive session, beside the
+    user's own `.mcp.json` server and allow rule. A control without `--allowedTools` must ask."""
+    print("claude, interactive:")
+    proj = workdir("claude-tui")
+    os.makedirs(f"{proj}/.claude", exist_ok=True)
+    json.dump({"permissions": {"allow": ["Bash(cat:*)"]}, "enableAllProjectMcpServers": True}, open(f"{proj}/.claude/settings.json", "w"))
+    json.dump({"mcpServers": {"other": {"command": sys.executable, "args": [ME, "--mcp"], "env": server_env("t-other")}}}, open(f"{proj}/.mcp.json", "w"))
+    open(f"{proj}/notes.txt", "w").write("hello\n")
+    made["claude"].add(re.sub(r"[^A-Za-z0-9]", "-", proj))
+    word = "TUIDONE"
+    prompt = ("Run the shell command `cat notes.txt`, then call the recall tool with the query 'retry policy', "
+              f"then reply with only the single word {word}.")
+    allowed = claude_tui(exe, "t-1", proj, prompt, "--allowedTools", *TOOL_NAMES, server=server_env("t-1"), done=word)
+    log = mcp_log("t-1")
+    if not allowed["sent"]:
+        return out("NOT RUN", "Claude in an interactive session: the TUI never showed its prompt (not logged in, or a dialog this script does not know); screen: " + re.sub(r"\s+", " ", allowed["screen"])[-160:])
+    check(any(l["method"] == "tools/list" for l in log), "interactive: `--mcp-config` starts the stand-in server and Claude lists its tools")
+    check(any(l["method"] == "tools/call" and (l["params"] or {}).get("name") == "recall" for l in log), "interactive: the stand-in's `recall` was called")
+    check(not allowed["asked"], "interactive: `--allowedTools mcp__ptyro__recall …` runs the call with no permission prompt")
+    check(allowed["ok"], "interactive: the turn ends with the reply (so `cat`, covered by the project's own `Bash(cat:*)` rule, ran with no prompt too)", re.sub(r"\s+", " ", allowed["screen"])[-200:])
+    check(any(l["method"] == "(started)" for l in mcp_log("t-other")) , "interactive: the project's own `.mcp.json` server ('other') is still started beside ptyro's")
+    # the control: the same call without --allowedTools must ask, or "no prompt" above proves nothing
+    ctl = claude_tui(exe, "t-2", proj, "Call the recall tool with the query 'again', then reply with only the word CTLDONE.", server=server_env("t-2"), done="CTLDONE")
+    check(ctl["asked"], "interactive control: without `--allowedTools` the same call does ask (so the check for a prompt can see one)", re.sub(r"\s+", " ", ctl["screen"])[-200:])
+
+
 # ── Codex ─────────────────────────────────────────────────────────────────────────────────────────
 def codex_trust(snake, cmd):
     """The hash Codex keeps for a hook it trusts (SPEC §8.4), so only our own hooks are pre-trusted."""
@@ -1363,6 +1471,8 @@ def main():
         only = flags & {"--built", "--offer", "--offer-built"}
         if "claude" in agents and not only:
             spike_claude("--fixtures" in flags)
+            if binary("claude"):
+                spike_claude_tui(binary("claude"))
         if "codex" in agents and not only:
             spike_codex("--fixtures" in flags)
             if "--tui" in flags and binary("codex"):
