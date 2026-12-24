@@ -6101,9 +6101,12 @@ CI runs on GitHub Actions (below) and only ever calls make targets.
 | 17 | ~~**Structured sessions render their transcript into the session's emulator** (M10)~~ | removed 2026-12-08 with chats and structured sessions (§22, §7.1) | |
 | 18 | ~~**A change set is a run, and its members live side by side in the set's root** (M11)~~ | removed 2026-11-17 with change sets (§15.5) | |
 | 19 | ~~**A chat is ptyro's own durable record; the agent's conversation is a replaceable engine** (CHAT)~~ | removed 2026-12-08 with chats and structured sessions (§22, §7.1) | |
-| 20 | ~~**Chat text lives in its own `chat.db`** (CHAT)~~ | removed 2026-12-08 with chats and structured sessions (§22, §7.1) | |
+| 20 | ~~**Chat text lives in its own `chat.db`** (CHAT)~~ | removed 2026-12-08 with chats and structured sessions (§22, §7.1); its reasons live on in 23 | |
 | 21 | ~~**Seed-replay is the contract; native resume and fork are optimisations** (CHAT)~~ | removed 2026-12-08 with chats and structured sessions (§22, §7.1) | |
 | 22 | ~~**A chat belongs to a workspace on the machine that owns it; machines mirror, they don't sync** (CHAT, MM1)~~ | removed 2026-12-08 with chats and structured sessions (§22, §7.1) | |
+| 23 | **Knowledge text lives in its own `kb.db`** (KB, 2026-11-19) | sensitive and large; FTS churn and long writes must not touch the metadata store's thread (ADR 20's reasons); until chats were removed (2026-12-08) they stayed in `chat.db` and search read both | new tables in `ptyro.db` (contention, every `VACUUM INTO` copies them) |
+| 24 | **Every source enters through one ingest function** (KB) | redaction, identity (the URI), provenance and the profile stamp can't be skipped by a new source; ingest is idempotent, so a crash, a re-read and a backfill are all safe | each source writing its own rows |
+| 25 | **The knowledge base is a record with an index: no model call at ingest, vectors in SQLite, no graph** (KB) | deterministic, free, works offline and with any agent; an agent's last message and Claude's own compaction summary already give a summary; RESEARCH I6 found no independent evidence that a graph or a vector database retrieves better | LLM-extracted facts (Codex, mem0: cost, a silent model call, §1.2); a vector database (Qdrant, as orch: a second server to run); a wiki a model maintains (later, R-KB-12) |
 
 ---
 
