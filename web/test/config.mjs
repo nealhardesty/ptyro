@@ -57,8 +57,8 @@ if (mode === "units") {
   // Members: their fields, their one line, and what a new one needs.
   const view = { entries: [{ key: "agents.aider.command", shown: "aider --model sonnet", member: ["agents", "aider"], changed: true }, { key: "agents.aider.adapter", shown: "(from name)", member: ["agents", "aider"] }, { key: "agents.pair.command", shown: "x", member: ["agents", "pair"] }] };
   assert.deepEqual(fieldsOf(view, "agents", "aider").map((e) => e.key), ["agents.aider.command", "agents.aider.adapter"]);
-  assert.equal(summary("agents", "aider", fieldsOf(view, "agents", "aider")), "aider --model sonnet");
-  assert.equal(summary("agents", "x", []), "runs as its name");
+  assert.equal(summary("agents", fieldsOf(view, "agents", "aider")), "aider --model sonnet");
+  assert.equal(summary("agents", []), "runs as its name");
   assert.deepEqual(needed("notifications.sinks", "pushover"), ["token", "user"]);
   assert.deepEqual(needed("editors", ""), ["command"]);
   assert.deepEqual(needed("agents", ""), []);

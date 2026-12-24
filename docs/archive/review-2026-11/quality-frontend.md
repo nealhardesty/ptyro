@@ -1,3 +1,5 @@
+> **Archived, kept for its evidence** (2026-12-23): paths, line numbers and statuses are as they were when it was written.
+
 # ptyro review: code quality in the front ends, tests and tooling
 
 Reviewed 2026-11-11 against `the review checkout` (branch `docs/review-2026-11`, v0.0.68). Read-only: nothing was built, run or modified, except `scripts/unwrap-ratchet.py` in check mode (reads files, writes nothing).

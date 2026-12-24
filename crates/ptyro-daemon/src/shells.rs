@@ -406,7 +406,7 @@ impl Daemon {
 
     /// Make a session loose in its home workspace with the next free number (SPEC §23.3): it
     /// lost its place (its project let go, its worktree gone), or was set loose by hand.
-    /// Quick terminals and chats' engines never are. `false`: it isn't.
+    /// Quick terminals never are. `false`: it isn't.
     pub(crate) fn shelve(&self, s: &Arc<Session>, pinned: bool) -> bool {
         let ws = {
             let mut m = s.meta.lock().unwrap_or_else(std::sync::PoisonError::into_inner);

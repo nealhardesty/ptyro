@@ -426,7 +426,7 @@ fn daemon_start_detaches_and_a_home_ignores_the_outer_socket() {
             // Asked for by name, it starts even so.
             .env("PTYRO_NO_AUTOSPAWN", "1")
             .env("PTYRO_TEST_LATEST", home.path().join("no-registry"))
-            .env("PTYRO_REMOTE", if cfg!(windows) { "local" } else { "" })
+            .env("PTYRO_REMOTE", "")
             .env_remove("PTYRO_SESSION_ID")
             .output()
             .unwrap()
@@ -464,9 +464,7 @@ fn cli_autospawns_and_maps_errors_to_exit_codes() {
             .env_remove("PTYRO_NO_AUTOSPAWN")
             // The daemon it starts never looks up agents' versions on the network (BOOT5).
             .env("PTYRO_TEST_LATEST", home.path().join("no-registry"))
-            // Windows: only `local` starts a native daemon (with no remote, a Windows client
-            // looks for ptyro in WSL first).
-            .env("PTYRO_REMOTE", if cfg!(windows) { "local" } else { "" })
+            .env("PTYRO_REMOTE", "")
             .env_remove("PTYRO_SOCKET")
             .env_remove("PTYRO_SESSION_ID")
             .output()

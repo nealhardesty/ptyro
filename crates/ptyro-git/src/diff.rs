@@ -1,4 +1,4 @@
-//! Reading a diff (a checkpoint's, SPEC §15.3) into files, hunks and lines, and the small
+//! Reading a diff (a checkpoint's, SPEC §15.6.6) into files, hunks and lines, and the small
 //! questions `gc` and checkpoints ask: a snapshot of the working tree, whether it is dirty,
 //! whether one commit is an ancestor of another, whether a branch's changes are in another
 //! already. Everything shells out to git, like the rest of this crate.

@@ -81,7 +81,7 @@ export function fieldsOf(view, path, name) {
     return view.entries.filter((e) => e.member && e.member[0] === path && e.member[1] === name);
 }
 /// A member's one line, from its main field.
-export function summary(path, name, fields) {
+export function summary(path, fields) {
     const get = (suffix) => {
         const e = fields.find((x) => x.key.endsWith(`.${suffix}`));
         return e && e.shown && !e.shown.startsWith("(") && e.shown !== "—" ? e.shown : undefined;

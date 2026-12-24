@@ -175,17 +175,7 @@ impl Adapter for Codex {
     }
 
     fn caps(&self) -> Caps {
-        Caps {
-            preset_conversation: false,
-            learn_conversation: true,
-            resume: true,
-            hooks: true,
-            osc_status: false,
-            title_status: true,
-            permission_signal: true,
-            turn_end_signal: true,
-            answer: true,
-        }
+        Caps { resume: true, hooks: true, turn_end_signal: true, answer: true }
     }
 
     fn launch(&self, ctx: &LaunchCtx<'_>) -> Result<LaunchPlan, String> {

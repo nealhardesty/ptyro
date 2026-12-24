@@ -582,22 +582,6 @@ impl Store {
         .await
     }
 
-    /// Forget every session that ran in `dir` or below (with its events): chat engines' rows,
-    /// from before they were kept out of this database.
-    pub fn forget_sessions_in(&self, dir: String) {
-        self.spawn(move |c| {
-            let like = dir.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
-            let like = format!("{like}/%");
-            c.execute(
-                "DELETE FROM session_event WHERE session_id IN \
-                 (SELECT id FROM session WHERE cwd LIKE ?1 ESCAPE '\\')",
-                params![like],
-            )?;
-            c.execute("DELETE FROM session WHERE cwd LIKE ?1 ESCAPE '\\'", params![like])?;
-            Ok(())
-        });
-    }
-
     pub fn forget_session(&self, id: String) {
         self.spawn(move |c| {
             c.execute("DELETE FROM session WHERE id = ?1", params![id])?;

@@ -9,8 +9,8 @@ in [`commands.md`](commands.md#the-knowledge-base), every key in
 
 ## What is kept
 
-**Your agent sessions, as they happen.** At the end of each turn ptyro reads what Claude Code
-or Codex wrote in its own transcript and keeps, under one entry a conversation:
+**Your agent sessions, as they happen.** At the end of each turn ptyro reads what Claude Code,
+Codex or Antigravity wrote in its own transcript and keeps, under one entry a conversation:
 
 - what you typed,
 - what the agent answered,
@@ -271,7 +271,8 @@ ptyro ingest --history --agent codex --profile work --since 30d
 ```
 
 It looks in each profile's Claude Code folder (`projects/`) and Codex folder (`sessions/`,
-`archived_sessions/`). A conversation belongs to the profile whose folder held it, and to the
+`archived_sessions/`), and in Antigravity's (`~/.gemini/antigravity-cli/brain/`, one account for
+every profile). A conversation belongs to the profile whose folder held it, and to the
 project its folder was in, if ptyro knows that project. It is read as a live session is: what
 was typed, what was answered, a line a tool. It is read behind everything else, so a session's
 own turn never waits for it.
@@ -338,7 +339,8 @@ ptyro kb show k:7f3k --open # its source: the session it happened in (resumed wh
 ptyro kb recent             # the history, by day
 ```
 
-**Meaning search** is opt-in (`[kb] meaning = true`): a small model is downloaded once (31 MB)
+**Meaning search** is opt-in (`[kb] meaning = true`): a small model (model2vec
+`potion-base-8M`, MIT) is downloaded once (31 MB)
 and what is kept is read in the background, on this computer only. Searches then also find
 what is *about* your words, marked `≈`. Without it a search says it was by words alone.
 
@@ -441,7 +443,8 @@ Every Claude Code, Codex and Antigravity session ptyro starts is given three too
 - `remember`: write a [note](#notes) for later sessions.
 
 They come with the session, for that session only (ptyro writes nothing into `~/.claude` or
-`~/.codex`), and are there again after a resume. What they answer is
+`~/.codex`; Antigravity's come from ptyro's plugin folder, `~/.gemini/config/plugins/ptyro`, which
+does nothing outside a ptyro session), and are there again after a resume. What they answer is
 marked as retrieved history, not instructions, and says who wrote each piece.
 
 **The wall between profiles.** An agent sees only what happened under its own profile (and

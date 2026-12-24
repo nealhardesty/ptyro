@@ -236,7 +236,7 @@ pub const ACTIONS: &[ActionSpec] = &[
     ),
     a(
         "app.setup",
-        "Set up agents and tools: the checklist (Claude Code, Codex, OpenCode, git, GitHub CLI, Node.js); ⏎ installs in a split, then the logins",
+        "Set up agents and tools: the checklist (Claude Code, Codex, Antigravity, OpenCode, git, GitHub CLI, Node.js); ⏎ installs in a split, then the logins",
     ),
     a("app.install", "Install an agent or tool by name, with what it needs first, in a split"),
     a(

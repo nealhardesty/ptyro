@@ -734,7 +734,7 @@ impl Queries<'_> {
 
 #[derive(Clone, Copy, PartialEq)]
 enum Shape {
-    /// Chat's (§22.10): the match, the joins, the snippet and the order in one statement.
+    /// Chat search's (removed since): the match, the joins, the snippet and the order in one statement.
     OneQuery,
     /// The index ranks first (`ORDER BY rank`), then a snippet for each row that is kept.
     TwoSteps,
@@ -979,7 +979,7 @@ fn merged(kb: &Connection, chat: &Connection, text: &str, q: &[f32], plan: Plan)
         };
         lists.push(best.into_iter().map(|(_, s)| (file, s)).collect());
     }
-    // Reciprocal-rank fusion over every list (`ptyro_meaning::fuse` takes two; KB1 extends it).
+    // Reciprocal-rank fusion over every list (`ptyro_meaning::fuse_lists` came of this).
     let mut by: HashMap<(u8, i64), f64> = HashMap::new();
     for list in &lists {
         for (rank, key) in list.iter().enumerate() {

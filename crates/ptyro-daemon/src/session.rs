@@ -894,10 +894,6 @@ impl Session {
         ((term.emu.scrollback_len() + size.rows as usize) * size.cols as usize * 24) as u64
     }
 
-    pub fn recording_bytes(&self) -> u64 {
-        self.recorder.locked().as_ref().map_or(0, |r| r.bytes())
-    }
-
     pub fn is_live(&self) -> bool {
         self.meta.lock().unwrap_or_else(std::sync::PoisonError::into_inner).state.is_live()
     }

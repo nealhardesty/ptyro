@@ -12,7 +12,9 @@ use ptyro_core::session::{SessionInfo, SessionKind, SpawnSpec};
 use ptyro_protocol::{Reply, Request};
 use ptyro_testkit::TempDaemon;
 
-const BIN: &str = env!("CARGO_BIN_EXE_ptyro");
+mod common;
+use common::{BIN, get};
+
 const WAIT: Duration = Duration::from_secs(30);
 
 fn which(prog: &str) -> Option<PathBuf> {
@@ -53,13 +55,6 @@ async fn spawn(c: &Client, name: &str, argv: &[&str], cwd: &Path) -> SessionInfo
         ..SpawnSpec::default()
     };
     match c.request(Request::Spawn { spec }).await.expect("spawn") {
-        Reply::Session { info } => info,
-        other => panic!("{other:?}"),
-    }
-}
-
-async fn get(c: &Client, name: &str) -> SessionInfo {
-    match c.request(Request::Get { addr: name.into() }).await.unwrap() {
         Reply::Session { info } => info,
         other => panic!("{other:?}"),
     }

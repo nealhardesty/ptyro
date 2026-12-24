@@ -135,7 +135,7 @@ pub const RETIRED_REQUESTS: &[(&str, &str, &str)] = &[
     ("chat_unsubscribe", "chats", "2026-12-08"),
 ];
 
-/// A checkpoint of a session's worktree, taken after an agent turn (SPEC §15.3).
+/// A checkpoint of a session's worktree, taken after an agent turn (SPEC §15.6.6).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Checkpoint {
     pub n: u32,
@@ -882,7 +882,7 @@ pub enum Request {
         adapter: String,
     },
 
-    // ── checkpoints (SPEC §15.3) ──
+    // ── checkpoints (SPEC §15.6.6) ──
     /// Checkpoints of a session (or of every session in a worktree).
     CheckpointList {
         addr: String,
@@ -1217,7 +1217,7 @@ pub struct HomeDismiss {
     pub stamp: String,
 }
 
-/// One persisted session event (`session_event`, SPEC §14.3).
+/// One persisted session event (`session_event`, SPEC §14.2).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EventRecord {
     pub session: String,

@@ -5,19 +5,13 @@
 //! committed config; and the TUI's broadcast.
 
 use std::path::{Path, PathBuf};
-use std::process::Output;
 use std::time::Duration;
 
 use ptyro_testkit::TempDaemon;
-use ptyro_testkit::headless::Script;
 use serde_json::Value;
 
-const BIN: &str = env!("CARGO_BIN_EXE_ptyro");
-
-struct World {
-    home: tempfile::TempDir,
-    d: TempDaemon,
-}
+mod common;
+use common::{BIN, Drive, World};
 
 fn agents_config(min_work: &str, extra: &str) -> String {
     let mut c = format!("[attention]\nmin_work = \"{min_work}\"\n[worktrees]\nfetch = false\n");
@@ -49,30 +43,6 @@ impl World {
         let d = TempDaemon::start_with(BIN, &env, Some(&agents_config(min_work, extra_config)))
             .unwrap();
         Self { home, d }
-    }
-
-    fn home(&self) -> PathBuf {
-        ptyro_core::os::canonicalize(self.home.path()).unwrap()
-    }
-
-    fn cli(&self, args: &[&str]) -> Output {
-        self.d.cmd().args(args).env("HOME", self.home()).current_dir(self.home()).output().unwrap()
-    }
-
-    fn ok(&self, args: &[&str]) -> String {
-        let out = self.cli(args);
-        assert!(
-            out.status.success(),
-            "ptyro {args:?}: {}{}",
-            String::from_utf8_lossy(&out.stdout),
-            String::from_utf8_lossy(&out.stderr)
-        );
-        String::from_utf8_lossy(&out.stdout).into_owned()
-    }
-
-    fn json(&self, args: &[&str]) -> Value {
-        let out = self.ok(args);
-        serde_json::from_str(&out).unwrap_or_else(|e| panic!("ptyro {args:?}: {e}\n{out}"))
     }
 
     fn code(&self, args: &[&str]) -> i32 {
@@ -107,19 +77,6 @@ impl World {
         self.git(&root, &["commit", "-q", "-m", "init"]);
         self.git(&root, &["push", "-q", "origin", "main"]);
         root
-    }
-
-    fn tui(&self, args: &[&str]) -> Script {
-        let mut argv = vec![BIN.to_owned()];
-        argv.extend(args.iter().map(|a| (*a).to_owned()));
-        let mut s = Script::new(argv)
-            .size(110, 24)
-            .timeout(8.0)
-            .env("HOME", &self.home().to_string_lossy());
-        for (k, v) in self.d.env() {
-            s = s.env(&k, &v);
-        }
-        s
     }
 }
 
@@ -340,7 +297,7 @@ fn json_shapes() {
     }
     // A status event from a hook (kinds differ in their detail). Not just the first one: an
     // agent's start-up output can be guessed "working" (detail "output") before its first hook
-    // comes, which a slow machine (CI's Windows) shows every time (SPEC §9.3).
+    // comes, which a slow machine shows every time (SPEC §9.3).
     let ev: Value = w
         .ok(&["events", "--session", "j1", "--json", "-l", "200"])
         .lines()
@@ -399,7 +356,7 @@ fn doctor_self_test_and_service() {
     let unit = w.ok(&["daemon", "install-service", "--dry-run"]);
     #[cfg(not(target_os = "linux"))]
     let _ = unit;
-    // systemd's (Windows' logon task: tests/win10.rs).
+    // systemd's.
     #[cfg(target_os = "linux")]
     {
         assert!(
@@ -453,37 +410,35 @@ async fn setup_goes_on_to_accounts_and_writes_only_whats_missing() {
     let fake = h.join("fake");
     std::fs::create_dir_all(&fake).unwrap();
     std::fs::write(fake.join("world.json"), r#"{"platform": "linux", "programs": []}"#).unwrap();
-    if !cfg!(windows) {
-        let r = ptyro_testkit::headless::run(
-            w.tui(&["setup"])
-                .env("PTYRO_TEST_SETUP", &fake.to_string_lossy())
-                .timeout(30.0)
-                .send_when("Enter to install", "q\\r")
-                .send_when("accounts, preferences and repositories? [Y/n]", "\\r")
-                .send_when("add profile work? [Y/n]", "\\r")
-                .send_when("prefix keys", "\\r")
-                .send_when("where worktrees go", "\\r")
-                .send_when("desktop notifications", "\\r")
-                .send_when("web app for your phone?", "\\r")
-                .send_when("write it? [Y/n]", "\\r")
-                .send_when("add completions to", "\\r")
-                .send_when("start the daemon at login", "\\r")
-                .until("done. `ptyro` opens the TUI"),
-        )
-        .await
-        .unwrap();
-        assert!(r.screen.contains("done."), "{}", r.screen);
-        let config = std::fs::read_to_string(
-            w.d.env()
-                .iter()
-                .find(|(k, _)| k == "PTYRO_HOME")
-                .map(|(_, v)| PathBuf::from(v).join("config/config.toml"))
-                .unwrap(),
-        )
-        .unwrap();
-        assert!(config.contains("[agents.claude]"), "kept what was there: {config}");
-        assert!(config.contains("[profiles.work]"), "{config}");
-    }
+    let r = ptyro_testkit::headless::run(
+        w.tui(&["setup"])
+            .env("PTYRO_TEST_SETUP", &fake.to_string_lossy())
+            .timeout(30.0)
+            .send_when("Enter to install", "q\\r")
+            .send_when("accounts, preferences and repositories? [Y/n]", "\\r")
+            .send_when("add profile work? [Y/n]", "\\r")
+            .send_when("prefix keys", "\\r")
+            .send_when("where worktrees go", "\\r")
+            .send_when("desktop notifications", "\\r")
+            .send_when("web app for your phone?", "\\r")
+            .send_when("write it? [Y/n]", "\\r")
+            .send_when("add completions to", "\\r")
+            .send_when("start the daemon at login", "\\r")
+            .until("done. `ptyro` opens the TUI"),
+    )
+    .await
+    .unwrap();
+    assert!(r.screen.contains("done."), "{}", r.screen);
+    let config = std::fs::read_to_string(
+        w.d.env()
+            .iter()
+            .find(|(k, _)| k == "PTYRO_HOME")
+            .map(|(_, v)| PathBuf::from(v).join("config/config.toml"))
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(config.contains("[agents.claude]"), "kept what was there: {config}");
+    assert!(config.contains("[profiles.work]"), "{config}");
     let out = w.cli(&["init", "--yes"]);
     assert_eq!(out.status.code(), Some(2));
     let err = String::from_utf8_lossy(&out.stderr);

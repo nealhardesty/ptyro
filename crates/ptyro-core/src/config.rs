@@ -1,8 +1,7 @@
 //! User configuration (SPEC §13): `~/.config/ptyro/config.toml`, or `$PTYRO_CONFIG`.
 //!
-//! Every key is optional. Typos inside known sections are errors with line and column; sections
-//! that later milestones will use (`[agents]`, `[notifications]`, …) are accepted now and reported
-//! by `ptyro config check` as "not used yet", so a config written from the SPEC never breaks.
+//! Every key is optional. An unknown section or key is an error with line and column, except
+//! one a removed feature left behind (`retired.rs`): that is ignored and reported.
 //!
 //! Profiles (SPEC §10.10) live here and only here: a repository's `.ptyro.toml` can never define
 //! or select one (ADR 15).
@@ -609,10 +608,6 @@ pub fn in_quiet_hours(window: (u16, u16), now: u16) -> bool {
     if a <= b { now >= a && now < b } else { now >= a || now < b }
 }
 
-/// Sections parsed but used only by later milestones (SPEC §13.2).
-/// Sections a config may hold before the milestone that uses them (none left since M9).
-pub const RESERVED_SECTIONS: &[(&str, &str)] = &[];
-
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
@@ -1182,7 +1177,8 @@ pub enum ShellsRestore {
 }
 
 /// The recorder (SPEC §7.6, M8.2): every session's output, with timing, under
-/// `data/sessions/<id>/pty.log` (files 0600). Replay, export, and scrollback deeper than memory.
+/// `data/sessions/<id>/pty.log` (files 0600): scrollback deeper than memory, and the
+/// screen of a session that comes back dormant.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Recorder {
@@ -1389,7 +1385,7 @@ pub fn parse_bytes(s: &str) -> Result<u64, String> {
     n.checked_mul(mult).ok_or_else(|| format!("size {s:?} is too large"))
 }
 
-/// Checkpoints (SPEC §15.3). The table keeps its name from when it also held the orchestration
+/// Checkpoints (SPEC §15.6.6). The table keeps its name from when it also held the orchestration
 /// settings (runs, mail, leases, the radar; removed 2026-11-17, see `retired.rs`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -1884,11 +1880,6 @@ impl Config {
             }
         }
         Ok(())
-    }
-
-    /// Reserved sections present in this config (for `config check`).
-    pub fn reserved_in_use(&self) -> Vec<(&'static str, &'static str)> {
-        Vec::new()
     }
 }
 
@@ -2659,9 +2650,8 @@ mod tests {
     }
 
     #[test]
-    fn reserved_sections_are_accepted() {
+    fn recorder_and_remote_sections_are_read() {
         let c = Config::parse("[recorder]\nenabled = true\n[remote]\nserve = true\n").unwrap();
-        assert!(c.reserved_in_use().is_empty());
         assert!(c.remote.serve);
         assert_eq!((c.remote.access, c.remote.port), (Access::Localhost, 7091));
         assert!(c.recorder.enabled);

@@ -4,6 +4,8 @@
 //! keeps its view (as on any exit) and ends with [`AttachEnd::Restart`]; the CLI then starts the
 //! new binary in its place with the same arguments.
 
+pub use ptyro_core::newer;
+
 use crate::AttachEnd;
 use crate::app::{App, AppMsg};
 
@@ -13,14 +15,6 @@ pub const OURS: &str = env!("CARGO_PKG_VERSION");
 /// How long the TUI must have had no key, paste or click before it restarts: someone typing
 /// into a session is never cut off mid-word.
 const QUIET_FOR: std::time::Duration = std::time::Duration::from_secs(30);
-
-/// `a` is a later version than `b` (`0.0.69` > `0.0.68`).
-pub fn newer(a: &str, b: &str) -> bool {
-    let parts = |v: &str| -> Vec<u64> {
-        v.split(|c: char| !c.is_ascii_digit()).filter_map(|p| p.parse().ok()).collect()
-    };
-    parts(a) > parts(b)
-}
 
 /// The version a `ptyro --version` line names (`ptyro 0.0.69`).
 pub fn version_of(line: &str) -> Option<String> {

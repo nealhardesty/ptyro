@@ -64,7 +64,7 @@ action by name, finds any setting, and switches the theme (`theme ptyro-light`; 
 | `e` | the shells menu: the workspace's SHELLS by number; a digit shows one, `c` a new shell, `!` a command (`htop`, `ssh prod`), `s` a scratch shell. `C-q e 3` works where Alt doesn't |
 | `C-t` | this worktree's quick terminal (one per worktree) in a drawer below a pane of its project (VS Code's toggle). Again focuses it, and once more hides it (the shell keeps running). When none of the project is open it is a panel of its own, and a note says so. With no worktree here it asks for a project first |
 | `T` | this worktree's quick terminal full sized. Again goes back |
-| `H` | home: everything, ranked, in a panel over the panes (a bare `ptyro` opens on it unless `[ui] home_at_start = false`). A row a project: what needs you, what was left hanging, what is being worked on, what is quiet, with every profile's usage under it. In it: `j`/`k`, `g`/`G`; `⏎` go there; `→` (or `Tab`, `Space`) unfold a project's trail, `←` fold; `n` new task there; `c` one that continues where it was left off; `p` peek and answer; `x` put a hanging thing away until it changes, `u` bring everything back; `/` the project's history in the Library; `a` add a repository or start somewhere new; `m` show every section whole; `r` look again; `Esc` close |
+| `H` | home: everything, ranked, in a panel over the panes (a bare `ptyro` opens on it unless `[ui] home_at_start = false`): what needs you, what was left hanging, what is being worked on, what is quiet, with every profile's usage under it. Its keys are [below](#home-ctrl-q-h) |
 | `M` | mend: what the health badge (`⚕` in the status bar) found, each with its fix |
 | `U` | set up agents and tools: the setup checklist (Agents, Tools, Already here). `Space` ticks, `⏎` installs what's ticked in a split (live output, sudo's prompt there, then the logins), `s` not now. The first run opens with the same checklist at its top |
 | `^` | update: your agents and ptyro itself, when newer versions are out (looked for once a day), in a split. It shows each update's command and asks first; ptyro's own is checked against its SHA256SUMS, the daemon upgrades live, and every open TUI restarts into the new ptyro with its view kept |
@@ -153,7 +153,7 @@ Focus the sidebar with `Ctrl-Q Tab`, or `Ctrl-Q Ctrl-Q`. These keys need no pref
 | `!` | a new shell in this worktree, full sized |
 | `c` | a new shell in SHELLS, in the selected row's directory (on a SHELLS heading: that workspace's) |
 | `C-t` / `T` | its quick terminal in a drawer / full sized (`⏎` on its `›_ quick shell` line shows or hides it too) |
-| `H` / `M` / `I` / `U` / `^` | home / mend what the health badge found / about ptyro / set up agents and tools / update them and ptyro |
+| `H` / `M` / `I` / `U` / `^` / `C` | home / mend what the health badge found / about ptyro / set up agents and tools / update them and ptyro / settings |
 | `L` | the Library: what was kept of your work, to search and read (a session's, a worktree's and a project's menu, `.`, has `kb.history`: only that one's) |
 | `w` `o` `r` | workspace / editor / run script |
 | `v` `s` | split |
@@ -166,6 +166,33 @@ Focus the sidebar with `Ctrl-Q Tab`, or `Ctrl-Q Ctrl-Q`. These keys need no pref
 In peek (`Ctrl-Q p`), with nothing typed and the session blocked, `y` allows a permission
 prompt, `a` always allows, `n` denies. Or type a reply and press `⏎`. `⏎` with nothing typed
 switches to the session; `Esc` closes peek.
+
+## Home (`Ctrl-Q H`)
+
+Active work shows as Mission Cards (one a session, with its goal and where it stands) over the
+quiet projects, one a row. Beside the list is the selected card's dossier: its brief, its
+activity and what to do next; on a narrow terminal it unfolds under the card.
+
+| Key | Does |
+|---|---|
+| `j` / `k` (or `Down` / `Up`), `PgDn` / `PgUp`, `g` / `G` | next / previous, ten at a time, first / last |
+| `⏎` | go there |
+| `→` (or `l`, `Tab`, `Space`) / `←` (or `h`) | unfold a project's trail, or a card's dossier on a narrow terminal / fold it |
+| `J` / `K` | scroll the dossier |
+| `[` / `]` | which activity the dossier lists: all, commands, files, attention |
+| `y` / `Y` / `d` | allow / always allow / deny what a blocked agent asks |
+| `i` | send its agent a message from here |
+| `p` | peek and answer |
+| `n` / `c` | new task there / one that continues where it was left off |
+| `v` | a second opinion on its work, from another agent |
+| `f` | ask about all your sessions |
+| `S` / `W` | write its brief again / the standup: what happened while you were away |
+| `V` | Mission Cards, or one row a project (`[home] layout`) |
+| `x` / `u` | put a hanging thing away until it changes / bring everything back |
+| `/` | the project's history in the Library |
+| `a` | add a repository or start somewhere new |
+| `m` / `r` | show every section whole / look again |
+| `Esc` (or `q`) | close (what is open on top first) |
 
 ## The Library (`Ctrl-Q L`)
 

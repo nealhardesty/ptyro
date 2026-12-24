@@ -123,7 +123,10 @@ async fn fix_configs(ctx: &Ctx, r: &Report) -> Result<i32, Error> {
         |what: &str, v: &str| r.0.iter().any(|c| c.data.as_ref().is_some_and(|d| d[what] == v));
     if wants("delete", "chats") {
         let freed = delete_chat_leftovers(&ctx.paths)?;
-        eprintln!("\ndeleted what chats left (chat.db): {} freed", crate::uninstall::human(freed));
+        eprintln!(
+            "\ndeleted what chats left (chat.db): {} freed",
+            ptyro_core::model::human_bytes(freed)
+        );
         done = true;
     }
     if wants("enable", "agy plugin") {
@@ -192,7 +195,7 @@ fn chat_leftovers(paths: &Paths, r: &mut Report) {
         format!(
             "{} holds your old chats ({}), which nothing reads since chats were removed (2026-12-08): `ptyro doctor --fix` deletes it, for good",
             paths.data.join("chat.db").display(),
-            crate::uninstall::human(bytes)
+            ptyro_core::model::human_bytes(bytes)
         ),
     );
     r.add_data(serde_json::json!({ "delete": "chats" }));
@@ -1566,7 +1569,7 @@ pub(crate) async fn agents(config: &Config, r: &mut Report) {
 }
 
 /// Antigravity's sign-in (`agy usage --json` fails until it is signed in) and ptyro's plugin
-/// folder, which every agy session's hooks and tools come from (SPEC §8.5): there, and
+/// folder, which every agy session's hooks and tools come from (SPEC §8.6b): there, and
 /// enabled in agy (`agy plugin list --json`).
 async fn agy(argv: &[String], r: &mut Report) {
     const S: &str = "agents";

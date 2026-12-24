@@ -7,20 +7,16 @@ use std::time::{Duration, Instant};
 use ptyro_client::Client;
 use ptyro_core::TermSize;
 use ptyro_core::session::{SessionInfo, SpawnSpec};
-#[cfg(unix)] // only the Unix tests read a status
 use ptyro_core::status::AgentStatus;
 use ptyro_protocol::{Reply, Request};
 use ptyro_testkit::TempDaemon;
 
-const BIN: &str = env!("CARGO_BIN_EXE_ptyro");
+mod common;
+use common::{BIN, World, listed, spawn};
+
 // Generous: auto-registration runs git a few times, which takes seconds on a loaded machine;
 // a wait ends as soon as what it waits for is true.
 const WAIT: Duration = Duration::from_secs(45);
-
-struct World {
-    home: tempfile::TempDir,
-    d: TempDaemon,
-}
 
 impl World {
     /// A daemon whose `claude` is the fake agent, and whose `$SHELL` is `shell` (a script).
@@ -37,7 +33,6 @@ impl World {
             "[user]\n\tname = T\n\temail = t@example.com\n[init]\n\tdefaultBranch = main\n",
         )
         .unwrap();
-        // (Windows' sessions start PowerShell, whatever `SHELL` says; it waits as this does.)
         let sh = ptyro_testkit::program::program(&h, "fake-shell", shell);
         let config = format!(
             "[attention]\nmin_work = \"1s\"\n[worktrees]\nfetch = false\n[agents.claude]\ncommand = ['{BIN}', \"fake-agent\", \"--as\", \"claude\"]\n{extra}"
@@ -47,25 +42,13 @@ impl World {
         let d = TempDaemon::start_with(BIN, &env, Some(&config)).unwrap();
         Self { home, d }
     }
-
-    fn home(&self) -> PathBuf {
-        ptyro_core::os::canonicalize(self.home.path()).unwrap()
-    }
 }
 
 /// ptyro under another name, so its process is called that: a hard link (the kernel names a
 /// process after the path it was started by), else a copy.
-#[cfg(unix)] // the hand-started agents' tests, which are Unix's
 fn named(path: &std::path::Path) {
     if std::fs::hard_link(BIN, path).is_err() {
         std::fs::copy(BIN, path).unwrap();
-    }
-}
-
-async fn spawn(c: &Client, spec: SpawnSpec) -> SessionInfo {
-    match c.request(Request::Spawn { spec }).await.expect("spawn") {
-        Reply::Session { info } => info,
-        other => panic!("{other:?}"),
     }
 }
 
@@ -90,8 +73,6 @@ async fn wait_for(
 }
 
 /// UX1.2: a session says what it was asked, what it answered, and a shell what it ran.
-// Unix: the shell is a sh script printing OSC 133 marks (Windows' sessions start PowerShell).
-#[cfg(unix)]
 #[tokio::test]
 async fn sessions_report_their_task_reply_and_shell_command() {
     let shell = r"printf '\033]133;A\007$ \033]133;B\007\033]133;C;cmdline=make test; echo ok\007'
@@ -354,8 +335,6 @@ async fn a_session_starts_in_the_directory_asked_for_inside_a_project() {
 }
 
 /// UX1.5: a shell that `cd`s into another repository puts that one in the sidebar too.
-// Unix: the session's shell is a sh script written as `$SHELL` (Windows starts PowerShell).
-#[cfg(unix)]
 #[tokio::test]
 async fn a_shell_that_moves_into_a_repository_registers_it() {
     let w = World::new("exec sleep 60");
@@ -386,8 +365,6 @@ async fn a_shell_that_moves_into_a_repository_registers_it() {
 
 /// UX1.4: Claude typed into a shell session isn't one long "working" command: the session
 /// notes it (`zsh › claude`) and reads its status off its screen, at low confidence.
-// Unix: the session's shell is a sh script written as `$SHELL` (Windows starts PowerShell).
-#[cfg(unix)]
 #[tokio::test]
 async fn an_agent_started_by_hand_in_a_shell_reports_idle_blocked_and_working() {
     // A real process named `claude` (ptyro by another name), started from the shell after an
@@ -865,14 +842,6 @@ async fn quick(
     };
     match c.request(req).await? {
         Reply::Session { info } => Ok(info),
-        other => panic!("{other:?}"),
-    }
-}
-
-#[cfg(unix)] // only the quick terminal's test, which is Unix's
-async fn listed(c: &Client) -> Vec<SessionInfo> {
-    match c.request(Request::List).await.unwrap() {
-        Reply::Sessions { sessions } => sessions,
         other => panic!("{other:?}"),
     }
 }

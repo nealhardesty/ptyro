@@ -5,19 +5,16 @@
 //! engine's own rules are unit-tested in `ptyro_agents::setup`.
 
 use std::io::{Read, Write};
-use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use ptyro_testkit::TempDaemon;
 use serde_json::{Value, json};
 
-const BIN: &str = env!("CARGO_BIN_EXE_ptyro");
-const HINT: &str = "`ptyro profile new work`, then `ptyro profile login work claude`";
+mod common;
+use common::{BIN, Machine, fed, text};
 
-struct Machine {
-    dir: tempfile::TempDir,
-}
+const HINT: &str = "`ptyro profile new work`, then `ptyro profile login work claude`";
 
 impl Machine {
     /// A Linux with apt, sudo and curl, merged with `extra`.
@@ -32,20 +29,8 @@ impl Machine {
         Self { dir }
     }
 
-    fn fake(&self) -> PathBuf {
-        self.dir.path().join("fake")
-    }
-
     fn run(&self, args: &[&str], input: &str) -> Output {
-        let mut child = self
-            .cmd(args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
-        child.wait_with_output().unwrap()
+        fed(self.cmd(args), input)
     }
 
     fn cmd(&self, args: &[&str]) -> Command {
@@ -75,10 +60,6 @@ impl Machine {
     fn ran(&self) -> Vec<String> {
         self.logins().into_iter().filter(|l| l.starts_with("login ")).collect()
     }
-}
-
-fn text(o: &Output) -> String {
-    format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr))
 }
 
 #[test]

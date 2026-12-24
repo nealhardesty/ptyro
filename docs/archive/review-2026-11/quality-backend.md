@@ -1,3 +1,5 @@
+> **Archived, kept for its evidence** (2026-12-23): paths, line numbers and statuses are as they were when it was written.
+
 # ptyro back-end code quality review (2026-11-11)
 
 Scope: `ptyro-daemon`, `ptyro-core`, `ptyro-store`, `ptyro-protocol`, `ptyro-pty`, `ptyro-term`,

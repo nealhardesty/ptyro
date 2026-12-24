@@ -141,12 +141,6 @@ pub fn command_argv(shell: &str, line: &str) -> Vec<String> {
         .collect()
 }
 
-/// The argv that runs a command line ptyro itself was given to run (a check, a status line's
-/// command): `sh -c`.
-pub fn command_shell(line: &str) -> Vec<String> {
-    command_argv("sh", line)
-}
-
 /// Which shell runs a project's scripts (`[scripts] shell`, WIN6; RESEARCH DD3.4 item 3).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -704,7 +698,6 @@ mod tests {
             command_argv("pwsh.exe", "Get-Date"),
             v(&["pwsh.exe", "-NoProfile", "-Command", "Get-Date"])
         );
-        assert_eq!(command_shell("echo hi"), v(&["sh", "-c", "echo hi"]));
     }
 
     #[test]

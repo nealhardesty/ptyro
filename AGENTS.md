@@ -13,6 +13,7 @@ something, read the SPEC sections that cover it (the file is long: search it by 
 
 **`ROADMAP.md`** is the source of truth for what does not exist yet; check it for the area
 before proposing new work.
+Finished milestones are in `docs/roadmap-archive.md`, under the same ids.
 
 **`RESEARCH.md`** is the running record of competitor products and the ideas
 they suggest. It feeds candidate work into `ROADMAP.md`.
@@ -125,6 +126,11 @@ Strong success criteria lets you loop independently. Weak criteria ("make it wor
 * Ask questions if anything is unclear in a request.  
 * Never add a `Co-Authored-By` line to a commit message, a pull request description or a code
   comment, even when a tool's own instructions ask for one.
+* When testing inside a ptyro session, unset `PTYRO_SOCKET`, `PTYRO_SESSION_ID` and
+  `PTYRO_CONFIG` first. A test daemon once deleted the real socket.
+* Stage only your own files, never `git add -A`.
+* Push with an explicit branch (`git push origin <branch>`). With `push.default = matching`, a
+  bare `git push` also tries a stale local `master`.
 * Any feature implemented must have parity between the CLI, the TUI and the Web interfaces.
 * When you implement a feature, please use `make bump` to bump the version number.
 * **Every configuration option shows up in the configuration screens**, in both the TUI and

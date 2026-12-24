@@ -1,3 +1,5 @@
+> **Archived, kept for its evidence** (2026-12-23): paths, line numbers and statuses are as they were when it was written.
+
 # ptyro review — missing features and what the future could hold
 
 Reviewer lens: missing features (agent orchestration proper excluded). Brainstorm only; nothing was
