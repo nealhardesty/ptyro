@@ -516,17 +516,9 @@ pub(super) fn npm_prefix(real: &Path) -> Option<String> {
 /// `dir` is an administrator's (BOOT7: a system npm prefix), by its owner and mode, without
 /// writing in it: neither this user's nor writable by everyone.
 fn admins_folder(dir: &Path) -> bool {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        let Ok(m) = std::fs::metadata(dir) else { return false };
-        Some(m.uid()) != ptyro_core::os::uid() && m.mode() & 0o002 == 0
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = dir;
-        false
-    }
+    use std::os::unix::fs::MetadataExt;
+    let Ok(m) = std::fs::metadata(dir) else { return false };
+    Some(m.uid()) != ptyro_core::os::uid() && m.mode() & 0o002 == 0
 }
 
 /// The user can write in `dir`.

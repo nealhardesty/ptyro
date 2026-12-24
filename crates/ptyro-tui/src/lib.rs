@@ -15,11 +15,8 @@ mod keys;
 pub mod layout;
 mod library;
 mod onboard;
-mod over;
-pub mod tab;
-// The reply parsers are tested everywhere; only Unix asks the terminal yet (outer.rs).
-#[cfg_attr(not(unix), allow(dead_code))]
 mod outer;
+mod over;
 #[doc(hidden)] // public for the benches
 pub mod paint;
 pub mod palette;
@@ -29,6 +26,7 @@ mod screens;
 pub mod settings;
 mod setup_list;
 mod shells;
+pub mod tab;
 pub mod theme;
 mod transcript;
 pub mod tree;

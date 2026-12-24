@@ -837,16 +837,11 @@ mod tests {
         std::fs::create_dir_all(real.parent().unwrap()).unwrap();
         std::fs::write(&real, "[ui]\nmouse = true\n").unwrap();
         // Through a link.
-        #[cfg(unix)]
-        {
-            let link = d.path().join("config.toml");
-            std::os::unix::fs::symlink(&real, &link).unwrap();
-            write_private(&link, "[ui]\nmouse = false\n").unwrap();
-            // The link is still a link, and the file it points at changed.
-            assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
-        }
-        #[cfg(not(unix))]
-        write_private(&real, "[ui]\nmouse = false\n").unwrap();
+        let link = d.path().join("config.toml");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        write_private(&link, "[ui]\nmouse = false\n").unwrap();
+        // The link is still a link, and the file it points at changed.
+        assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
         assert_eq!(std::fs::read_to_string(&real).unwrap(), "[ui]\nmouse = false\n");
         // No temporary file is left, and two writers never share a name.
         let left: Vec<_> = std::fs::read_dir(d.path().join("dotfiles"))
