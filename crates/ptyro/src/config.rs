@@ -576,7 +576,7 @@ fn get(view: &settings::View, key: &str, explain: bool, json: bool) -> Result<i3
 fn check(path: &std::path::Path) -> Result<Vec<String>, String> {
     let config = Config::load(path).map_err(|e| e.to_string())?;
     semantic_config(&config)?;
-    let mut notes = check_config(config, path);
+    let mut notes: Vec<String> = no_file_note(path).into_iter().collect();
     if let Ok(text) = std::fs::read_to_string(path) {
         notes.extend(old_remote_keys(&text));
         notes.extend(retired_keys(&text));
@@ -614,24 +614,16 @@ pub(crate) fn check_text(text: &str, path: &std::path::Path) -> Result<Vec<Strin
     let mut notes = semantic_config(&config)
         .err()
         .map_or_else(Vec::new, |e| e.lines().map(str::to_owned).collect());
-    notes.extend(check_config(config, path));
+    notes.extend(no_file_note(path));
     notes.extend(old_remote_keys(text));
     notes.extend(retired_keys(text));
     Ok(notes)
 }
 
-fn check_config(config: Config, path: &std::path::Path) -> Vec<String> {
-    let mut notes: Vec<String> = config
-        .reserved_in_use()
-        .into_iter()
-        .map(|(section, milestone)| {
-            format!("[{section}] is accepted but not used until {milestone}")
-        })
-        .collect();
-    if !path.exists() {
-        notes.push(format!("create {} to change settings (`ptyro config edit`)", path.display()));
-    }
-    notes
+/// That there is no config file yet, and what makes one.
+fn no_file_note(path: &std::path::Path) -> Option<String> {
+    (!path.exists())
+        .then(|| format!("create {} to change settings (`ptyro config edit`)", path.display()))
 }
 
 /// Write the config (or any file that may hold secrets) atomically: the file 0600, directories

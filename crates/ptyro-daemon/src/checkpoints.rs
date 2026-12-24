@@ -149,9 +149,8 @@ impl Daemon {
                                 .commit
                         }
                     };
-                    let text = g
-                        .diff_between(&path, &base, &to, false, &[])
-                        .map_err(crate::registry::git_err)?;
+                    let text =
+                        g.diff_between(&path, &base, &to).map_err(crate::registry::git_err)?;
                     let (files, truncated) = ptyro_git::diff::parse_diff(&text);
                     Ok(DiffDoc { from: Some(base), files, truncated, against: () })
                 })

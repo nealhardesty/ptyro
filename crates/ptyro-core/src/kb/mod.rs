@@ -353,14 +353,6 @@ fn no_tries(n: &u32) -> bool {
 }
 
 impl RootGithub {
-    /// `acme/app`, or `acme` for the account.
-    pub fn full_name(&self) -> String {
-        match &self.repo {
-            Some(r) => format!("{}/{r}", self.owner),
-            None => self.owner.clone(),
-        }
-    }
-
     /// Whether the account takes `repo` (its `only` and `except`, case ignored as GitHub
     /// does).
     pub fn takes(&self, repo: &str) -> bool {
