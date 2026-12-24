@@ -4117,6 +4117,31 @@ Other ideas:
 - **Pre-trusted Claude worktrees** (M11.0): every new worktree shows Claude's folder-trust dialog
   (ptyro can answer it now). Codex worktrees inherit their project's trust (§20.2); Claude has no
   flag, so this would mean writing `hasTrustDialogAccepted` into the profile's `.claude.json`,
+  only for projects the user trusted already.
+- **Editor integrations**: VS Code/Cursor/Zed "open in", plus a VS Code extension that
+  shows ptyro sessions for the current folder.
+- **Jujutsu (jj) workspaces** via a pluggable VCS backend (Claude's `WorktreeCreate` hook pattern).
+- **libghostty-vt emulator backend** (§5.2) for grapheme/image fidelity once its API is stable.
+- **Kitty graphics / sixel** passthrough for single-client sessions.
+- **E2E relay** (§16.5) with self-hostable server.
+- **Droid** (Claude-compatible hooks), **Copilot CLI** (`COPILOT_HOME` hooks), **Cursor CLI**,
+  **Goose** adapters, in that order (R-AGT-01). Antigravity was promoted to M4.21. **Aider** stays on the generic
+  adapter (maintenance mode). The generic adapter covers all of these meanwhile.
+- **Usage & budget meters** (meters promoted to M4.17; budgets remain here): per-session tokens/cost where agents expose it (Claude `result`
+  `total_cost_usd`, Codex usage), daily totals, rate-limit countdowns.
+- **Per-profile usage meters**: usage and limits per account (builds on the usage meters above).
+- **Sandbox per profile**: separate OS user or container per profile for real isolation (§10.10).
+- **Container/sandbox sessions** (Docker/Podman) per worktree for untrusted repos.
+- **Cloud/SSH hosts as worktree targets**: run agents on a remote box, UI local (overlaps M9.1).
+- **Session templates**: "Claude + shell + dev server" trio spawned together per worktree.
+- **Timeline scrubber**: replay a session's recording synced with its status events and git commits.
+- **Prompt library** with per-project snippets and variables (seeded by `[prompts]`).
+- **`ptyro status-line`** output for tmux/starship/zellij bars, and oh-my-posh segments for pwsh prompts (R-WIN-20).
+- **Plugin system** (WASM) for custom panes/adapters — only if real demand appears.
+- ~~**Windows (ConPTY)** support.~~ Now milestone **WIN** (2026-10-31; RESEARCH DD3, R-WIN-01…20).
+
+---
+
 ## KB — Knowledge base (decided 2026-11-19; open: KB0, KB1 and KB2 are built: the spikes, the store, the way in, redaction, agent sessions, search, the commands, the agents' tools, private sessions, the Library in the TUI and on the web, linked machines, and notes with `remember`; and KB3 is: roots, `ptyro ingest`, the tiers, commits, projects by themselves, staying current, the history's backfill, and the Sources tab and the ingest form in the TUI and on the web; and KB4 is: a shell's commands, and what they print only where asked for; and KB5 is: pointers offered at a prompt, off unless switched on. The code of every task is built; three things were not run, and the box of KB1 stays unticked for them: a real agent inside the TUI (step 1 of the "Done when" with the real Claude and Codex; KB0.3's flags in an interactive Claude session were run 2026-12-18), the golden set with the real embedding model (KB1.6's `make kb-eval-real`: the model was not on the machine), and anything on Linux by hand (CI runs the tests there). The milestone stays open until they are: see the note under its "Done when")
 
 *Why:* the owner has long wanted one knowledge base around all of the work done with agents and
@@ -4873,31 +4898,6 @@ hand (CI runs the tests there); step 5 by hand (the web's end-to-end test and
 `kb_machines.rs` stand for it). KB0 and KB0.3 were ticked 2026-12-18 (Claude's flags ran in an interactive session), KB1 stays unticked for the
 first and the second; KB2 to KB5 are ticked because what they add was walked above and
 is covered by their tests, with the same three runs still owed for the milestone.)*
-
----
-
-  only for projects the user trusted already.
-- **Editor integrations**: VS Code/Cursor/Zed "open in", plus a VS Code extension that
-  shows ptyro sessions for the current folder.
-- **Jujutsu (jj) workspaces** via a pluggable VCS backend (Claude's `WorktreeCreate` hook pattern).
-- **libghostty-vt emulator backend** (§5.2) for grapheme/image fidelity once its API is stable.
-- **Kitty graphics / sixel** passthrough for single-client sessions.
-- **E2E relay** (§16.5) with self-hostable server.
-- **Droid** (Claude-compatible hooks), **Copilot CLI** (`COPILOT_HOME` hooks), **Cursor CLI**,
-  **Goose** adapters, in that order (R-AGT-01). Antigravity was promoted to M4.21. **Aider** stays on the generic
-  adapter (maintenance mode). The generic adapter covers all of these meanwhile.
-- **Usage & budget meters** (meters promoted to M4.17; budgets remain here): per-session tokens/cost where agents expose it (Claude `result`
-  `total_cost_usd`, Codex usage), daily totals, rate-limit countdowns.
-- **Per-profile usage meters**: usage and limits per account (builds on the usage meters above).
-- **Sandbox per profile**: separate OS user or container per profile for real isolation (§10.10).
-- **Container/sandbox sessions** (Docker/Podman) per worktree for untrusted repos.
-- **Cloud/SSH hosts as worktree targets**: run agents on a remote box, UI local (overlaps M9.1).
-- **Session templates**: "Claude + shell + dev server" trio spawned together per worktree.
-- **Timeline scrubber**: replay a session's recording synced with its status events and git commits.
-- **Prompt library** with per-project snippets and variables (seeded by `[prompts]`).
-- **`ptyro status-line`** output for tmux/starship/zellij bars, and oh-my-posh segments for pwsh prompts (R-WIN-20).
-- **Plugin system** (WASM) for custom panes/adapters — only if real demand appears.
-- ~~**Windows (ConPTY)** support.~~ Now milestone **WIN** (2026-10-31; RESEARCH DD3, R-WIN-01…20).
 
 ---
 
