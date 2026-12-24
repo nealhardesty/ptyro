@@ -7433,329 +7433,76 @@ here):
   set to `off`, and state 0 when none applies and when it exits. [S: WT's documented OSC 9;4; not yet
   looked at on screen]
 
-### 20.11 Cross-building for Windows (WIN0.4) **[verified 2026-11-03: cargo-xwin 0.23.1, clang/lld 18.1.3 on Ubuntu 24.04 in WSL, Rust 1.99.1]**
+### 20.11 Cross-building for Windows **[verified 2026-11-03: cargo-xwin 0.23.1, clang/lld 18.1.3 on Ubuntu 24.04 in WSL, Rust 1.99.1]**
 
 *The native Windows build was removed on 2026-11-18 (owner); on Windows, ptyro runs inside WSL2
-(§3.4). Kept as verified history.*
+(§3.4). What stays true of cross-building:*
 
-No Windows machine, Visual Studio or Windows Rust is needed: `cargo xwin check --target
-{x86_64,aarch64}-pc-windows-msvc` from Linux (or macOS, with Homebrew's LLVM) downloads Microsoft's
-CRT and SDK into `~/.cache/cargo-xwin` (about 1 GB, once, under Microsoft's licence:
-`XWIN_ACCEPT_LICENSE=1`). `make check-windows` wraps it. The native route (Build Tools on
-Windows) wasn't needed to get the list below: compile errors are the same either way. [V]
+- `cargo xwin check --target {x86_64,aarch64}-pc-windows-msvc` builds the C libraries ptyro bundles
+  (ring 0.17.14, libsqlite3-sys 0.38.2, zstd-sys 2.1.2) from Linux or macOS, with no Windows machine
+  or Visual Studio. ring on ARM64 needs a `clang` wrapper that turns clang-cl's `/imsvc` into
+  `-isystem`. [V]
 
-- **The C libraries ptyro bundles all build, for both targets:** ring 0.17.14, libsqlite3-sys
-  0.38.2 (bundled SQLite) and zstd-sys 2.1.2. H2's worry (they fail with no Windows C compiler)
-  is answered by clang-cl and the xwin sysroot. [V]
-- **ring on ARM64** compiles with the GNU-style `clang` driver whatever `CC` says, but cargo-xwin's
-  `CFLAGS` are clang-cl's (`/imsvc DIR`), which clang reads as a file. cargo-xwin's
-  `--cross-compiler clang` fixes ring and breaks SQLite and zstd (its sysroot clashes with the
-  MSVC `intrin.h` in clang 18: `__prefetch`; with clang 19 its headers aren't case-insensitive:
-  `Windows.h` not found). What works is `scripts/xwin/clang` first on `PATH`: `/imsvc` becomes
-  `-isystem` for plain `clang` calls. cargo-xwin links its `clang-cl` to the first `clang` on
-  `PATH` on every run, so the wrapper, called by that name, passes everything through in cl mode,
-  and finds the real clang through its own symlinks (`readlink -f`). [V]
-- **What stops a build, in order** (a scratch tree with `ptyro-core`'s `compile_error!` lifted,
-  each layer stood in to reach the next; x64 and ARM64 alike):
-
-  | Crate | For Windows | What it needs |
-  |---|---|---|
-  | `ptyro-core` | 10 errors (lib), 31 (tests) | file modes (`OpenOptionsExt::mode`, `PermissionsExt`), `O_NOFOLLOW`/`O_NONBLOCK` (`imports.rs`), `getuid` (`paths.rs`); tests: `symlink` |
-  | `ptyro-protocol`, `ptyro-git`, `ptyro-meaning`, `ptyro-drive` | build | nothing (ptyro-git's tests: 2) |
-  | `ptyro-term` | 6 | `record.rs`: mode 0600 and `read_exact_at` (Windows: `seek_read`) |
-  | `ptyro-store` | 2 | permissions in `chat.rs` |
-  | `ptyro-agents` | 1 | `from_mode` in `locate.rs`, a symlink in `profile.rs` |
-  | `ptyro-client` | 1 (and what follows) | `tokio::net::UnixStream`: the transport (WIN3's is `wsl.exe … ptyro proxy` over stdio) |
-  | `ptyro-tui` | 3, once off `ptyro-pty` | it uses `ptyro-pty` only for `CLIENT_ENV` and `local_time_hm` (both belong in `ptyro-core`); then `health.rs` (chmod 600), `onboard.rs` (a 0600 write) and `outer.rs` (polls stdin's fd for the OSC 10/11 replies; a Windows console needs another way) |
-  | `pty-process` → `ptyro-pty` → `ptyro-daemon`, `ptyro-testkit` | 65 | Unix PTYs: the daemon side (track D) |
-  | `ptyro` (the binary) | 41, in 15 files, once the daemon, `ptyro-pty` and `ptyro-testkit` are `cfg(unix)` dependencies | the daemon only in `daemon start` and `handoff-version` (3 uses); the rest are modes, uids, `setsid`, `process_group`, `ESRCH` |
-
-  **Built (WIN3, 2026-11-03):** the `compile_error!` is the daemon's now; `ptyro_core::os` holds
-  what differs (private files and folders, `no_follow`, `detach`, executables by `PATHEXT`, the
-  uid, `CLIENT_ENV`); `ptyro-tui` takes `ptyro-pty` only on Unix (its clock uses the time
-  crate's local offset on Windows); the binary takes the daemon, `ptyro-pty` and the testkit
-  only on Unix, and what only a daemon host does says to run it in WSL. `/dev/urandom` gave way
-  to the getrandom crate (`ProcessPrng` on Windows). `ptyro.exe` links with an 8 MiB main stack
-  (`/STACK`): Windows' 1 MiB overflowed at once in a debug build. The outer terminal's colour
-  query reads Windows Terminal's answers from crossterm's key events on Windows (§20.12). Run on Windows 11 (test binaries started from WSL through interop):
-  ptyro-core 135, ptyro-tui 221, ptyro-term 41, ptyro-protocol 30, ptyro-store 23, ptyro-client 7
-  and the rest pass; tests of Unix behaviour (shells, the daemon's emulator and recorder, modes,
-  symlinks, `sh`) are `#[cfg(unix)]`. ptyro-agents and ptyro-git only compile there: they run in
-  the daemon, and their tests assume Unix paths and Unix git. [V]
-
-  **Built (WIN4, 2026-11-04):** `ptyro-pty` builds for Windows too (x64 and ARM64, clippy clean):
-  pty-process, rustix and libc are its Unix dependencies, and `windows.rs` stands beside
-  `unix.rs` with the same functions. Its PTY types (`Reader`, `Writer`, `Master`) are empty enums
-  there, so code that holds one type-checks and can't be reached; `spawn` says sessions on Windows
-  are WIN5's and to run the daemon in WSL. `Signal` keeps the POSIX numbers clients send. Local
-  time there is the time crate's offset. `make check-windows` and `make test-windows` include it.
-  Smart App Control refused ptyro-pty's unsigned debug test binary on this machine (Device Guard)
-  while it ran ptyro-core's (139 tests passed, `shell::default_shell` picking pwsh first), so
-  ptyro-pty's Windows tests run in CI's `windows` job (§20.12). [V]
-
-  What this table said, before it was built: the client side (core, protocol, client, term, tui and the binary without the daemon) is
-  about 65 small changes, nearly all "a file only its owner reads" and "who am I", plus two real
-  designs: the client's transport, and reading the outer terminal's replies. The `ptyro-tui` row
-  was checked for both targets; the rest for x64 with ARM64 matching at every layer it reached. [V]
-
-### 20.12 The Windows client in Windows Terminal (WIN3) **[verified 2026-11-03: Windows 11 build 26200, Windows Terminal from the Store, crossterm 0.29.0]**
+### 20.12 Windows Terminal, PowerShell and Windows' shells **[verified 2026-11-03 to 2026-11-06: Windows 11 build 26200, Windows Terminal from the Store]**
 
 *The native Windows build was removed on 2026-11-18 (owner); on Windows, ptyro runs inside WSL2
-(§3.4). Kept as verified history.*
+(§3.4). These are the facts that still matter to someone in WSL2, Windows Terminal or
+PowerShell:*
 
-- **Windows Terminal answers OSC 10/11 and DA1, as key presses.** A program in raw mode that
-  writes `OSC 10;? ST OSC 11;? ST CSI c` gets the answers through `ReadConsoleInputW` (crossterm's
-  `event::read`) as one key event per character, kind Press, no modifiers, with every ESC dropped
-  (an injected ESC has no virtual key, which crossterm skips): `]10;rgb:cccc/cccc/cccc\`
-  `]11;rgb:0c0c/0c0c/0c0c\` `[?61;4;6;7;14;21;22;23;24;28;32;42;52c`, all within 12 ms (Campbell).
-  `outer::console_replies` picks them out of the keys typed meanwhile. End to end, a WSL session
-  under `ptyro.exe` in a tab using the Campbell PowerShell scheme was answered
-  `rgb:0101/2424/5656`, that scheme's background. [V]
-- **Keys from a console are already disambiguated.** crossterm's Windows reader builds each key
-  from the record's virtual key code and its modifier flags: `VK_RETURN` with Shift is Shift+Enter,
-  `VK_TAB` is Tab while Ctrl+I is `Char('i')` with Ctrl, and releases arrive as Release events
-  (dropped unless the program asked for them, `ptyro-term` `input.rs`). Windows Terminal hands
-  conpty full records (win32-input-mode). crossterm's `supports_keyboard_enhancement` is always
-  false on Windows, and the kitty protocol isn't needed there. [V for crossterm's code, from its
-  source; S for Windows Terminal's records, from its documentation]
-- **Smart App Control blocks some unsigned programs and not others.** With it on, a freshly built
-  unsigned `probe.exe` (debug and release) was refused ("An Application Control policy has blocked
-  this file", CodeIntegrity event 3077). Every unsigned `ptyro.exe` that day ran, debug and
-  release (the release build is what the zips ship). It judges a file by its contents, not its
-  name or folder: a fresh hello-world ran, the refused probe stayed refused under another name,
-  and `ptyro.exe` renamed still ran. The probe was small, put the console in raw mode and read
-  keys, which may look like a keylogger (a guess). The ConPTY spike (§20.13) ran as a debug build
-  and was refused as a release build. There's no per-file exception, and turning it off can't be
-  undone without reinstalling Windows. Signing (WIN12) is the real answer; install.ps1 says what
-  happened if `ptyro.exe` is refused. [V]
-- **A detached daemon needs a console, just not a window.** Started with `DETACHED_PROCESS`
-  (no console at all), every console program the daemon ran in the background (git, gh, cmd) got
-  a console of its own, and so a window: with Windows Terminal as the default terminal, each git
-  call flashed a Windows Terminal window open and shut (2026-11-04, the native daemon from WIN7
-  polling git). `CREATE_NO_WINDOW` gives the daemon a console with no window, and its children
-  inherit it. `ptyro_core::os::detach` uses it; its test runs itself detached and asks
-  `GetConsoleProcessList` (no console under `DETACHED_PROCESS`, one with `CREATE_NO_WINDOW`) and
-  `GetConsoleWindow`. It failed under `DETACHED_PROCESS` and passes with `CREATE_NO_WINDOW` on
-  Windows 11 (2026-11-05; Smart App Control refused one rebuild of the test binary the day before,
-  then let a later one run). [V]
-- **No one quoting suits every Windows shell.** An agent runs a hook or status line `command` in
-  a shell: Claude in Git Bash when it finds one, else PowerShell (its `shell` field, `"bash"` or
-  `"powershell"`, picks; a `statusLine` has none) [S, Claude's hooks and status line docs,
-  2026-11-04]. Run in Git Bash 2.x, Windows PowerShell 5.1 and cmd on Windows 11 build 26200:
-  a path with nothing to quote, written with forward slashes (`C:/Users/me/…/ptyro.exe hook …`),
-  runs in all three; with backslashes Git Bash drops them; a quoted path (`"C:/Program Files/…"
-  …`) runs in Git Bash and cmd but PowerShell reads a string, not a command; PowerShell's
-  `& '…' …` runs only there. So ptyro writes its path with forward slashes, unquoted; a path
-  that needs quotes (a space in the user's name) becomes its 8.3 short name
-  (`GetShortPathNameW`, kept on the system volume by default); and failing that, Claude's hooks
-  name PowerShell (`"shell": "powershell"`, `& '…'`), which every Windows has, while the status
-  line and Codex get double quotes (Git Bash and cmd). Claude's exec form (`args`,
-  no shell, v2.1.139) was passed over: reports say plugin `hooks.json` ignores it, and that on
-  Windows with Git Bash it still goes through bash [U]. [V for the three shells]
-- **A detached child inherits the parent's standard handles.** std starts a Windows child with
-  `bInheritHandles`, so it gets every inheritable handle, the parent's stdout among them, whatever
-  its own `Stdio` says: a daemon the CLI started held the pipe a script (or WSL's interop) read
-  the CLI's output from, and the reader waited for its end for as long as the daemon ran (seen:
-  `ptyro doctor` from WSL hung until its timeout when it started the daemon). Before starting
-  anything detached, ptyro clears the inherit flag on its own standard handles
-  (`ptyro_pty::std_handles_private`); a child given them on purpose still gets std's copies.
-  [V, 2026-11-05: with the fix, PowerShell's `$out = & ptyro.exe new …`, which starts the daemon,
-  returns at once with the output.] **Not covered:** handles the CLI itself inherited from *its*
-  parent that aren't its standard handles (a PowerShell started from WSL hands its interop pipes
-  on) still reach the daemon, so the WSL side of such a chain waits. The whole fix is to start a
-  daemon with no inheritance at all (`CreateProcessW` with `bInheritHandles` off; it wants
-  nothing inherited), which std's `Command` can't do.
-- **ConPTY holds a lone ESC.** Raw input reaches ConPTY as VT, where ESC may begin a sequence:
-  a lone one (`send --raw '\e'`, an answer's "deny", a stop key) waited for the rest and never
-  arrived (a Codex panel stayed open, 2026-11-04). For a program in win32-input-mode, a lone ESC
-  (at the end, or before another) goes as the Escape key's record (`input::raw_input`); whole
-  sequences (`\e[B`) and Alt+key (`\ex`) went through as they are. [V for the held ESC]
-- **Codex 0.166 on Windows** (2026-11-05): its approval overlay says its keys, `y` proceed, `p`
-  don't ask again, `esc` no (ptyro sent `a` for "always"; it sends `p` when offered); its trust
-  question is "Trust this folder?" with "1. Trust and continue" preselected (Enter) and Esc to
-  quit, and text typed into it can quit Codex; with no `[windows] sandbox` it runs each command as
-  you ("Environment: local") and asks first, offering no setup. [V]
-- **PowerShell's execution policy** (Restricted by default) refuses `install.ps1` run as a file,
-  but not `irm … | iex`, which evaluates a string. [V]
+- **Windows Terminal answers OSC 10/11 and DA1** within 12 ms. A Windows program that reads console
+  records gets the answer as one key press per character, with every ESC dropped. [V] Its own keys
+  go to ConPTY as full records (win32-input-mode, §20.13). [S]
 - **`wt.exe` splits its command line at every `;`**, also inside a `powershell -Command` string
-  after `--`: a script file avoids it (as `tab.rs` escapes `\;`). [V]
-- **ptyro as a Windows app (WIN10)** [V, 2026-11-05, Windows 11 build 26200]:
-  - An unpackaged app's toasts carry its name and icon when its AppUserModelID is registered
-    under `HKCU\Software\Classes\AppUserModelId\<AUMID>` (`DisplayName`, `IconUri` a PNG
-    path); no Start-menu shortcut is needed and no administrator. ptyro's is `dev.ptyro.app`,
-    its icon the web app's, written to `<data>\ptyro.png`.
-  - A toast whose `<toast>` has `launch="<uri>" activationType="protocol"` opens that URI when
-    clicked, through the URI's registered handler (`HKCU\Software\Classes\ptyro`, with
-    `URL Protocol` and `shell\open\command`), for any AppUserModelID, PowerShell's included.
-    Buttons work the same way (`<action activationType="protocol" arguments="<url>">`): the
-    Approve and Deny links open in the browser. A toast's `Tag` (≤ 64 characters) makes the
-    next one for the same session replace it.
-  - `ptyro.exe` registers both itself at start (the native daemon, and any client command but
-    `uninstall`), writing only what differs, so an install that moved fixes itself; never from
-    a sandbox (`PTYRO_HOME`, as tests run). `ptyro uninstall` removes them.
-  - Links are `ptyro://attach/<session>[?remote=local|wsl://<distro>]`. A browser can hand
-    Windows any `ptyro:` link (it asks first), so `open-url` follows only that shape: an address
-    of `[A-Za-z0-9._-]` not starting with `-`, a remote of those two forms; anything else opens
-    nothing. A click runs `ptyrow.exe open-url "%1"`, which opens a Windows Terminal tab
-    (`wt.exe -w 0 new-tab -- ptyro.exe [--remote R] attach <session>`; `-w 0` makes a window
-    when none is open), else a console window of its own. Seen: a WSL session opened in a tab
-    from its link.
-  - The toast script checks the registry itself (`Test-Path`), so a WSL daemon's toasts become
-    ptyro's the moment `ptyro.exe` has run on that Windows, with nothing cached.
-- **Task Scheduler** [V, 2026-11-05]: `schtasks /Create /XML` reads a UTF-16 file with its byte
-  order mark. `schtasks /Query /XML` gives the principal's user as a SID and the trigger's as
-  `DOMAIN\user`, and leaves out `RunLevel` when it is `LeastPrivilege` (the default). A
-  per-user `LogonTrigger` with an `InteractiveToken` registers without elevation.
-- **Windows hosts over ssh (WIN11)**: Windows' OpenSSH server hands a command to `cmd.exe` (its
-  default) or to PowerShell (`DefaultShell`); neither has `sh`, both run `ptyro proxy` as it
-  is (install.ps1 put its folder on the user's `PATH`, which an ssh session gets). Both answer
-  `echo %OS% $env:OS` with `Windows_NT` in their output, a POSIX shell with neither, whatever the
-  locale (the "not recognized" message is localized). [S, Microsoft's OpenSSH docs; the probe's
-  answers V in cmd and PowerShell 5.1 on Windows 11]
-- **What running every test on Windows found (WIN13)** [V, 2026-11-06, CI's `windows-latest`
-  and Windows 11 build 26200]:
-  - **Paths as patterns see `/`.** A tool's file comes as `src\api.rs` on Windows, and leases,
-    guards (both removed since) and a profile's `match.paths` are written with `/`: none of them
-    matched until both sides were spelled with `/` (`os::slash_path`).
-  - **An address typed as `C:\…` is a path** (`os::looks_like_path`): `--project C:\src\app`
-    was looked up as a project's name.
-  - **Git Bash reports its folder as `/c/Users/…`** (OSC 7); the native daemon reads it as
-    `C:\Users\…` (`os::reported_folder`).
-  - **`std::fs::canonicalize` gives `\\?\C:\…`,** which git can't read a config at, nor an
-    agent a folder: ptyro's own `os::canonicalize` drops the prefix, product code and tests.
-  - **`curl -o /dev/null` fails on Windows after a good answer**: `NUL` (`os::DEV_NULL`).
-  - **MSYS programs expand an unquoted `{…}` themselves**, and Rust leaves an argument without
-    a space unquoted: compact JSON (`{"type":"x"}`) reached Git Bash's `sh` as an empty
-    argument (reproduced with Git for Windows 2.x's `sh.exe`). ptyro quotes every argument of a
-    program it chains on Windows (`os::quoted_args`).
-  - **A console's input handle is signalled for every record** (focus, window size, a key let
-    go), not only for a character: `input_ready` takes the others off and waits on.
-  - **Windows keeps a file in use for a moment** after the process that had it exits (os error
-    32): removing a folder right after the daemon stops is tried again for a few seconds.
-  - **A link to a folder is removed with `remove_dir`** there, not `remove_file`.
-  - **A cooked console's line editor** takes ESC as "clear the line": a bracketed paste typed
-    into a program reading lines in cooked mode loses its markers and new lines. Programs that
-    ask for bracketed paste read raw VT input (real agents do; so does the fake agent then).
-  - **`daemon stop` without `--force` refuses while sessions run**: the testkit's stop on Windows
-    (no SIGTERM there) is `--force`, else the kill after it lost unsaved state.
-  - **A daemon's health** reads the working set (`K32GetProcessMemoryInfo`) and the handle count
-    (`GetProcessHandleCount`): `ps` and `/proc` aren't there.
-- **A named pipe is never `stat`ed.** Asking for a pipe's attributes (`Path::exists` on
-  `\\.\pipe\…`) opens it, which can take an instance a client is waiting for; a server the
-  daemon started watches the daemon's process instead (`PTYRO_DAEMON_PID`, `WaitForSingleObject`).
-  [S]
+  after `--`: a script file avoids it (or `\;`). `wt.exe -w 0 new-tab -- …` opens a tab in the
+  current window, or a window when none is open. [V]
+- **PowerShell's execution policy** (Restricted by default) refuses a `.ps1` run as a file, but not
+  `irm … | iex`, which evaluates a string. [V]
+- **Toasts** (ptyro's come from PowerShell, §20.10): a button is `<action
+  activationType="protocol" arguments="<url>">`, and opens that URL in its registered handler, so
+  Approve and Deny open in the browser. A toast's `Tag` (at most 64 characters) makes the next one
+  for the same session replace it. [V]
+- **No one quoting suits every Windows shell.** A path with nothing to quote, written with forward
+  slashes, runs in Git Bash, PowerShell 5.1 and cmd; with backslashes Git Bash drops them; a quoted
+  path runs in Git Bash and cmd, but PowerShell reads a string, not a command (it wants `& '…'`).
+  [V] Claude Code runs a hook's command in Git Bash when it finds one, else PowerShell. [S]
+- **Git Bash reports its folder as `/c/Users/…`** (OSC 7), and MSYS programs expand an unquoted
+  `{…}` themselves, so compact JSON must be quoted. [V]
+- **Windows' OpenSSH server hands a command to `cmd.exe`** (its default) or to PowerShell
+  (`DefaultShell`); neither has `sh`. Both answer `echo %OS% $env:OS` with `Windows_NT` in their
+  output, a POSIX shell with neither. [S for the server; V for the answers]
+- **Codex 0.166's own words** (seen on Windows, 2026-11-05): its approval overlay names its keys, `y`
+  proceed, `p` don't ask again, `esc` no (ptyro sends `p` for "always" when offered); its trust question
+  is "Trust this folder?" with "1. Trust and continue" preselected (Enter) and Esc to quit, and text
+  typed into it can quit Codex. [V]
+- **Smart App Control** refuses some freshly built unsigned programs and runs others; it judges a
+  file by its contents, not its name or folder, and has no per-file exception. [V]
 
-### 20.13 ConPTY (WIN0.2, WIN0.3) **[verified 2026-11-03: Windows 11 build 26200.9711 (25H2), x64; inbox conhost 10.0.26100.1; conpty.dll and OpenConsole.exe 1.25.2609.30003 from the NuGet package Microsoft.Windows.Console.ConPTY 1.25.260930003 (MIT, Microsoft-signed)]**
+### 20.13 ConPTY and win32-input-mode **[verified 2026-11-03: Windows 11 build 26200.9711 (25H2), x64; inbox conhost 10.0.26100.1; the packaged conpty.dll and OpenConsole.exe 1.25.2609.30003]**
 
 *The native Windows build was removed on 2026-11-18 (owner); on Windows, ptyro runs inside WSL2
-(§3.4). Kept as verified history (the spike, `spikes/conpty`, went with it).*
+(§3.4). ptyro's emulator still speaks win32-input-mode to a program that asks for it
+(`crates/ptyro-term/src/input.rs`):*
 
-`make spike-conpty` (`spikes/conpty`, `scripts/spike-conpty.sh`) plays what ptyro needs through
-both ConPTYs: Windows' own (`CreatePseudoConsole` in kernel32, the conhost in System32) and the
-newer one Microsoft ships as a package (`ConptyCreatePseudoConsole` in conpty.dll, which runs the
-OpenConsole.exe beside it), each with and without `PSEUDOCONSOLE_PASSTHROUGH_MODE`. A host
-process records what comes out; a child writes each case and logs what reaches it. The report
-judges the output with ptyro's own sniffer and emulator; the full tables are in
-`spikes/conpty/REPORT.md`. The results held across five runs. [V]
-
-- **Two different machines.** The inbox conhost keeps its own screen buffer and paints it into
-  the pipe. The packaged one passes the program's bytes through as they are: 2 MiB of coloured
-  lines came out byte for byte. `PSEUDOCONSOLE_PASSTHROUGH_MODE` (`0x8`) changes nothing on
-  either: the inbox conhost accepts the flag and goes on painting, and the packaged one passes
-  bytes through without it. [V]
-- **What each writes first.** Inbox: `\e[?9001h\e[?1004h\e[?25l\e[2J\e[m\e[H`. Packaged:
-  `\e[1t\e[c\e[?1004h\e[?9001h` (it asks the terminal for DA1, but doesn't wait for the answer:
-  the child's first output came 31 ms after the spawn, against 12 ms for the inbox one). Both ask
-  for win32-input-mode (`?9001h`) and focus reports (`?1004h`) for themselves, and turn both off
-  when the pseudoconsole closes. The inbox one also sets the title to the child's path (OSC 0). [V]
-- **Sequences a program writes, inbox:** OSC 133 is understood and stays in place. Every other
-  OSC ptyro reads (7501, 9, 777, 9;4, 9;9, 7, 52, 21337, 99), the mode switches (2026, 2004,
-  1000/1006, 1004, kitty's `>1u`), DECSCUSR, the tmux DCS wrapper and APC pass through, but at
-  once, ahead of the text written before them, which waits for conhost's next paint. OSC 8 gets
-  an `id=`, OSC 2 comes out later as OSC 0, sixel is dropped, and SGR is re-encoded: it looks the
-  same, but a foreground colour is left on blank cells. **Packaged:** every one kept, in place. [V]
-- **Queries, inbox:** conhost answers DA1 (`\e[?61;6;7;21;22;23;24;28;32;42c`), DA2
-  (`\e[>0;10;1c`), DSR, CPR, DECRQM, DECRQSS and `CSI 18 t` itself, so the terminal never sees
-  them. It drops OSC 10/11 and XTGETTCAP, and passes on XTVERSION, kitty's `CSI ? u`, the OSC
-  7501 probe and `CSI 14/16 t`. **Packaged:** every query is passed on, for the terminal (ptyro)
-  to answer, as on Unix. After a resize it asks the terminal for the cursor position (`\e[6n`). [V]
-- **Keys.** A child in VT input mode reads every key and report unchanged (text, Enter, cursor
-  and function keys, Alt, Ctrl, UTF-8, bracketed paste, SGR mouse, focus, kitty CSI u), through
-  both. A child reading console records with VT input off, as PowerShell's PSReadLine and cmd
-  do, gets records with the right modifiers from plain VT (Ctrl+Up, Alt+x). But NUL becomes
-  Ctrl+Shift+2, not Ctrl+Space. Kitty's CSI u is dropped by the inbox conhost and arrives as
-  seven junk characters from the packaged one. Win32-input-mode (`CSI Vk;Sc;Uc;Kd;Cs;Rc _`) gives
-  that child exact records (Shift+Enter, Ctrl+Space) through both. The other way round, it fails:
-  win32-input-mode Shift+Enter reaches a VT child that pushed kitty flags as a plain `\r`, with
-  the Shift lost. [V]
-- **Ctrl+C and closing.** A typed `0x03` is CTRL_C_EVENT for a child with processed input, and
-  the byte for one without. `ClosePseudoConsole` returns at once (0 ms). The child gets
-  CTRL_CLOSE_EVENT and exits with `0xC000013A`. [V]
-- **Resizing.** The inbox conhost repaints the screen after a resize (1–2 KB, erase and home), and
-  when it does depends on timing. Replayed into ptyro's emulator, 60 lines and three resizes
-  ended with 28 to 48 lines of history, against the program's own 37: lines added, or lost. The
-  packaged one writes nothing but its cursor-position query, and the history is exactly 37. The
-  alternate screen came through a resize intact in both. [V]
-- **Recorded programs** (ptyro-term's fixtures: Claude Code twice, Codex, vim, ls): the same text
-  in every row through both. Identical styles through the packaged one; through the inbox one,
-  the same look (the foreground on blanks again). [V]
-- **Speed.** Key to echo: at most 1 ms through either. Throughput of 2 MiB of coloured lines:
-  about 6 MiB/s inbox, about 21 MiB/s packaged. [V]
-- **WIN0.3: a pseudoconsole outlives the process that made it, if another holds it.** An `HPCON`
-  is a pointer to three handles, `{ hSignal, hPtyReference, hConPtyProcess }` (microsoft/terminal
-  `src/winconpty/winconpty.h`), in both ConPTYs; the third is conhost.exe's or OpenConsole.exe's
-  process. The creator exited without `ClosePseudoConsole`. A process that had our two pipe ends,
-  those three handles and the child's process handle kept the session going: it got them either
-  inherited at its creation (`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`) or copied into it while it ran
-  (`DuplicateHandle`), which both worked. The child's output kept coming, typing reached it, and
-  `ResizePseudoConsole` and `ClosePseudoConsole` worked on an `HPCON` rebuilt from the three
-  handles (allocated on the process heap, which `ClosePseudoConsole` frees). Held by nobody, the
-  child and its conhost died with the creator. **The one trap:** the creator's pending
-  `ReadFile` on the output pipe swallowed a chunk as it exited, in 2 of 10 runs. A handover must
-  cancel its reader (`CancelIoEx`) and pass on what it already read. The layout is internal, but
-  it hasn't changed since Windows 10 1809, and bundling conpty.dll pins it. [V]
-- **Built (WIN5, 2026-11-04)** [V on Windows 11 25H2, x64, unless marked]:
-  - `ptyro-pty`'s tests run natively there: 18 with the packaged ConPTY beside the test binary,
-    17 with Windows' own (the OSC-order test needs the packaged one). They cover a program's exit
-    code, typing and resizing (`mode con` reports 100 columns), Ctrl+C reaching `ping`, a stop
-    that ends a program and the one it started, a `.cmd` on the PATH given `50% & more`, and a
-    missing program named in the error.
-  - The pinned package (Microsoft.Windows.Console.ConPTY 1.25.260930003, SHA-256
-    `02b07b34…ae7ee`): its four files are Microsoft-signed (`Get-AuthenticodeSignature`).
-  - A release `ptyro.exe` with the packaged ConPTY beside it: `--remote local` started a daemon
-    on `\\.\pipe\ptyro-<hash>`; `new`, `read`, `ls --json` (the Windows cwd) and `kill` worked,
-    and a session saw `PTYRO=1`, `TERM=xterm-256color`.
-  - An anonymous pipe can't be overlapped, so each session's pipes go through tokio's blocking
-    pool (one waiting read per session). The console host keeps the output pipe open after the
-    program exits: the console is closed once the job is empty, and that ends the output.
-  - A process started with an empty `STARTUPINFO` std handle set (`STARTF_USESTDHANDLES`, none
-    given) writes to its console even when the daemon's stdout is a pipe.
-  - Smart App Control refused the unsigned debug `ptyro.exe` that carries the daemon, and ran
-    the release build (§20.12).
-- **Built (WIN7, 2026-11-04)** [V on Windows 11 25H2 with a release `ptyro.exe`]:
-  - A shell session running `ping` reports `ping` as its foreground program, with its
-    directory (read from the PEB at `ProcessParameters` 0x20, `CurrentDirectory` 0x38, the
-    64-bit layout); a session's PowerShell listening on a port had it in `ls --json` (ports
-    removed 2026-11-17).
-  - Windows refuses symbolic links without Developer Mode (`ERROR_PRIVILEGE_NOT_HELD`, 1314):
-    a folder is then linked as a junction (`mklink /J`, no privilege needed) and a file as a hard
-    link, or copied across drives; the notes say which.
-  - `canonicalize` gives `\\?\C:\…`; ptyro drops the prefix (the standard library adds it back
-    for long paths) and compares Windows paths without case.
-- **What it decides** (DD3.4; decided by the owner 2026-11-04, ROADMAP WIN0.5 d and g) **[decided]**:
-  - **The PTY: (c).** Bundle the packaged conpty.dll and OpenConsole.exe: about 1.2 MB per
-    architecture, MIT, signed by Microsoft. Use the inbox ConPTY only when they are missing. The
-    packaged one is the only one that keeps ptyro's side channels in order, lets ptyro answer
-    queries (OSC 10/11 for the outer colours, `CSI 16 t` for Claude Code), keeps sixel, leaves the
-    scrollback alone on resize and is 3.5 times faster, and it pins the `HPCON` layout.
-  - **Keys:** a Windows session sends kitty CSI u when its program has pushed kitty flags (ptyro's
-    emulator sees the push pass through), and otherwise win32-input-mode, which conhost asks for.
-    Plain VT works for everything but the keys only those two can tell apart. Sending CSI u to a
-    program that reads records breaks it.
-  - **Live upgrade:** possible without holder processes. The old daemon hands the new one, by
-    inheritance as `handoff.rs` does on Unix, each session's pipe ends, its three `HPCON` handles,
-    the child and its job object, and stops reading first. The owner chose this (WIN0.5 d,
-    2026-11-04) over restart and resume, which stays as the fallback when a handover fails.
+- **win32-input-mode** is asked for with `CSI ? 9001 h`; a key is then `CSI Vk;Sc;Uc;Kd;Cs;Rc _`.
+  Both ConPTYs ask the terminal for it, and for focus reports (`?1004h`), when they start. It gives a
+  program that reads console records (PSReadLine, cmd) exact keys, Shift+Enter and Ctrl+Space
+  included. From plain VT that program gets the right modifiers for most keys, but NUL becomes
+  Ctrl+Shift+2; kitty's CSI u is dropped or arrives as junk. The other way round, win32-input-mode
+  Shift+Enter reaches a VT program that pushed kitty flags as a plain `\r`. So ptyro sends kitty's
+  keys when the program pushed kitty flags, else records when it asked for them. [V]
+- **ConPTY holds a lone ESC**, which may begin a sequence, so the key never arrives. For a program
+  in win32-input-mode ptyro sends it as the Escape key's record (`input::raw_input`); whole
+  sequences and Alt+key go as they are. [V]
+- **Windows' own ConPTY repaints; the packaged one passes bytes through.** The inbox conhost keeps
+  its own screen: other OSCs than 133 arrive ahead of the text written before them, sixel is
+  dropped, it answers DA1, DA2, DSR and DECRQM itself and drops OSC 10/11 queries, and a resize
+  repaints and can add or lose history lines. The packaged one (NuGet
+  `Microsoft.Windows.Console.ConPTY`, MIT) keeps every sequence in place and passes every query on.
+  `PSEUDOCONSOLE_PASSTHROUGH_MODE` changes nothing on either. [V]
+- **A pseudoconsole outlives the process that made it, if another holds it.** An `HPCON` points to
+  three handles (`hSignal`, `hPtyReference`, `hConPtyProcess`); given those and the two pipe ends,
+  another process keeps the session going. The creator must cancel its pending read first
+  (`CancelIoEx`), or that read can swallow a chunk as it exits (2 of 10 runs). [V]
 
 ### 20.9 Chrome shows a service worker's certificate, not the connection's
 
