@@ -18,7 +18,7 @@ Conventions:
   - `id` is the full session id;
   - `handle` is the shortest unambiguous suffix at the time of the call;
   - `name` is what people type.
-- **Pretty-printed vs. streaming:** `--json` prints one pretty-printed document. The exceptions
+- **Pretty-printed vs. streaming:** `--json` prints one JSON document, usually pretty-printed. The exceptions
   are `events --json`, `events --follow`, `setup`, `install`, `update` and `machine update`, which
   print one compact JSON value per line (NDJSON).
 - **Exit codes** don't change with `--json` ([the table](commands.md#exit-codes)).
@@ -274,11 +274,12 @@ Not pinned by the snapshot yet; new fields may be added.
 
 - `ptyro setup --dry-run --json`, `ptyro install … --dry-run --json` → `{platform, entries: [{id, name,
   kind, label, state, ticked, picked, needed_by, action?, moves?, blocked, doc}]}`. `state` is
-  `missing`, `installed`, `outdated`, `other` or `too_old`; `action` is `{via, command, admin, update,
+  `missing`, `installed`, `outdated`, `other` or `too_old`, and beside it, as the state has them, are
+  `version`, `path`, `latest`, `via` and `system`; `action` is `{via, command, admin, update,
   after, moving?}`.
 - Without `--dry-run`, and for `ptyro update --json`: a line an event, tagged `event`: `elevating`
   (`ids`), `started` (`id, name, command, admin`), `line` (`id, text`), `done` (`id, version`),
-  `failed` (`id, error, fix, in_use?`), `skipped` (`id, reason, fix`), `blocked`, `logins` (`ids`)
+  `failed` (`id, error, fix, in_use?`), `skipped` and `blocked` (`id, reason, fix`), `logins` (`ids`)
   and last `finished` (`report: {done, failed, skipped, blocked, tools}`).
 - `ptyro update --check --json` → `{outdated: [{id, name, program, version, latest, command, via?, admin,
   doc, path?, managed?, move_to?}], ignored: [id], failed: {id: why}, checked}`.

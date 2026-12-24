@@ -91,7 +91,10 @@ owner closed the phones, push, Tailscale and "a real turn per adapter" (H2.9), t
   hit's session on the other one.
 - **Antigravity** (AGY1): a real `agy` inside the TUI on Linux.
 - **WSL** (WIN0.1, WIN1): what the PC's sleep and hibernation do to a held distro and its agents;
-  `pwsh.exe` started from a ptyro session in WSL, whose directory should read as `/mnt/c/…`.
+  `pwsh.exe` started from a ptyro session in WSL, whose directory should read as `/mnt/c/…`
+  (`/win/c/…` with `[automount] root = /win/` in `/etc/wsl.conf`), and a `\\wsl.localhost\<distro>\home\…`
+  one as `/home/…`.
+- **macOS** (M3): watching a repository's files (FSEvents), and new worktrees as APFS clones.
 - **Fresh machines** (BOOT): H1, H5 to H10, as written under [BOOT](docs/roadmap-archive.md#boot); and an open
   TUI restarting onto a new binary (BOOT10).
 - **Knowledge base** (KB1, KB0.2, KB3, KB4.1): "Done when" step 1 with the real Claude and Codex inside the TUI;
@@ -112,6 +115,8 @@ owner closed the phones, push, Tailscale and "a real turn per adapter" (H2.9), t
 Each was written down as "not done" in a finished task, and still holds.
 
 - **WEB1.9:** `remote.web_on` in the TUI shows no QR code; it names `ptyro pair` as the next step.
+- **H2.4:** the `hostjson` fuzz target mirrors the shape of `settings_op` instead of driving the real
+  parser (`crates/ptyro-testkit/src/fuzz.rs`).
 - **H2.2:** `x86_64-apple-darwin` is checked at release time only, not in CI, and `make brew-check`
   runs on macOS only.
 - **WIN13:** two flakes never reproduced: `boot2 the_checklist_comes_back_…` (macOS) and `shells
@@ -153,7 +158,7 @@ Each task is as written in its milestone; the rest of the milestone is in the ar
      the TUI's model picker? Does `opencode.db` hold it too (older `storage/` JSON layout)?
   3. *Done with AGY1 (2026-12-08): `crates/ptyro-agents/src/agy.rs` sends `Signal::Model`.*
      Antigravity (`agy`): the same questions, if it is installed by then.
-  Wrap it as `make spike-model` (a script under `scripts/`, like `spike-chat`); keep the fixtures
+  Wrap it as `make spike-model` (a script under `scripts/`); keep the fixtures
   under `crates/ptyro-agents/tests/fixtures/`. *Done when:* each agent has a verified source or
   a recorded "none", and `Signal::Model` comes from it with a fixture test (then UX4.3).
 - [ ] **UX4.3 Gemini's and OpenCode's model in the header** — S. *(OpenCode's only: see UX4.2.)* After UX4.2: their adapters

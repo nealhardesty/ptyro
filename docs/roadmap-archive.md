@@ -1,10 +1,11 @@
 # ptyro — Roadmap archive
 
-Milestones that are finished, or were built and later removed, word for word as they stood in
-[`ROADMAP.md`](../ROADMAP.md) on 2026-12-23. Task ids never change, so an `M4.7` or `KB1.5` cited in
+Milestones that are finished, or were built and later removed, as they stood in
+[`ROADMAP.md`](../ROADMAP.md) on 2026-12-23, word for word but for dated notes, updated paths and the
+removed WIN0.1 script's instructions. Task ids never change, so an `M4.7` or `KB1.5` cited in
 the code, SPEC or a commit is found here by searching for it. **Nothing here is waiting to be
 done:** what a section calls "left for the owner", "needs you", "not done" or "open" was gathered
-into ROADMAP ("Hand checks owed", "Owner decisions", "Open work") when it was moved, unless a
+into ROADMAP ("Hand checks owed", "Owner decisions", "Small things left undone", "Open work") when it was moved, unless a
 later entry had closed it. Section numbers (§5.6) are SPEC.md's, and paths are from the
 repository's root.
 
