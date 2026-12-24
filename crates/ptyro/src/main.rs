@@ -836,9 +836,9 @@ enum Cmd {
         /// bash, zsh, fish, elvish or powershell
         shell: String,
     },
-    /// Set ptyro up: the checklist to install coding agents (Claude Code, Codex, OpenCode) and
-    /// the tools they need (git, the GitHub CLI, Node.js), their logins, then your accounts,
-    /// preferences and repositories, written to your config
+    /// Set ptyro up: the checklist to install coding agents (Claude Code, Codex, Antigravity,
+    /// OpenCode) and the tools they need (git, the GitHub CLI, Node.js), their logins, then your
+    /// accounts, preferences and repositories, written to your config
     Setup {
         /// Ask nothing: install what --agents and --tools name (with neither, the defaults: Claude
         /// Code, Codex, Antigravity, git, GitHub CLI). A step that needs administrator rights runs only if it

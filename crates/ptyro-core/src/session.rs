@@ -10,7 +10,7 @@ use crate::{ClientId, SessionId, TermSize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SessionKind {
-    /// Adapter-backed coding agent (M4). Until adapters exist, agents run as `command`.
+    /// A coding agent, started through its adapter.
     Agent,
     Shell,
     Command,

@@ -734,7 +734,7 @@ impl Queries<'_> {
 
 #[derive(Clone, Copy, PartialEq)]
 enum Shape {
-    /// Chat's (§22.10): the match, the joins, the snippet and the order in one statement.
+    /// Chat search's (removed since): the match, the joins, the snippet and the order in one statement.
     OneQuery,
     /// The index ranks first (`ORDER BY rank`), then a snippet for each row that is kept.
     TwoSteps,
