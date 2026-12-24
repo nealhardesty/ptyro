@@ -1097,15 +1097,18 @@ pub fn write_atomic(path: &Path, text: &str, mode: u32) -> Result<(), crate::Err
     Ok(())
 }
 
-/// Where the file at `path` really is (a dangling link is replaced where it points).
+/// Where the file at `path` really is (a dangling link is replaced where it points, through
+/// every link on the way).
 fn link_target(path: &Path) -> PathBuf {
-    match std::fs::canonicalize(path) {
-        Ok(real) => real,
-        Err(_) => match std::fs::read_link(path) {
-            Ok(to) => path.parent().map_or(to.clone(), |d| d.join(&to)),
-            Err(_) => path.to_path_buf(),
-        },
+    let mut at = path.to_path_buf();
+    for _ in 0..40 {
+        if let Ok(real) = std::fs::canonicalize(&at) {
+            return real;
+        }
+        let Ok(to) = std::fs::read_link(&at) else { return at };
+        at = at.parent().map_or(to.clone(), |d| d.join(&to));
     }
+    path.to_path_buf()
 }
 
 /// OSC 52 from programs in sessions (SPEC §5.7, §17).
@@ -3212,6 +3215,13 @@ mod hardening {
         assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink(), "still a link");
         let real = d.path().join("dotfiles/ptyro.toml");
         assert_eq!(std::fs::read_to_string(&real).unwrap(), "[ui]\n");
+        // And through a link to a link.
+        let (first, second) = (d.path().join("first"), d.path().join("second"));
+        std::os::unix::fs::symlink("second", &first).unwrap();
+        std::os::unix::fs::symlink("later/ptyro.toml", &second).unwrap();
+        write_private(&first, "[ui]\n").unwrap();
+        assert!(std::fs::symlink_metadata(&second).unwrap().file_type().is_symlink());
+        assert_eq!(std::fs::read_to_string(d.path().join("later/ptyro.toml")).unwrap(), "[ui]\n");
     }
 
     #[cfg(unix)] // Unix modes
