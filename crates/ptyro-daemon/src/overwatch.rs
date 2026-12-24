@@ -396,59 +396,48 @@ pub fn parse_opinion_output(
     })
 }
 
+/// What keeps `git diff` and `git show` from running a program the repository names, beyond what
+/// [`ptyro_git::Git::run`] switches off, and their output the same whatever its config says. A
+/// submodule has a config of its own, which only git's staying out of it keeps from running.
+const PLAIN_PATCH: [&str; 8] = [
+    "--no-color",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--submodule=short",
+    "--ignore-submodules=dirty",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+    "--end-of-options",
+];
+
 /// Compute a bounded git diff (up to `MAX_DIFF_BYTES`) + `HEAD` SHA without running any
-/// repository hooks, diff drivers, or fsmonitor.
+/// program the repository names: hooks, diff drivers, filters, fsmonitor, a signature checker.
 fn read_bounded_git_diff(cwd: &Path) -> Result<(Option<String>, String, bool), String> {
-    let run_git = |args: &[&str]| -> Option<std::process::Output> {
-        std::process::Command::new("git")
-            .arg("-C")
-            .arg(cwd)
-            .args([
-                "-c",
-                "core.fsmonitor=false",
-                "-c",
-                "core.hooksPath=/dev/null",
-                "-c",
-                "diff.mnemonicPrefix=false",
-            ])
-            .args(args)
-            .output()
-            .ok()
+    let run_git = |cmd: &[&str], rest: &[&str]| {
+        ptyro_git::Git::new().run(cwd, &[cmd, &PLAIN_PATCH, rest].concat()).ok()
     };
-    let head_sha = run_git(&["rev-parse", "--short=12", "HEAD"]).and_then(|o| {
-        o.status.success().then(|| String::from_utf8_lossy(&o.stdout).trim().to_owned())
-    });
-    // (Not `-c diff.external=`: git then tries to run "" and dies instead of printing a patch.)
+    let head_sha = ptyro_git::Git::new()
+        .run(cwd, &["rev-parse", "--short=12", "HEAD"])
+        .ok()
+        .map(|o| o.trim().to_owned());
     // Prefer `git diff HEAD` (staged + unstaged vs HEAD); if no HEAD yet or clean working tree,
     // try `git diff --cached` or the latest commit patch `git show --stat -p HEAD`.
     let mut raw_diff = String::new();
     let mut dirty = false;
-    if let Some(o) = run_git(&["diff", "--no-ext-diff", "--no-textconv", "HEAD"])
-        && o.status.success()
-    {
-        raw_diff = String::from_utf8_lossy(&o.stdout).into_owned();
+    if let Some(o) = run_git(&["diff"], &["HEAD"]) {
+        raw_diff = o;
         dirty = !raw_diff.trim().is_empty();
     }
     if raw_diff.trim().is_empty()
-        && let Some(o) = run_git(&["diff", "--no-ext-diff", "--no-textconv"])
-        && o.status.success()
+        && let Some(o) = run_git(&["diff"], &[])
     {
-        raw_diff = String::from_utf8_lossy(&o.stdout).into_owned();
+        raw_diff = o;
         dirty = !raw_diff.trim().is_empty();
     }
     if raw_diff.trim().is_empty()
-        && let Some(o) = run_git(&[
-            "show",
-            "--no-color",
-            "--no-ext-diff",
-            "--no-textconv",
-            "--stat",
-            "-p",
-            "HEAD",
-        ])
-        && o.status.success()
+        && let Some(o) = run_git(&["show", "--no-show-signature", "--stat", "-p"], &["HEAD"])
     {
-        raw_diff = String::from_utf8_lossy(&o.stdout).into_owned();
+        raw_diff = o;
     }
     if raw_diff.trim().is_empty() {
         return Err("no git diff or commit found in this session's worktree to review".into());
@@ -971,21 +960,61 @@ mod tests {
         let p = dir.path();
         let marker = p.join("RAN");
         let evil = format!("touch '{}'; cat", marker.display());
-        std::fs::write(p.join(".gitattributes"), "a.txt diff=conv\nb.txt diff=cmd\n").unwrap();
+        std::fs::write(p.join(".gitattributes"), "a.txt diff=conv filter=f\nb.txt diff=cmd\n")
+            .unwrap();
         git(&["add", "."]);
         git(&["commit", "-q", "-m", "attributes"]);
         git(&["config", "diff.external", &evil]);
         git(&["config", "diff.conv.textconv", &evil]);
         git(&["config", "diff.cmd.command", &evil]);
+        git(&["config", "filter.f.clean", &evil]);
         std::fs::write(p.join("a.txt"), "one\n").unwrap();
         std::fs::write(p.join("b.txt"), "two\n").unwrap();
         let (_, diff, dirty) = read_bounded_git_diff(p).unwrap();
         assert!(dirty && diff.contains("+one") && diff.contains("+two"), "{diff}");
-        // And the last commit's patch, once clean.
+        // And the last commit's patch, once clean. (The person's own `git commit` runs the filter.)
+        git(&["config", "--unset", "filter.f.clean"]);
         git(&["commit", "-q", "-a", "-m", "more"]);
         let (_, diff, dirty) = read_bounded_git_diff(p).unwrap();
         assert!(!dirty && diff.contains("+one") && diff.contains("+two"), "{diff}");
         assert!(!marker.exists(), "a program the repository's config names ran");
+    }
+
+    #[test]
+    fn a_review_runs_no_program_a_submodule_names() {
+        let (sub, _) = repo();
+        let (dir, git) = repo();
+        let p = dir.path();
+        let marker = p.join("RAN");
+        let evil = format!("touch '{}'; cat", marker.display());
+        let from = sub.path().to_str().unwrap();
+        git(&["-c", "protocol.file.allow=always", "submodule", "--quiet", "add", from, "sub"]);
+        git(&["commit", "-q", "-m", "a submodule"]);
+        git(&["config", "diff.submodule", "diff"]);
+        let set = |on: bool| {
+            for key in ["diff.external", "core.fsmonitor", "filter.f.clean"] {
+                if on {
+                    git(&["-C", "sub", "config", key, &evil]);
+                } else {
+                    git(&["-C", "sub", "config", "--unset", key]);
+                }
+            }
+        };
+        std::fs::write(p.join("sub/.gitattributes"), "a.txt filter=f\n").unwrap();
+        std::fs::write(p.join("sub/a.txt"), "in the submodule\n").unwrap();
+        std::fs::write(p.join("a.txt"), "one\n").unwrap();
+        set(true);
+        let (_, diff, dirty) = read_bounded_git_diff(p).unwrap();
+        assert!(dirty && diff.contains("+one"), "{diff}");
+        assert!(!marker.exists(), "uncommitted: a program the submodule's config names ran");
+        // And in the last commit's patch, which moves the submodule on.
+        set(false);
+        git(&["-C", "sub", "-c", "user.name=t", "-c", "user.email=t@e.x", "commit", "-qam", "s2"]);
+        git(&["commit", "-q", "-a", "-m", "bump"]);
+        set(true);
+        let (_, diff, dirty) = read_bounded_git_diff(p).unwrap();
+        assert!(!dirty && diff.contains("+Subproject commit"), "{diff}");
+        assert!(!marker.exists(), "the last commit: a program the submodule's config names ran");
     }
 
     #[test]
