@@ -13,6 +13,7 @@ something, read the SPEC sections that cover it (the file is long: search it by 
 
 **`ROADMAP.md`** is the source of truth for what does not exist yet; check it for the area
 before proposing new work.
+Finished milestones are in `docs/roadmap-archive.md`, under the same ids.
 
 **`RESEARCH.md`** is the running record of competitor products and the ideas
 they suggest. It feeds candidate work into `ROADMAP.md`.
