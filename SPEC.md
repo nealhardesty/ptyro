@@ -64,15 +64,15 @@ Status markers used below:
 2. **Detach/reattach like tmux.** Sessions are owned by a background daemon and survive the client
    going away (closed terminal, dropped SSH, laptop lid). Reattach from anywhere and get the exact
    screen back.
-3. **Agents are first-class.** Claude Code is the primary agent; Codex CLI and OpenCode
-   are supported too. ptyro *knows* when an agent is working, blocked on you, idle, or dead,
-   without scraping the screen.
+3. **Agents are first-class.** Claude Code is the primary agent; Codex CLI, Antigravity (`agy`)
+   and OpenCode are supported too. ptyro *knows* when an agent is working, blocked on you, idle, or
+   dead, without scraping the screen.
 4. **Speed.** Native Rust. Keystroke-to-child overhead is imperceptible; idle CPU is ~zero; startup is
    instant.
 5. **Everything is scriptable.** Anything the TUI can do, the CLI can do, with `--json`. Agent sessions
    are addressable resources (`ptyro send`, `ptyro wait --for blocked`, `ptyro events`).
-6. **Remote-ready architecture.** The protocol is designed from day one so a web/phone client or a
-   remote CLI can attach to the same sessions later, without re-architecting.
+6. **Remote.** The web client, a phone and a CLI or TUI on another machine attach to the same
+   sessions, over the same protocol (§16).
 
 ### 1.2 Non-goals (for now)
 
@@ -130,16 +130,16 @@ Status markers used below:
 | Term | Meaning |
 |---|---|
 | **Daemon** | `ptyro daemon` — the long-lived background process. One per user per machine. Owns everything below. |
-| **Client** | Anything connected to the daemon socket: the TUI, a CLI invocation, a hook relay, later web/phone. |
+| **Client** | Anything connected to the daemon socket: the TUI, a CLI invocation, a hook relay, the web app (on a phone too), another machine's daemon. |
 | **Workspace** | A named, user-defined grouping of projects plus a saved view (sidebar state, layout, focused session), an attention policy (§9.6) and a **profile** (§10.10). The closest analogue to a tmux *session*. A default workspace named `main` (profile `default`) always exists. |
 | **Profile** | A named identity bundle — agent accounts/config dirs, git author and SSH key, `gh` config, env and secrets — defined in user config. Every session runs under exactly one profile, fixed for its lifetime (§10.10). |
 | **Project** | A registered git repository (its main checkout path). A project may appear in several workspaces. |
 | **Worktree** | An isolated `git worktree` checkout of a project on its own branch, created and tracked by ptyro. The project's main checkout is also represented as a (special, non-deletable) worktree named `@root`. |
 | **Session** | One process running in one ptyro-owned PTY, with its own terminal state — an agent (`claude`, `codex`, …) or a plain shell/command. Sessions are what you attach to. |
 | **Name / title** | **[built UX1.24]** Sessions and worktrees have both. The **name** is the address (`[a-z0-9._-]`, fixed at creation, changed only by `rename`): `ptyro send fix-flaky-test …`. The **title** is free text people read (the task, a PR's title) and changes freely (`rename --title`). By default a name is made from the title or prompt (`fix-flaky-test`), else `<project>-<agent>-<n>` (`ptyro-claude-1`), else a friendly pair; the title is the prompt. |
-| **Agent** | A configured session kind backed by an adapter (`claude`, `codex`, `opencode`, `shell`, or a user-defined generic command). |
+| **Agent** | A configured session kind backed by an adapter: `claude`, `codex`, `agy`, `opencode`, or a command you define (`generic`). A plain shell is a session kind of its own (§7.1). |
 | **Conversation** | The agent's own notion of a conversation (Claude `session_id`, Codex `thread_id`, …). A ptyro session *has* zero or one current conversation id; resuming a dormant session reuses it. Never confuse the two ids. |
-| **Shell (SHELLS)** | **[decided 2026-11-04, §23; proposed]** A session that belongs to a workspace instead of a worktree (`loose`), any command, listed in the workspace's SHELLS section under a **number** (its *slot*) that never changes on its own: `Alt-3`, `%3`. tmux's window. Not the quick terminal (one per worktree, §11.2h). |
+| **Shell (SHELLS)** | **[decided 2026-11-04, §23]** A session that belongs to a workspace instead of a worktree (`loose`), any command, listed in the workspace's SHELLS section under a **number** (its *slot*) that never changes on its own: `Alt-3`, `%3`. tmux's window. Not the quick terminal (one per worktree, §11.2h). |
 | **Pane** | A rectangle in a client's layout that displays one session. Panes are client-side view state; sessions are daemon-side. |
 | **Status** | The agent-level state of a running session (`working`, `blocked`, `idle`, …) — §9. |
 | **Attention** | A per-session flag meaning "something happened you haven't looked at" (§9.4). |
@@ -151,7 +151,7 @@ Workspace *──* Project 1──* Worktree 1──* Session 0..1── Convers
     │ *          │ 0..1                │ 1        │ 1
     └─1 Profile ─┴─ (pin)    Profile 1─┘          └─1 Profile, 1 home Workspace
                      (sessions may also be ad-hoc: no project, any cwd)
-Workspace 1──* loose Session, numbered 1, 2, 3…  (SHELLS, §23; proposed)
+Workspace 1──* loose Session, numbered 1, 2, 3…  (SHELLS, §23)
 ```
 
 ### 2.3 Identifiers **[decided]**
@@ -213,16 +213,14 @@ Workspace 1──* loose Session, numbered 1, 2, 3…  (SHELLS, §23; proposed)
   | name | `brisk-rook` | session by name (error if ambiguous across projects) |
   | qualified | `myrepo/brisk-rook` | session by project + name |
   | `@focused` | | the session focused in the most recently active TUI |
-  | `@last` | | most recently created session |
-  | `@attention` | | oldest session with attention set |
+  | `@last` | | the session started last |
   | `@all` | | every session, exited and dormant ones too (multi) |
   | `@live` (alias `@running`) | | the process runs: starting or running, never dormant (multi) |
   | `@active` | | busy now: an agent working or blocked, a shell running a command (multi) |
   | `@exited` | | ended and not resumable: exited or failed, never dormant (multi) |
   | `@dormant` | | hibernated agents, resumable (§7.4) (multi) |
   | `@working` / `@blocked` / `@idle` / `@done` / `@error` (alias `@errored`) | | all sessions in that status (multi) |
-| `%N`, `ws%N` | `%3`, `work%3` | shell N of the context (or named) workspace's SHELLS (§23.5; proposed) |
-  | `@run:<id>` | | all sessions of a run (multi) |
+  | `%N`, `ws%N`, `%N.P` | `%3`, `work%3`, `%3.2` | shell N of the context (or named) workspace's SHELLS, or pane P of it (§23.5) |
 
 **One selector vocabulary** (owner, 2026-11-09). `ptyro_core::selector::SELECTORS` is the one
 list of selectors: name, aliases, a line of help, and the state each picks. The daemon's
@@ -237,19 +235,15 @@ forgets them too. A test fails when docs/commands.md's selector list drifts from
 `wait --for exit` is an event, not the `exited` state: it is reached when the process stops
 running, hibernating included.
 
-**[built M2]** Implemented now: handles (`7f3k`, `s:7f3k`, full id), names, `@last`, `@focused`
-(the session most recently focused in any TUI, reported with `ClientMsg::Focus`), the multi
-selectors in the table above (`@working`/`@blocked`/`@idle`/`@done`/`@error` are the status
-`ptyro status` shows, whatever its source; until 2026-10-23 only self-reports counted, so
-hook-driven agents never matched; `@dormant` and `@active` since 2026-11-09), name globs
-(`build-*`, `a?c`), and `,` to join several (`a,b,@blocked`).
+`@focused` is the session most recently focused in any TUI, reported with `ClientMsg::Focus`. The
+status selectors match the status `ptyro status` shows, whatever its source. Name globs
+(`build-*`, `a?c`) and `,` to join several (`a,b,@blocked`) work wherever a selector does.
 Results follow the session list's order without duplicates. Single-target requests accept a
 selector only if it matches exactly one session (otherwise `ambiguous`). The CLI expands
 selectors with `Request::Resolve`, so `ptyro stop @live`, `ptyro send 'agent-*' …` and
-`ptyro rm @exited` work. `myrepo/name` arrived with projects (M3). `@attention` is **not built
-yet**.
+`ptyro rm @exited` work.
 
-**[built M3]** `project/name` resolves a session by project and name. Projects are addressed by
+**[built M3]** Projects are addressed by
 slug, id suffix (≥ 4) or any path inside one of their checkouts. Worktrees are addressed by
 `project/name` (`myrepo/@root` is the main checkout), a unique name, an id suffix, or a path
 inside them, so CLI commands default to the worktree you're standing in. Ids are lowercase ULIDs
@@ -276,10 +270,9 @@ uses it, so the rules can't drift apart.
    which, app/build or lib/build`.
    Each candidate reads "address (description)": `a1b2c3d4e5f6 (Phone)`,
    `p:7f3k (ptyro)`.
-4. **Not found names the kind**: `no run matches "zz9q"`, `no device matches "phone"; the
+4. **Not found names the kind**: `no device matches "phone"; the
    devices are laptop and tablet`. Where the set is small (devices, workspaces, profiles,
    machines) the message lists what there is.
-5. **Archived worktrees** and their ids: removed 2026-11-17 with archiving (§10.8).
 
 ---
 
@@ -289,17 +282,17 @@ uses it, so the rules can't drift apart.
 
 ```text
  ┌─────────────── clients ───────────────┐
- │  ptyro (TUI)   ptyro <cmd> (CLI)       │   later: web/PWA, phone, remote TUI over ssh
- │  ptyro hook (agent hook relay)         │
+ │  ptyro (TUI)   ptyro <cmd> (CLI)       │   ptyro serve (web/PWA, phone) and ptyro proxy
+ │  ptyro hook (agent hook relay)         │   (over ssh) carry the same protocol (§16)
  └───────────────┬───────────────────────┘
                  │ Unix socket, length-delimited MessagePack (§6)
  ┌───────────────▼──────────────────────────────────────────────────────────┐
  │ ptyro daemon                                                             │
  │                                                                          │
- │  Supervisor (registry, addressing, commands)   Status engine (§9)        │
- │  Client hub (subscriptions, frame pacing)      Notifier (OSC 9, push…)   │
- │  Session actors ×N:  PTY ⇄ Emulator ⇄ row-versioned screen  ⇄ recorder   │
- │  Adapter layer: claude | codex | opencode | shell | generic              │
+ │  Registry (addressing, commands)               Status engine (§9)        │
+ │  Connections (subscriptions, frame pacing)     Notifier (OSC 9, push…)   │
+ │  Sessions ×N:        PTY ⇄ Emulator ⇄ row-versioned screen  ⇄ recorder   │
+ │  Adapter layer: claude | codex | agy | opencode | generic                │
  │  Git/worktree service (git CLI)   Script runner (setup/run)              │
  │  Store actor (SQLite)             Config loader (TOML, layered)          │
  └───────────────┬──────────────────────────────────────────────────────────┘
@@ -314,7 +307,8 @@ uses it, so the rules can't drift apart.
 - **The application must outlive the interface.** Close the terminal; agents keep working.
 - **One binary.** `ptyro` contains the CLI, the TUI, the daemon (`ptyro daemon`) and the hook relay
   (`ptyro hook`). Client and daemon always come from the same build, which makes version skew a
-  daemon-restart problem rather than a compatibility matrix.
+  daemon-restart problem rather than a compatibility matrix. (Another machine or a paired device
+  can still be older: §6.4's compatibility rules.)
 - **State-based protocol.** The daemon runs the terminal emulator and ships *screen state* (rows of
   styled runs), not raw bytes. New clients get a keyframe instantly, slow clients skip frames instead
   of buffering forever, and a phone can render without a full VT emulator.
@@ -332,13 +326,18 @@ ptyro/
 │   ├── ptyro-pty/             # spawn/resize/signal, process groups, cwd/fg-process probes
 │   ├── ptyro-term/            # Emulator trait + alacritty backend, row versions, snapshots,
 │   │                          #   query responder, input encoding, OSC side-channel parser
-│   ├── ptyro-daemon/          # actors: supervisor, sessions, client hub, notifier, scripts
-│   ├── ptyro-agents/          # adapters: claude, codex, opencode, shell, generic
-│   ├── ptyro-git/             # worktree ops (git CLI), fast reads (gix, optional)
-│   ├── ptyro-store/           # rusqlite schema, migrations, store actor
+│   ├── ptyro-daemon/          # registry, sessions, status engine, notifier, scripts, knowledge base
+│   ├── ptyro-agents/          # adapters: claude, codex, agy, opencode, generic; transcripts, setup
+│   ├── ptyro-git/             # worktree ops and reads (all through the git CLI)
+│   ├── ptyro-store/           # rusqlite schema, migrations, store thread; `ptyro.db` and `kb.db`
+│   ├── ptyro-meaning/         # search by meaning for the knowledge base: the embedding model (§25)
 │   ├── ptyro-tui/             # ratatui client
 │   └── ptyro-testkit/         # fake agent, temp-daemon harness, screen assertions
-├── docs/                      # long-form design notes, recordings, compatibility matrix
+├── web/                       # the web client: TypeScript, no framework; `dist/` is what serve embeds
+├── fuzz/                      # cargo-fuzz targets: every parser of outside bytes
+├── docs/                      # reference for users (commands, config, keys, …), parity and compatibility matrices
+├── scripts/                   # what the bigger make targets run
+├── packaging/                 # the Homebrew formula
 ├── Makefile                   # the automation entry point: every workflow is a target (AGENTS.md)
 └── deny.toml                  # cargo-deny policy
 ```
@@ -347,11 +346,10 @@ Boundary rules **[decided]**:
 
 - `ptyro-term` knows nothing about agents, projects or the network. Its only job is making a process
   believe it runs in a good terminal, and exposing that terminal's state.
-- `ptyro-protocol` depends only on `serde`/`ptyro-core` types; a future WASM web client can reuse it.
-  (`ptyro-run`, the orchestration engine whose wire types it carried, was removed on 2026-11-17;
-  the checkpoint type moved into `ptyro-protocol`.)
+- `ptyro-protocol` holds wire types and the codec, never daemon code. It depends on `ptyro-core`,
+  and on `ptyro-agents` for the setup and update types it carries.
 - Only `ptyro-agents` contains agent-specific knowledge. Adding an agent never touches the daemon core.
-- Only `ptyro-store` talks SQL.
+- Only `ptyro-store` talks SQL (some of `ptyro`'s tests open the file directly).
 
 ### 3.4 Platform support **[decided]**
 
@@ -362,32 +360,44 @@ Boundary rules **[decided]**:
 | WSL2 | **Tier 1 [decided 2026-10-31, owner]** (Linux build). `make check` passes [V 2026-11-02]: WSL 2.6.2.0, kernel 6.6.87.2, Ubuntu 24.04.3, Windows 11 build 26200, systemd on, master at v0.0.46. All 73 test binaries pass, with bash 5.2 and zsh present but no fish or pwsh (`tests/win1.rs` skips those two), and no browser, so web-e2e didn't run. Survival after the last terminal (WIN0.1) is answered: WSL stops a distro about 15 s after the last Windows-side `wsl.exe` exits, systemd services and linger included, so the daemon holds WSL open itself while it runs (`[daemon] hold_wsl`, on by default; §20.10, WIN2). CI's `wsl` job runs `make test-wsl` on a hosted `windows-latest` runner, which has WSL2 (§20.10) |
 | Windows 11 native (x64, ARM64) | **Removed 2026-11-18 (owner): on Windows, ptyro runs inside WSL2** (the row above). It was Tier 1 from 2026-10-31: `ptyro.exe` driving WSL's daemon (WIN3, `--remote wsl://`) and an opt-in native daemon on ConPTY (WIN5–WIN9); the verified facts stay in §20.11–§20.13 |
 
-Inside WSL, `ptyro_core::wsl` is the one rule (WIN2) [V 2026-11-02, WSL 2.6.2]: it is WSL if the kernel release (`/proc/sys/kernel/osrelease`) says `microsoft`, `WSL_DISTRO_NAME` is set, or interop is registered (`/proc/sys/fs/binfmt_misc/WSLInterop`). WSL1's release ends in `-Microsoft` and WSL2's says `microsoft-standard`. The distro comes from `WSL_DISTRO_NAME`, or from `wslpath -w /` (`\\wsl.localhost\<distro>\`) when that's missing: a systemd user unit, which is how `ptyro service install` runs the daemon, doesn't get the variable. About's `system` reads `linux x86_64, WSL2 (Ubuntu)`, its JSON has a `wsl` object, and `doctor` has a `wsl` section (WSL1 is a warning).
+Inside WSL, `ptyro_core::wsl` is the one rule (WIN2) [V 2026-11-02, WSL 2.6.2]: it is WSL if the
+kernel release (`/proc/sys/kernel/osrelease`) says `microsoft`, `WSL_DISTRO_NAME` is set, or interop
+is registered (`/proc/sys/fs/binfmt_misc/WSLInterop`). WSL1's release ends in `-Microsoft` and
+WSL2's says `microsoft-standard`. The distro comes from `WSL_DISTRO_NAME`, or from `wslpath -w /`
+(`\\wsl.localhost\<distro>\`) when that's missing: a systemd user unit, which is how `ptyro daemon
+install-service` runs the daemon, doesn't get the variable. About's `system` reads `linux x86_64,
+WSL2 (Ubuntu)`, its JSON has a `wsl` object, and `doctor` has a `wsl` section (WSL1 is a warning).
 
-MSRV: latest stable at project start, pinned in `rust-toolchain.toml`; edition 2024. **[decided]**
+MSRV: a recent stable, `rust-version` in `Cargo.toml` and pinned in `rust-toolchain.toml`; edition
+2024. **[decided]**
 
-### 3.5 Core dependencies **[proposed — versions checked on crates.io 2026-10-19]**
+### 3.5 Core dependencies **[decided]**
+
+The exact versions are in the root `Cargo.toml`; this is what each is for.
 
 | Purpose | Crate | Notes |
 |---|---|---|
-| Async runtime | `tokio` 1.x | multi-thread runtime in daemon; current-thread in CLI |
+| Async runtime | `tokio` 1 | multi-thread runtime in the daemon; current-thread in the CLI |
 | Framing | `tokio-util` 0.7 `LengthDelimitedCodec` | u32 BE length prefix |
-| Wire encoding | `rmp-serde` 1.3 (named) | MessagePack maps; JSON for debug (§6.2) |
-| PTY | `pty-process` 0.5 (tokio feature) | async `Pty`, `tokio::process::Child`; fallback `rustix-openpty` |
-| Emulator | `alacritty_terminal` 0.26 (pinned `=`) | behind `Emulator` trait; libghostty-vt is the future upgrade path |
-| Input encoding | `terminput` 0.5 + `terminput-crossterm` | key/mouse → xterm or kitty bytes |
+| Wire encoding | `rmp-serde` 1.3 (named), `zstd` 0.14 | MessagePack maps; JSON for debug (§6.2) |
+| PTY | `pty-process` 0.5 (`async`), `rustix` 1, `libc` | async `Pty`, `tokio::process::Child` |
+| Emulator | `alacritty_terminal` 0.26 (pinned `=`: its API breaks across minors) | behind the `Emulator` trait; libghostty-vt is the possible upgrade path |
+| Input encoding | `terminput` 0.5 | key/mouse → xterm or kitty bytes |
 | TUI | `ratatui` 0.30, `crossterm` 0.29 | |
-| CLI | `clap` 4 (derive), `clap_complete` 4.6 | dynamic completion of session names |
-| Storage | `rusqlite` 0.41 (`bundled`: SQLite 3.54) | one store thread |
+| CLI | `clap` 4 (derive), `clap_complete` 4.6 (pinned `=`: `unstable-dynamic`) | dynamic completion of session names |
+| Storage | `rusqlite` 0.41 (`bundled`) | one store thread per database |
 | Paths | `etcetera` 0.11 | XDG layout on macOS too |
-| Config | `toml`, `serde` | |
+| Config | `toml`, `toml_edit`, `serde` | `toml_edit` keeps the user's comments when a setting is changed |
 | Logging | `tracing`, `tracing-subscriber`, `tracing-appender` | |
-| Fuzzy find | `nucleo` 0.5 | pickers |
+| Fuzzy find | `nucleo-matcher` 0.3 | pickers |
 | IDs | `ulid` | |
-| Process info | `sysinfo` 0.39 (or `/proc` + `libproc` direct) | cwd, fg process |
-| Git reads | `gix` 0.89 (optional) | worktree add/remove always via git CLI |
-| Files | `notify` 8 + debouncer; `reflink-copy` | CoW copies for shared dirs |
-| Tests | `insta`, `proptest`, `assert_cmd` | |
+| Process info | none: `/proc` and `libproc` directly | cwd, foreground process |
+| Git | none: the git CLI | |
+| Files | `notify` 8 + `notify-debouncer-mini` | copy-on-write copies go through `cp` |
+| Diffs, imports | `similar` 3, `yaml-rust2` | |
+| Web server | `hyper` 1, `tokio-tungstenite`, `rustls` (ring), `rcgen`, `x509-parser` | `ptyro serve` (§16) |
+| Web Push | `p256`, `hkdf`, `aes-gcm` | |
+| Tests | `insta`, `proptest`, `criterion` | |
 
 Explicitly **not** used: `bincode` (unmaintained, RUSTSEC-2025-0141), `daemonize` (fork after tokio
 start is unsound), `vt100`/`tui-term` for primary panes (no reflow, no kitty keyboard, no query
@@ -399,21 +409,26 @@ replies — see §5.3), `tarpc`/`jsonrpsee` (our traffic is server-push streams)
 
 ### 4.1 Startup **[decided]**
 
-1. Resolve paths (§14.1). Create runtime dir with mode `0700`.
+1. Resolve paths (§14.1). Create the config, data, state and runtime directories with mode `0700`.
 2. Acquire an exclusive lock on `state/daemon.lock` (std `File::try_lock`); write pid. If locked,
-   exit with "daemon already running (pid N)".
-3. If a stale socket file exists: probe-connect; if nothing answers, unlink it.
-4. Bind the socket under `umask(0o077)`; verify `sun_path` length (104 bytes on macOS).
-5. Open/migrate SQLite. Load config. Reconcile (§7.5).
-6. Signal readiness: write `ready` line to the inherited "ready pipe" fd if spawned by a client, and
-   `sd_notify(READY=1)` when running under systemd.
+   exit with "daemon already running (pid N)". An upgraded image takes the lock it is handed over
+   (§4.5).
+3. If a socket file exists: probe-connect, and unlink it only when the connection is *refused*.
+   Any other failure (a sandbox that forbids connecting, say) proves nothing, so the daemon stops
+   rather than take another one's socket.
+4. Bind the socket under `umask(0o077)`. `sun_path` is 104 bytes on macOS (108 on Linux): a path
+   over 100 falls back to `/tmp/ptyro-<uid>-<hash>/ptyro.sock`, derived from the original path so
+   every client finds the same one.
+5. Load config; a broken file means the defaults and a warning, never a daemon that won't start.
+   Open and migrate `ptyro.db`; without it the daemon runs with no history, and says so.
+6. Reconcile (§7.5), then accept connections.
 
 **Auto-spawn.** Any client that cannot connect starts the daemon itself: `ptyro daemon start
 --spawned` (binary: `$PTYRO_BIN`, else the client's own executable), stdio → `/dev/null`. The
 daemon calls `setsid()` first thing, before any runtime exists, so it never forks an initialized
-tokio process. **[built M1]** Readiness is "the socket accepts": the client polls `connect` every
+tokio process. Readiness is "the socket accepts": the client polls `connect` every
 20 ms for ≤ 5 s, and if the child exits early it points at the log directory. That is simpler than
-the planned ready pipe and equally robust (a second client racing the first simply finds the
+a ready pipe or `sd_notify` and equally robust (a second client racing the first simply finds the
 socket). Users may instead run the
 daemon under a systemd user unit or a launchd agent (`ptyro daemon install-service`; §12
 `install-service`).
@@ -421,34 +436,33 @@ daemon under a systemd user unit or a launchd agent (`ptyro daemon install-servi
 **`ptyro daemon start` typed by a user** (no `--foreground`, no `--spawned`) starts the daemon the
 same way, detached, and returns once it accepts connections: `daemon started (pid N); logs in
 <state dir>`, exit 0. When one already runs it says `daemon already running (pid N)` and exits 5
-(conflict). `PTYRO_NO_AUTOSPAWN` does not stop it: the user asked by name. **[changed 2026-11-09]**
-Before, it ran the daemon in the terminal with no output, so it looked hung, and Ctrl-C stopped it.
-`--foreground` keeps that behaviour (plus logs on stderr) for service managers and debugging.
+(conflict). `PTYRO_NO_AUTOSPAWN` does not stop it: the user asked by name. `--foreground` runs it in
+the terminal, with logs on stderr, for service managers and debugging. That is not the default
+because it looked hung, and Ctrl-C stopped it.
 
-### 4.2 Actors **[decided]**
+### 4.2 Tasks and shared state **[decided]**
 
-Everything is message passing over `tokio::sync::mpsc`; no shared mutable state across actors except
-`Arc<watch>` snapshots for read-mostly data.
+The daemon is tokio tasks around a few short locks, not actors: the registry and a session's
+emulator are read far more often than they change.
 
-**[built M1]** M1 ships the session, client-hub and store-less parts. Two pragmatic choices:
-- The supervisor is a registry behind one `RwLock`, which serializes mutations just as an actor
-  would; it becomes an actor with the store in M3.
-- A session's emulator sits behind a short `Mutex` that subscription tasks lock to build frames,
-  rather than requesting them by message. Lock order is always `meta → term`. The PTY writer queue
-  is unbounded on purpose: the reader must never wait on the writer, or a child that stops reading
-  input while it writes output would deadlock both.
+- **The registry** (workspaces, projects, worktrees, sessions) is behind a lock, which serializes
+  mutations just as an actor would.
+- **A session's emulator** sits behind a short `Mutex` that subscription tasks lock to build frames,
+  rather than requesting them by message. Lock order is always `meta → term`.
+- **A session's input queue** is bounded (8192 messages) and never waited on: when it is full the
+  child isn't reading, and the write is dropped and reported (`Typed`'s `overflow`, §6.4). The
+  reader must never wait on the writer, or a child that stops reading input while it writes output
+  would deadlock both.
 
-| Actor | Count | Owns | Notes |
+| Part | Count | Owns | Notes |
 |---|---|---|---|
-| **Supervisor** | 1 | registry of workspaces/projects/worktrees/sessions, address resolution, config | single task; all mutations serialize through it |
-| **Session** | 1 per session | PTY master, child handle, `Emulator`, row-version table, recorder, adapter instance | reads PTY on a task; never blocks on clients |
-| **Client hub** | 1 | connections, subscriptions, per-client frame pacing & acks | one writer task per connection |
-| **Status engine** | 1 | signal fusion per session (§9) | pure reducer; easy to unit-test |
-| **Notifier** | 1 | desktop/OSC/push notifications, sinks, mute rules | |
-| **Store** | 1 OS thread | the `rusqlite::Connection` (WAL, `busy_timeout`) | async callers send closures + oneshot |
-| **Git service** | pool (≤4) | `git` subprocess invocations | serialized per project to avoid lock contention |
-| **Script runner** | per script | setup/run processes (each in its own PTY session, kind `script`) | |
-| **Ingress** | per transport | hook events, socket accept, later WebSocket | |
+| **Session** | 1 per session | PTY master, child, `Emulator`, row versions, recorder, status engine | a reader, a writer and a waiter task; never blocks on clients |
+| **Connection** | 1 per client | its subscriptions, frame pacing and acks (§6.5) | |
+| **Status engine** | 1 per session | signal fusion (§9) | pure reducer; easy to unit-test |
+| **Notifier** | 1 | desktop, terminal and push notifications, sinks, mute rules (§9.5) | |
+| **Store** | 1 OS thread per database | the `rusqlite::Connection` (WAL, `busy_timeout`) | async callers send closures + oneshot |
+| **Git** | per call | `git` subprocesses, on blocking threads | |
+| **Scripts** | per script | setup/run processes (each in its own PTY session, kind `script`) | |
 
 ### 4.3 The session hot path
 
@@ -458,7 +472,7 @@ PTY master ──read (async, 64 KiB buf)──► OSC side-channel sniffer ─�
                                (OSC 7501, OSC 9/777, OSC 133,     damage → bump row versions,
                                 OSC 7, OSC 0/2 titles, BEL)        cursor/mode/title changes
                                               │                         │
-                                       Status engine/Notifier     notify client hub (watch<seq>)
+                                       Status engine/Notifier     wake subscriptions (watch)
 Emulator replies (DA, CPR, kitty ?u, OSC 7501 ?) ──► PTY master write
 Recorder: append raw bytes + timestamps to sessions/<id>/pty.log (ring, §7.6)
 ```
@@ -469,44 +483,32 @@ Invariants **[decided]**:
   stall a child (the #1 failure mode of naive multiplexers).
 - Terminal **query replies are generated by the daemon** even when no client is attached — Claude
   Code, Neovim and others probe at startup and stall or degrade if unanswered.
-- One session's panic is caught at the actor boundary (`JoinHandle` + `catch_unwind` around feed);
-  the session is marked `failed` and its child is left running if possible.
+- One session's emulator panic is caught (`catch_unwind` around feed): a crash report is written
+  with the last bytes fed, the session gets a fresh emulator, the program is asked to redraw and
+  the user is told. The program never notices.
 
 ### 4.4 Shutdown
 
 - `ptyro daemon stop` → refuse if sessions are running unless `--force` (or `--hibernate`, which
-  hibernates resumable agents first, §7.4). Then SIGHUP each session's process group, wait 3 s,
-  SIGKILL, flush store, remove socket, release lock.
-- SIGTERM to the daemon = `stop --hibernate`. SIGINT in foreground mode = same.
+  hibernates resumable agents first, §7.4, and still refuses if anything else runs). Then each
+  session is stopped (§5.1), the store flushed, the socket removed and the lock released.
+- SIGTERM and SIGINT to the daemon stop everything the same way, resumable agents hibernating.
+  SIGHUP is ignored.
 
 ### 4.5 Live upgrade (re-exec handoff) **[built M8]**
 
-Goal: replace the daemon binary **without killing sessions**.
+Replaces the daemon binary **without killing sessions**: the daemon quiesces, writes a **handoff
+image** (versioned, separate from the wire protocol) and `execve`s the new binary. Same pid ⇒ the
+children are still *our* children, and `waitpid` and exit codes keep working. That is why it
+re-execs instead of passing fds to a new process, which would orphan them.
 
-1. `ptyro daemon upgrade` (or the TUI noticing a newer binary on disk) asks the daemon to hand off.
-2. Daemon quiesces: stop reading PTYs (kernel buffers hold output briefly), flush store.
-3. Serialize a **handoff image** (versioned, separate from the wire protocol): sessions, their fds,
-   child pids, emulator state (grid via `alacritty_terminal`'s `serde` feature, plus explicit
-   `TermMode`, cursor, title stack), row versions, adapter state. Written to a `memfd` (Linux) or an
-   unlinked temp file (macOS).
-4. Clear `FD_CLOEXEC` on PTY masters, the listening socket and the image fd; `execve` the new binary
-   with `PTYRO_HANDOFF_FD=<n>`.
-5. Same pid ⇒ children are still *our* children; `waitpid` and exit codes keep working (this is why
-   we re-exec instead of passing fds to a new process via `SCM_RIGHTS`, which would orphan children).
-6. New daemon restores, resumes reading, clients reconnect automatically (they see a socket EOF and
-   retry with backoff) and receive keyframes.
-
-Fallback if handoff fails validation: the new binary refuses to start sessions-in-flight and the old
-image is used to re-exec the *old* binary (kept at `state/daemon.prev`).
-
-**[built M8]** As designed, with these specifics:
 - **Asking.** `ptyro daemon upgrade [--binary P] [--json]` sends `Upgrade{binary}` (default: the
   binary the daemon was started from, `/proc/self/exe` minus " (deleted)", so "install, then
   upgrade" works). The daemon first runs `P daemon handoff-version` and refuses unless the list
   it prints contains `IMAGE_VERSION` (1). It copies its own executable to `state/daemon.prev`,
-  answers `Upgrading{from, to, binary, sessions}`, and starts the handoff 150 ms later. Agent
-  sessions can't ask (`guard_caller`). The CLI then polls `Status` until `generation` goes up,
-  and exits 1 if `rolled_back`.
+  answers `Upgrading{from, to, binary, sessions}`, and starts the handoff 150 ms later. An agent
+  can't ask for another binary (`guard_caller`). The CLI then polls `Status` until `generation` goes
+  up, and exits 1 if `rolled_back`.
 - **Quiescing.**
   - Every client gets `Goodbye{reason: "upgrading"}`.
   - The accept loop stops. New connections wait in the listen backlog, which the new image
@@ -517,7 +519,8 @@ image is used to re-exec the *old* binary (kept at `state/daemon.prev`).
 - **The image** is `rmp_serde` named maps, versioned, in a memfd (Linux) or an unlinked `0600`
   file in `state/` (macOS). It holds:
   - the daemon's `run_id`, `started_ms` and `generation`, the listener fd, foreground or not,
-    the focused session, OpenCode sidecars and the watchdog's running totals;
+    the focused session, OpenCode sidecars, the watchdog's running totals, and the keyed input
+    already taken (so a key replayed after the upgrade isn't typed twice);
   - per session: `Meta` (minus client links), the status record and the status engine's clocks
     (so a hook's `blocked` still outranks heuristics afterwards), activity, output counters,
     the PTY master fd, and the emulator.
@@ -530,7 +533,7 @@ image is used to re-exec the *old* binary (kept at `state/daemon.prev`).
       three sessions went from 210 MB of named maps to 194 KB.
     - Sessions are encoded and decoded in parallel threads: 10 sessions × 12k lines take 0.25 s
       to write and 0.25 s to restore (release build).
-- **exec.** **[changed H2.7]** The image fd, `daemon.lock` and the PTY masters are not left
+- **exec.** The image fd, `daemon.lock` and the PTY masters are not left
   inheritable. They travel in a datagram socketpair by
   `SCM_RIGHTS`, in batches of 32, each batch carrying its old numbers
   (`ptyro_pty::handoff::carry`). Only the socketpair's receiving end is inheritable, named by
@@ -553,18 +556,17 @@ image is used to re-exec the *old* binary (kept at `state/daemon.prev`).
   - Recorders reopen at their position, and sidecars restart.
   - Each live session gets a SIGWINCH nudge. Its state is already exact; this is for programs
     that track their own damage.
-  - Runs (§15) in flight continue on the new image without re-sending prompts (`handed_off`).
 - **Rollback.** A new binary that refuses the image (unknown version, a decode error, or
   `PTYRO_TEST_REFUSE_HANDOFF` in tests) execs `state/daemon.prev` with the same fd and
   `PTYRO_HANDOFF_ROLLBACK=1`, and that image never refuses. `daemon status` then says
   `rolled_back`.
-- **Clients.** The TUI reconnects and gets keyframes. `wait`, `send --wait`, `run wait` and
+- **Clients.** The TUI reconnects and gets keyframes. `wait`, `send --wait` and
   `events --follow` reconnect and continue with what's left of their timeout.
   - A `send` whose `SendText` was cut off mid-wait is sent again only if the session's
     `last_prompt_ms` shows it wasn't typed, so nothing is typed twice.
   - A request on a connection that is already gone fails at once. It used to wait forever; the
     soak found that.
-- **Status.** `DaemonStatus` gains `generation` (upgrades since start), `upgraded_ms` and
+- **Status.** `DaemonStatus` has `generation` (upgrades since start), `upgraded_ms` and
   `rolled_back`.
 - **Limits.**
   - The first upgrade *to* M8 needs a restart, because older daemons don't know `Upgrade`.
@@ -573,9 +575,8 @@ image is used to re-exec the *old* binary (kept at `state/daemon.prev`).
   - Something typed while the old image is between its reply and the exec is lost with that
     connection; the client sees the error.
 
-~~**[built WIN9, 2026-11-05] On Windows.**~~ The live upgrade by handing pseudoconsoles to a new
-process (WIN0.5 d, WIN0.3) was removed 2026-11-18 with the native Windows build (§20.13 keeps
-what was verified).
+The native Windows build had its own way (handing pseudoconsoles to a new process), removed with it
+2026-11-18; §20.13 keeps what was verified.
 
 ---
 
@@ -585,14 +586,13 @@ what was verified).
 
 - Open with `pty-process` (`Pty::new()`, `pts()`, `Command::spawn(pts)`): child becomes session
   leader with the PTY as controlling terminal (`setsid` + `TIOCSCTTY`).
-- ~~**[built WIN5]** On Windows, a pseudoconsole and a Job Object per session; **[built WIN7]** its
-  probes~~ (`windows.rs`, `winproc.rs`) [removed 2026-11-18 with the native Windows build].
 - Each child gets its **own process group**; signals go to the group (`killpg`) so tool subprocesses
   (dev servers, test runners) die with the session. **[built H2.7]** The leader is left a zombie
   (seen with `waitid(WNOWAIT)`) until no other process is in its group, then reaped. Its pid, and
   so the group id, can't be given to a new process while a late `SIGKILL` to the group might
   still be sent. Stop sequence: `SIGHUP` → 3 s → `SIGTERM` → 2 s →
-  `SIGKILL` (configurable per agent; Claude prefers `SIGINT` to end a turn cleanly).
+  `SIGKILL`; a script gets `SIGTERM` → 5 s → `SIGKILL`. An agent is first asked to quit with its
+  adapter's own keys (§8.1, `stop`).
 - **Resize** via `TIOCSWINSZ` on the master; the kernel delivers SIGWINCH to the foreground group.
 - **Ctrl-Z** **[built]**: the child leads its own session, so its process group is orphaned and the
   kernel drops the SIGTSTP it gets (§20.5). A program that suspends itself (Claude) then waits for
@@ -601,18 +601,19 @@ what was verified).
   If the terminal drops to cooked mode, the daemon sends SIGCONT to the group and announces
   `SessionResumed`, and the TUI shows a toast. A program that stays raw (Ctrl-Z as undo) is left
   alone, and so is a job inside a shell session: it has its own group, and its shell can `fg` it.
-- **Inspection** (polled ≤ 1 Hz, only for visible or recently-active sessions):
-  - foreground process group: `tcgetpgrp(master)`; name via `/proc/<pid>/comm` (Linux) or
+- **Inspection**:
+  - foreground process group: `tcgetpgrp(master)`, libc's and not `rustix`'s (on macOS it
+    answers 0 once the PTY has no foreground group; rustix 1.1 makes a `Pid` of that, a panic in
+    debug builds and UB in release); name via `/proc/<pid>/comm` (Linux) or
     `proc_name` (macOS). **[built UX1.1]** A name that is a version number (`2.1.309`) gives way
     to argv[0]'s basename (`/proc/<pid>/cmdline`, macOS `KERN_PROCARGS2`), §20.5;
   - cwd: `/proc/<pid>/cwd` (Linux) / `proc_pidinfo(PROC_PIDVNODEPATHINFO)` (macOS), preferring
-    OSC 7 reports from the shell when present;
-  - listening TCP ports: no longer scanned (removed 2026-11-17, §10.7).
+    OSC 7 reports from the shell when present.
 - **Child environment** (§8.2 adds adapter-specific variables):
 
   | Variable | Value |
   |---|---|
-  | `TERM` | `xterm-256color` (configurable; we do not ship a terminfo entry initially) |
+  | `TERM` | `xterm-256color` (we ship no terminfo entry) |
   | `COLORTERM` | `truecolor` |
   | `TERM_PROGRAM` / `TERM_PROGRAM_VERSION` | `ptyro` / crate version |
   | `PTYRO` | `1` |
@@ -620,10 +621,10 @@ what was verified).
   | `PTYRO_PROFILE` | the session's profile name (§10.10) |
   | `PTYRO_SOCKET` | daemon socket path (for `ptyro hook` and nested `ptyro` CLI use) |
   | `PTYRO_PROJECT`, `PTYRO_WORKTREE_PATH`, `PTYRO_WORKTREE_NAME`, `PTYRO_BRANCH` | when in a worktree (§10.6) |
-  | removed | `TMUX`, `TMUX_PANE`, `STY`, `ZELLIJ*`, `WEZTERM_PANE`, `KITTY_WINDOW_ID`, `ITERM_SESSION_ID`, `TERM_SESSION_ID` — the child must see *ptyro* as its terminal, not the outer one |
-  | removed | `COLUMNS`, `LINES` (stale from the outer terminal), `WEZTERM_UNIX_SOCKET`, `KITTY_LISTEN_ON`, `GHOSTTY_BIN_DIR`, `WT_SESSION`, and an enclosing ptyro session's `PTYRO_SESSION_ID` (re-set for the new session) |
+  | removed | `TMUX`, `TMUX_PANE`, `STY`, `ZELLIJ`, `ZELLIJ_SESSION_NAME`, `ZELLIJ_PANE_ID`, `WEZTERM_PANE`, `WEZTERM_EXECUTABLE`, `KITTY_WINDOW_ID`, `KITTY_PID`, `ITERM_SESSION_ID`, `TERM_SESSION_ID`, `VTE_VERSION`, `TERMINAL_EMULATOR`, `GHOSTTY_RESOURCES_DIR` — the child must see *ptyro* as its terminal, not the outer one |
+  | removed | `COLUMNS`, `LINES` (stale from the outer terminal), `WEZTERM_UNIX_SOCKET`, `KITTY_LISTEN_ON`, `GHOSTTY_BIN_DIR`, `WT_SESSION`, and an enclosing ptyro session's own `PTYRO_*` (re-set for the new session) |
   | from the client | `SSH_AUTH_SOCK`, `SSH_CONNECTION`, `DISPLAY`, `WAYLAND_DISPLAY`, `XAUTHORITY`: the *spawning* client's values win over the daemon's, like tmux's `update-environment` |
-  | removed | markers of a *parent* Claude Code session: `CLAUDECODE`, `CLAUDE_CODE_CHILD_SESSION`, `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_EXECPATH`, `CLAUDE_CODE_MESSAGING_SOCKET`, `CLAUDE_CODE_MESSAGING_TOKEN`, `CLAUDE_CODE_SESSION_ATTENDED`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_EFFORT`, `CLAUDE_PID` (§20.1: inherited, they turn off the child's transcript saving and leak a messaging token) |
+  | removed | markers of a *parent* Claude Code session: `CLAUDECODE`, `CLAUDE_CODE_CHILD_SESSION`, `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_EXECPATH`, `CLAUDE_CODE_MESSAGING_SOCKET`, `CLAUDE_CODE_MESSAGING_TOKEN`, `CLAUDE_CODE_SESSION_ATTENDED`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_EFFORT`, `CLAUDE_PID`, and an editor's (`CLAUDE_CODE_SSE_PORT`, `ENABLE_IDE_INTEGRATION`, `CLAUDE_CODE_IDE_*`) (§20.1: inherited, they turn off the child's transcript saving and leak a messaging token) |
 
   Profile-managed variables and, for isolated profiles, inherited credentials are removed and
   re-applied per §10.10.
@@ -635,33 +636,41 @@ what was verified).
 
 ```rust
 pub trait Emulator: Send {
-    fn feed(&mut self, bytes: &[u8]);                 // parse child output
-    fn resize(&mut self, size: TermSize);             // reflows when the backend supports it
-    fn take_damage(&mut self) -> Damage;              // rows changed since last call
-    fn row(&self, line: Line) -> RowView<'_>;         // styled cells, wide/grapheme aware
-    fn cursor(&self) -> CursorState;                  // pos, shape, visible, blinking
-    fn modes(&self) -> TermModes;                     // app cursor/keypad, mouse modes+encoding,
-                                                      //   bracketed paste, focus events, kitty kbd flags,
-                                                      //   alt screen, sync-output pending
+    fn feed(&mut self, bytes: &[u8], out: &mut FeedOutput);   // parse child output
+    fn resize(&mut self, size: TermSize);                     // reflows
+    fn size(&self) -> TermSize;
+    fn take_damage(&mut self) -> Damage;                      // All, or the rows changed since last call
+    fn line(&self, line: i32, out: &mut Vec<CellData>);       // 0: the screen's top row; negative: history
+    fn line_wrapped(&self, line: i32) -> bool;                // (row / row_wrapped: the same by screen row)
+    fn cursor(&self) -> CursorState;                          // pos, shape, visible, blinking
+    fn modes(&self) -> TermModes;                             // app cursor/keypad, mouse, bracketed paste,
+                                                              //   focus events, kitty flags, alt screen
     fn title(&self) -> Option<&str>;
     fn scrollback_len(&self) -> usize;
-    fn drain_replies(&mut self) -> Vec<Vec<u8>>;      // DA/DSR/CPR/... answers to write back to the PTY
-    fn drain_events(&mut self) -> Vec<TermEvent>;     // Bell, ClipboardStore, Title, Hyperlink, ...
-    fn snapshot(&self) -> TermImage;                  // serializable full state (handoff, tests)
+    fn sync_deadline(&self) -> Option<Instant>;               // a synchronized update (2026) still open…
+    fn expire_sync(&mut self, out: &mut FeedOutput);          //   …is shown anyway at its deadline
+    fn set_default_colors(&mut self, fg: Option<[u8; 3]>, bg: Option<[u8; 3]>);
+}
+pub struct FeedOutput {
+    replies: Vec<u8>,          // DA/DSR/CPR/… answers to write back to the PTY
+    events: Vec<TermEvent>,    // Bell, Clipboard, Title, ProgramStatus, PromptMark, …
 }
 ```
 
-Backends:
+The one backend is **`AlacrittyEmulator`**: `alacritty_terminal::Term` + `vte::ansi::Processor`. It
+gives reflow on resize, scrollback, damage tracking, kitty keyboard mode flags, SGR mouse, focus
+(1004), bracketed paste, synchronized output (2026, buffered in the processor), OSC 8 hyperlinks
+per cell, OSC 52 as events, true colour, zero-width combining chars. Pinned with `=` because its
+API is tailored to Alacritty and breaks across minor versions. Its whole state is `EmuImage`, for
+the live upgrade (§4.5).
 
-1. **`AlacrittyEmulator`** (default) — `alacritty_terminal::Term` + `vte::ansi::Processor`. Gives
-   reflow on resize, scrollback, damage tracking, kitty keyboard mode flags, SGR mouse, focus
-   (1004), bracketed paste, synchronized output (2026, buffered in the processor), OSC 8 hyperlinks
-   per cell, OSC 52 as events, true colour, zero-width combining chars. Pinned with `=` because its
-   API is tailored to Alacritty and breaks across minor versions.
-2. **`GhosttyEmulator`** (future, feature-gated) — `libghostty-vt` bindings: higher fidelity
-   (graphemes, kitty graphics, OSC 133, built-in VT/HTML formatter) but needs Zig at build time and
-   its types are `!Send` (would run on a dedicated thread per session). Revisit when its API is stable.
-3. **`NullEmulator`** (tests) — records bytes only.
+Hostile output is bounded: at most 4,000,000 history cells a session whatever its width
+(`MAX_HISTORY_CELLS`), 16 combining characters a cell, 1 MiB of clipboard text, and capped OSC and
+DCS strings.
+
+**Later, maybe:** `libghostty-vt` bindings: higher fidelity (graphemes, kitty graphics, OSC 133,
+built-in VT/HTML formatter) but it needs Zig at build time and its types are `!Send` (one dedicated
+thread per session). Revisit when its API is stable.
 
 ### 5.3 Why not vt100 / tui-term **[decided]**
 
@@ -675,7 +684,7 @@ painting styled runs into a ratatui `Buffer` ourselves is ~100 lines and avoids 
 - The session keeps `seq: u64`, incremented once per *batch* of output processed (not per byte).
 - Each visible row `r` has `row_ver[r] = seq` of its last modification (from emulator damage).
 - Cursor, modes, title, size, and scroll position each carry their own version.
-- A client that has acknowledged `acked_seq` needs exactly the rows with `row_ver > acked_seq`, plus
+- A client last sent frame `seq` needs exactly the rows with a higher version, plus
   any changed scalar state. No per-client diff buffers, no history: O(rows) per frame.
 - A full-screen scroll marks every row dirty; optimization (a `Scroll{n}` op) is deferred until
   measured.
@@ -686,14 +695,13 @@ painting styled runs into a ratatui `Buffer` ourselves is ~100 lines and avoids 
   the previous row, but only the current row is marked. The row above each damaged row is
   therefore nominated too. Found by `ptyro-term/tests/props.rs`, which checks that incremental
   deltas always equal a fresh keyframe (20k random cases in `make proptest-deep`).
-- **Scrollback** is never pushed. **[built M2, design change]** Instead of paging ranges with a
-  `scrollback_epoch` (unworkable: once history is full, alacritty evicts lines without any counter,
-  so ranges drift under the reader), a client asks for a **frozen document**:
-  `ReadScrollback { addr, lines }` returns the last `lines` history lines plus the screen, as rows
-  with their own style table and cursor (`ScrollbackDoc`). Copy mode, mouse-wheel scrolling and
-  `ptyro read --scrollback` work on that snapshot while the live screen keeps updating, just as
-  tmux's copy mode freezes. 10 000 lines of 200 columns is about 1 MB of msgpack, built in a few
-  milliseconds.
+- **Scrollback** is never pushed, and not paged in ranges either: once history is full, alacritty
+  evicts lines without any counter, so ranges would drift under the reader. Instead a client asks
+  for a **frozen document**: `ReadScrollback { addr, lines, view }` returns the last `lines` history
+  lines plus the screen, as rows with their own style table and cursor (`ScrollbackDoc`). Copy mode,
+  mouse-wheel scrolling and `ptyro read --scrollback` work on that snapshot while the live screen
+  keeps updating, just as tmux's copy mode freezes. 10 000 lines of 200 columns is about 1 MB of
+  msgpack, built in a few milliseconds.
 
 ### 5.4a An agent's conversation as its scrollback **[decided 2026-12-11 (owner); built 2026-12-11]**
 
@@ -806,12 +814,11 @@ against the **child's current modes** (only the daemon knows them):
 - `Focus { gained }` → `CSI I` / `CSI O` iff mode 1004 is on. Focus is sent honestly: a session is
   focused when it is the focused pane of the *controlling* client and that client's outer terminal
   is focused. Codex uses focus to decide whether to notify (§20).
-- `RawBytes { bytes }` — escape hatch for `ptyro send --raw` and the `--raw` attach mode.
+- `Raw { bytes }` — escape hatch for `ptyro send --raw` and the `--raw` attach mode.
 
 The TUI asks the *outer* terminal for kitty keyboard enhancement
 (`PushKeyboardEnhancementFlags`) when supported, so it can distinguish `Ctrl-I`/`Tab`,
-`Shift-Enter`, etc., and therefore re-encode them faithfully for Claude Code. (WIN3's Windows
-console rule, §20.12, went with the native Windows build on 2026-11-18.)
+`Shift-Enter`, etc., and therefore re-encode them faithfully for Claude Code.
 
 ### 5.6 Query responder **[decided]**
 
@@ -827,8 +834,8 @@ The daemon answers, on behalf of the (possibly absent) outer terminal:
 | Kitty keyboard query `CSI ? u` | current flags |
 | OSC 10/11/12 colour queries | the attached controller's real colours if known (queried once from the outer terminal at client start), else theme defaults |
 | **OSC 7501 probe** `OSC 7501 ; ? ST` | `OSC 7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth ST` — no spaces (the spec's grammar has none; its prose example does) (§9.2) |
-| XTGETTCAP | minimal set (`TN`=ptyro, `Co`=256, `RGB`) |
-| Window ops (`CSI 14/16/18 t`) | pixel/cell sizes from the controller, else a sane default. alacritty answers 14 and 18 but **not 16** (cell size), which Claude Code asks for at startup → ours |
+| XTGETTCAP | `TN`/`name`=ptyro, `Co`/`colors`=256, `RGB`=8/8/8; a name that isn't hex is never echoed back |
+| Window ops (`CSI 14/16/18 t`) | pixel/cell sizes, a cell counted as 9×18. alacritty answers 14 and 18 but **not 16** (cell size), which Claude Code asks for at startup → ours |
 
 Ordering rule: the OSC 7501 probe is followed by `CSI c`; programs treat "DA arrives first" as
 "unsupported", so the 7501 reply must be written **before** the DA reply when both arrive in the same
@@ -837,7 +844,7 @@ read batch. **[verified M0 spike]** Implementation: the side-channel scanner see
 emulator's `PtyWrite` replies; Claude Code then sends 7501 reports.
 
 Who answers what in the alacritty backend **[verified 0.26.0]**: alacritty answers DA1 (as
-`CSI ? 6 c`, VT102 — ours should become `CSI ? 62 ; 22 c` in M1.4), DA2, DSR/CPR, DECRQM (2026 →
+`CSI ? 6 c`, VT102; ptyro rewrites it to `CSI ? 62 ; 22 c`), DA2, DSR/CPR, DECRQM (2026 →
 `2` "reset" = supported), kitty `CSI ? u` (only with `Config::kitty_keyboard = true`), OSC 10/11/12
 and OSC 4 via `ColorRequest`, `CSI 14/18 t` via `TextAreaSizeRequest`. ptyro must answer: OSC 7501,
 XTVERSION (`DCS > | ptyro <ver> ST`), `CSI 16 t`, XTGETTCAP.
@@ -848,13 +855,14 @@ XTVERSION (`DCS > | ptyro <ver> ST`), `CSI 16 t`, XTGETTCAP.
 |---|---|
 | OSC 7501 status reports | agent status (§9.2) |
 | OSC 9 / OSC 777 `notify` / OSC 99 (kitty) | notifications (§9.5) |
-| BEL | attention hint (configurable) |
+| BEL | a `bell` event for the clients; it never raises attention |
 | OSC 0/2 title | pane title |
 | OSC 7 cwd | session cwd without polling |
 | OSC 133 A/B/C/D (shell integration) | prompt marks → jump-to-prompt in scrollback, command exit status for shell sessions. **[built M2]** Marks are stored *inside the grid*: at 133;A the daemon splits the batch and injects an invisible OSC 8 hyperlink (`ptyro:prompt`) that it closes at B/C/D or at the next newline. alacritty keeps hyperlinks per cell through scrolling and reflow, so the mark travels with its line into history, where line numbers can't follow. Rows carry `prompt: true` in frames and scrollback documents. Caveat: a program's own hyperlink that is open at that moment ends there. **[built WIN1]** Shell sessions get the snippets with no setup (§8.7); they do nothing outside ptyro. (`ptyro shell-init`, hidden, is what the line `ptyro setup` adds to a shell's rc file runs, not a command to type.) |
 | OSC 9;*n* (ConEmu's numbered commands) | **[built WIN1]** OSC 9 is two things: `9;<text>` is a notification (iTerm2), and `9;<digits>[;…]` is one of ConEmu's commands. `9;4` is progress; `9;9;<path>` is the directory (Windows Terminal uses it too, so a prompt set up for Windows Terminal reports it in ptyro unchanged): a POSIX path as it is, and in WSL a Windows path mapped (`C:\src` → `/mnt/c/src` under `[automount] root` from `/etc/wsl.conf`, `\\wsl.localhost\<distro>\p` → `/p`); elsewhere a Windows path is ignored. `9;12` is a prompt start (clink, cmd.exe), like 133;A. Every other number (sleep, message box, run a program…) is dropped, never shown as a notification. Before WIN1, `9;9` raised a notification at every prompt. |
 | OSC 52 clipboard | forwarded to the controlling client if `clipboard.allow_write` (default on); writes over 1 MiB dropped by the emulator; reads always denied. The TUI writes it to its own terminal's clipboard only, never to its paste buffer (`]` pastes only your own yanks) |
-| OSC 8 hyperlinks | preserved per cell; clients render as links |
+| OSC 8 hyperlinks | kept per cell in the emulator, but not sent: frames carry no link, so no client shows one |
+| OSC 21337 | another tool's status report; read at low confidence (§9.2) |
 | OSC 9;4 progress (ConEmu) | progress bar in pane border (Claude `terminalProgressBarEnabled`) |
 
 ### 5.8 Sizing across multiple clients **[decided]**
@@ -881,15 +889,18 @@ that is turned off or the page is left. Whoever types last decides, as everywher
 - Local: Unix stream socket at `runtime/ptyro.sock` (§14.1), `0600`, peer uid checked via
   `SO_PEERCRED` / `getpeereid` on every accept.
 - Framing: `u32` big-endian length prefix + payload, max frame 16 MiB.
-- Remote (later): the same payloads as WebSocket binary messages (one message = one frame); or the
-  same framing tunnelled over `ssh host ptyro proxy` (stdio ⇄ socket bridge).
+- Remote (§16): the same payloads as WebSocket binary messages (one message = one frame) through
+  `ptyro serve`, or the same framing tunnelled over `ssh host ptyro proxy` (stdio ⇄ socket bridge).
+- A web client's message is at most 4.25 MiB (`MAX_CLIENT_MESSAGE`): the limit holds before login
+  too, so it is what an unauthenticated peer can make the server hold. Replies aren't limited by it;
+  one over 16 MiB is answered with an error instead.
 
 ### 6.2 Encoding **[decided]**
 
 - Payloads are **MessagePack with named fields** (`rmp_serde::to_vec_named`), enums internally
   tagged (`#[serde(tag = "t")]`), new fields always `#[serde(default)]`. Self-describing ⇒ additive
   evolution without breaking old clients; decodable in browsers (`@msgpack/msgpack`) and Swift/Kotlin.
-- `ptyro --json-wire` (debug) switches a connection to JSON payloads. **[built M1]** No
+- `ptyro --json-wire` (debug) switches a connection to JSON payloads. No
   negotiation is needed: every message is a map, so a JSON payload starts with `{` and a
   MessagePack map never does. Each frame identifies its own encoding, and the daemon answers in
   the encoding of the client's `Hello`.
@@ -897,758 +908,283 @@ that is turned off or the page is left. Whoever types last decides, as everywher
 ### 6.3 Handshake and versioning
 
 ```rust
-// first frame from client
-Hello { proto: Version { major: u16, minor: u16 }, client: ClientInfo, features: Vec<String>,
-        encoding: Encoding /* msgpack | json */ }
-// ClientInfo { kind: tui|cli|hook|web|mobile|proxy, version, pid, tty: Option<String>,
-//              outer_term: Option<OuterTermCaps> }
+// first frame from client, within 5 s
+Hello { proto: Version { major: u16, minor: u16 }, client: ClientInfo, features: Vec<String> }
+// ClientInfo { kind: tui|cli|hook|web|mobile|proxy|test|machine, version, pid,
+//              outer: Option<OuterTerm>,  // its terminal: fg, bg, kitty_keyboard
+//              token: Option<String>,     // a paired device's (§16)
+//              via: Option<String> }      // `ssh://host`, or `ws:<peer>` set by `ptyro serve`
 
 // daemon reply
-Welcome { proto: Version, daemon_version: String, client_id: ClientId,
-          features: Vec<String>, daemon_started_at: Timestamp }
-| Reject  { reason: String, daemon_version: String, upgrade_hint: Option<String> }
+Welcome { proto: Version, daemon_version: String, client_id: ClientId, features: Vec<String>,
+          started_ms: u64, scope: Option<Scope>,   // what a paired device may do; none: local, everything
+          machine: Option<String> }
+| Reject  { reason: String, daemon_version: String }
 ```
 
-- Different `major` ⇒ `Reject`. The CLI then offers `ptyro daemon restart` (or `upgrade` once §4.5
-  exists) and explains that running sessions will be hibernated/lost.
-- `minor` and `features` gate optional behaviour (e.g. `"scroll-op"`, `"acp-sessions"`).
+- Different `major` ⇒ `Reject`. The CLI then says how to restart the daemon, and that running
+  sessions end with it.
+- `web` and `mobile` clients, and any client that sends a token, must present a valid one or are
+  rejected before `Welcome`. A revoked device's open connections get `Goodbye`.
+- `features` gate optional behaviour: a client lists what it can do, the daemon lists back what it
+  will do. Two exist:
+  - `zstd`: frames of 512 bytes or more (`COMPRESS_MIN`) may come compressed instead of plain. The
+    two are told apart by the first four bytes (zstd's magic `28 b5 2f fd` can't start a MessagePack
+    map), so a decoder takes either, always, and decompression is capped at the 16 MiB frame limit.
+    Off by default (`PTYRO_COMPRESS=1` asks for it): on a local socket it costs a little CPU and
+    saves nothing. `ptyro-latency --compress` measures about the same latency.
+  - `input_seq`: numbered input, `Keys` and `Typed` (§6.4).
 
 ### 6.4 Message catalogue (protocol v1, **[decided]**; the current minor is `PROTO` in `ptyro-protocol`)
 
-Requests carry `id: u32`; the daemon answers with `Response { id, result: Ok(..) | Err(Error) }`.
-Push messages have no id.
+The types are in `crates/ptyro-protocol/src/lib.rs`; on the wire a message is tagged with its name
+in snake case (`{"t": "kb_search", …}`). Below, `?` marks a field that may be absent. Requests carry
+`id: u32`; the daemon answers `Response { id, outcome }`, `{t: "ok", reply}` or `{t: "err", error}`
+(§6.6), and `ptyro serve`'s `POST /api/request` answers the same shape. Push messages have no id.
 
-**Client → daemon**
+**Client → daemon** (`ClientMsg`)
 
 | Message | Purpose |
 |---|---|
-| `Request { id, req }` | see request list below |
-| `Subscribe { session, pane_size }` | start receiving `Screen` frames for a session |
-| `Unsubscribe { session }` | |
-| `Ack { session, seq }` | client finished painting up to `seq` (flow control) |
-| `Input { session, event }` | `Key`/`Mouse`/`Paste`/`Focus`/`RawBytes` (§5.5) |
-| `Keys { session, stream, keys: [SeqKey{n, event, token?, age_ms, typed_ms?, heard}], replay }` | 1.52: numbered input, each `n` typed at most once; a `replay` only while the session waits for what it did, live keys judged only when they arrive late (§16.4 WEB1.8, "Every key exactly once"); only to a daemon whose `Welcome` lists `input_seq` |
-| `Resize { session, size }` | only honoured from the controller |
-| `WatchEvents { filter }` | subscribe to the domain event stream |
+| `Hello{proto, client, features}` | the handshake (§6.3) |
+| `Request{id, req}` | see the requests below |
+| `Subscribe{session, size?, control}` | start receiving `Screen` frames for a session; a paired device's `size` counts only with `control` (§5.8) |
+| `Unsubscribe{session}` | |
+| `Ack{session, seq}` | client finished painting up to `seq` (flow control, §6.5) |
+| `Input{session, event}` | `Key`/`Mouse`/`Paste`/`Focus`/`Raw` (§5.5) |
+| `Keys{session, stream, keys, replay}` | numbered input: each `n` is typed at most once (§16.4 WEB1.8, "Every key exactly once") |
+| `Resize{session, size}` | only honoured from the controller |
+| `Focus{session, terminal_focused}` | what this client shows. A session counts as *watched* only in the focused pane of a client whose terminal has focus (mode 1004) |
+| `WatchEvents` | subscribe to the domain event stream |
 | `Ping` | keepalive (remote transports) |
 
-**Requests** (each also exposed in the CLI, §12):
-
-- Sessions: `Spawn(SpawnSpec)`, `List(filter)`, `Get(addr)`, `Rename`, `Stop{grace}`, `Kill{signal}`,
-  `Restart`, `Resume`, `Hibernate`, `SendText{text, enter, bracketed}`, `ReadScreen{format: plain|ansi|cells}`,
-  `ReadScrollback{range, format}`, `Wait{addr, until: StatusPredicate, timeout}`, `ClearAttention`,
-  `SetTag`, `Export{asciicast|text}`.
-- Workspaces: `WorkspaceCreate/List/Rename/Delete/AddProject/RemoveProject/Set` (profile, notify), `SaveView`, `LoadView`.
-- Profiles: `ProfileList`, `ProfileShow` (resolved, secrets redacted), `ProfileResolve` (which profile a spawn would get, and why), `ProfileLogin`, `ProfileSync`. Profiles are defined only in user config, so there is no create/update over the socket.
-- Projects: `ProjectAdd{path}`, `ProjectList`, `ProjectRemove`, `ProjectTrust{fingerprint}`,
-  `ProjectConfig` (effective merged config), `ProjectMove{addr, path}` (1.53, §10.1).
-- Worktrees: `WorktreeCreate(WorktreeSpec)`, `WorktreeList`, `WorktreeRemove{force}`,
-  `WorktreeStatus` (dirty/ahead/behind/diffstat), `WorktreeDiff{format}`, `WorktreeOpen{editor}`,
-  `RunScript{name}`.
-- Broadcast: `Broadcast{targets, text}`.
-- Hooks: `HookEvent{session, agent, event, payload: Value}` — from `ptyro hook` (§8.3).
-- Daemon: `Status`, `Reload` (config), `Shutdown{mode}`, `Upgrade`, `Doctor`.
-
-**Daemon → client**
+**Daemon → client** (`ServerMsg`)
 
 | Message | Purpose |
 |---|---|
-| `Response { id, result }` | |
-| `Screen(ScreenFrame)` | keyframe or delta for a subscribed session |
-| `Event(DomainEvent)` | `SessionCreated/Updated/StatusChanged/Exited/Removed`, `AttentionChanged`, `Notification`, `WorktreeChanged`, `ProjectChanged`, `RunChanged`, `ConfigReloaded`, `ControllerChanged`, `Bell`, `Clipboard{text}` (controller only) |
-| `Goodbye { reason }` | daemon shutting down / upgrading (clients reconnect) |
-| `Typed { session, stream, upto, refused: [Refused{from, to, why, reason}] }` | 1.52: every `Keys` number up to `upto` (at most the message's last) is settled; `refused` names those not typed (`changed`, `stale`, `unknown`, `scope`, `ended`, `offline`, `invalid`, `overflow`) |
-
-**[built M2] Protocol 1.1** (minor bump, additive):
-- Requests: `Resolve`, `Restart`, `ReadScrollback`, `SaveView`, `LoadView`, `History`.
-- Replies: `Scrollback`, `View`, `History`.
-- Client message: `Focus { session }`.
-- Events: `SessionRestarted` and `ConfigReloaded` (the latter goes to every client).
-- `RowUpdate.prompt`.
-
-**[built M3] Protocol 1.2** (additive):
-- Requests:
-  - `ProjectAdd/List/Get/Remove/Pin/Scripts/Trust{fingerprint}/Untrust` and `Discover{refresh}`;
-  - `WorkspaceList/New/Set/Rename/Remove/Member{remove}`;
-  - `WorktreeList/Get/New(WorktreeSpec)/Remove{opts}/Refresh/Run{script}/Lock/RenameBranch` and
-    `Gc`;
-  - `ProfileList/Env/Rename/Resolve(SpawnSpec)`;
-  - `ReloadConfig`, which the CLI sends after it edits the config file.
-- Replies:
-  - `Project{notes}`, `Projects`, `Scripts`, `Paths`, `Workspace(s)`, `Worktree(s)`;
-  - `WorktreeCreated{setup, agent, agent_pending, untrusted, notes}`, `Removed{notes}`, `Gc`;
-  - `Profiles`, `Env`, `Resolved{profile, reason, question}`.
-- Events go to every `WatchEvents` client: `ProjectUpdated/Removed`, `WorkspaceUpdated/Removed`,
-  `WorktreeUpdated/Removed` (including live repository status and the lock flag) and
-  `WorktreeProgress{step}`.
-- `SpawnSpec` gains `agent`, `worktree`, `profile`, `workspace`, `override_pin` and
-  `confirmed`.
-- `SessionInfo` gains `profile`, `worktree`, `project`, `workspace`, `agent`, `script` and
-  `ports` (removed 2026-11-17, protocol 1.45).
-- New error code `needs_confirmation` (exit code 5): the request would cross a profile guard or a
-  pin, and the client resends it with consent (the CLI asks on a TTY; the TUI shows a dialog).
-
-**[built M4] Protocol 1.3** (additive):
-- Requests:
-  - from the relays: `Hook{adapter, event, payload}`, `StatusLine{session, payload}` and
-    `Report{session, state, kind, msg, progress}` (`ptyro report`; removed 2026-11-17, protocol
-    1.46);
-  - `StatusExplain`, `Resume`, `Hibernate`, `ClearAttention`, `Answer{decision}`;
-  - `Inbox{workspace, unread}`, `InboxMark`, `Mute{target, until}`, `Usage`, `NotifyTest`.
-- Replies: `Explain{lines: [ExplainLine{at_ms, source, signal, applied, reason}]}`, `Inbox`,
-  `Usage`, `Notified{channels}`.
-- Events: `InboxAdded`, `Notify{title, body}` (the TUI writes OSC 777/9 to its own terminal) and
-  `UsageUpdated`. Status changes ride on `SessionUpdated`.
-- `ClientMsg::Focus` gains `terminal_focused` (serde default `true`, so 1.2 clients still
-  work): a session counts as *watched* only in the focused pane of a client whose terminal has
-  focus (mode 1004).
-- `SessionInfo` gains `status` (a `StatusRecord`), `attention`, `activity`, `conversation`,
-  `children` and `dangerous`. `ProcessState` gains `Dormant`. `SpawnSpec` and `WorktreeSpec` gain
-  `prompt`.
-
-**[built M5] Protocol 1.4** (additive):
-- `SendText` gains `wait_ready_ms`: the daemon waits (up to that long) until the session is
-  ready for input, using the same readiness test as prompt delivery (§8.2), then types and
-  replies; `timeout` otherwise.
-- New requests and replies:
-  - `Events{session, limit}` → `Events{events: [EventRecord{session, at_ms, kind, detail}]}`
-    (persisted `session_event`s, oldest first);
-  - `Doctor` → `Doctor{report: DaemonDoctor{leaked_vars, path, warnings, config_error}}`;
-  - `SelfTest{adapter}` → `SelfTest{result: SelfTestResult{adapter, ok, seen, detail}}`.
-- A new event, `EventsLost{count}`, goes only to a client whose event queue overflowed. The TUI
-  re-reads the session list on it, and `events --follow` passes it on.
-- `SessionInfo` gains `prompt_pending`, `last_prompt_ms`, `turns` and `last_output_ms`, which
-  `wait` needs (§12.2).
-
-**[built M6] Protocol 1.5** (additive; all of it but `WorktreeSpec.issue` was removed on
-2026-11-17: `WorktreePair` with pair mode, protocol 1.45, the rest with review, pull requests and
-landing, protocol 1.43):
-- **Requests:**
-  - `WorktreeDiff{against: base|upstream|last_turn|head}` → `Diff{doc: DiffDoc}`;
-  - `WorktreeLog` → `Commits`;
-  - `WorktreeCommit{message, paths, all}` → `Committed{sha}`;
-  - `WorktreeIntegrate{into, cherry_pick, push}` and `WorktreePair{off, refresh}` → `Notes`;
-  - `PrGet{refresh}`, `PrCreate{draft, title, body, base}` and `PrAutomerge{method, off}` →
-    `Pr{info}`;
-  - `PrFix`, `PrWatch{off}`, `PrReply{comment, text}`;
-  - `ReviewAdd{path, line, code, text}`, `ReviewList`, `ReviewRemove{id}` → `Comments`;
-  - `ReviewSend{session, note}` → `Session`;
-  - `ReviewQueue` → `ReviewQueue{items}`;
-  - `ReviewDone`.
-- **`Spawn`** of an agent can answer `Queued{position, unreviewed}` instead of `Session`
-  (`review.max_unreviewed`). `SpawnSpec.unqueued` skips that gate.
-- **Model changes:** `WorktreeInfo` gains `pr: PrInfo{number, url, title, state, draft, review,
-  checks: [CheckRun{name, bucket, link, workflow}], automerge, ours, at_ms}`. `WorktreeSpec`
-  gains `issue`.
-
-**[built M7] Protocol 1.6** (additive; the runs, recipes, gates, compare, mailbox, leases, radar
-and lead requests below were removed on 2026-11-17 with orchestration, protocol 1.42):
-- **Runs:** `RunList{active, limit}` → `Runs`; `RunGet`, `RunCancel`, `RunRetry{step}`,
-  `RunFork{from, set}` → `Run{run: RunInfo}`; `RunEvents` → `RunEvents{events: [(seq, at, event)]}`.
-- **Recipes:** `RecipeList{project}` → `Recipes`; `RecipeShow{name, project}` → `Recipe{info, src}`;
-  `RecipeRun{name|src, vars, project, base, trust}` → `Run`. `Fanout{spec: FanoutSpec}` → `Run`.
-- **Gates:** `GateList{all}` and `GateResolve{id, choice, note, key, by}` → `Gates`.
-- **Compare:** `Compare{run, refresh}` → `Compare{doc: CompareDoc}`; `Pick{run, candidate, mode,
-  into, paths, hunks}`, `Discard{run, candidate, force}` and `Iterate{run, candidate, text}` →
-  `Notes`.
-- **Mailbox:** `MsgPost{from, to, kind, body, run, in_reply_to, priority, ttl_ms, key}` →
-  `Posted{ids, to}`; `MsgCheck{me, since, wait_ms}` and `MsgList{run, limit}` → `Messages`;
-  `MsgAck{me, ids}`.
-- **Leases, radar, checkpoints:** `LeaseClaim{holder, patterns, exclusive, ttl_ms, reason}`,
-  `LeaseRelease{holder, patterns}` and `LeaseList` → `Leases{leases, refused}`;
-  `Radar{project}` → `Radar`; `CheckpointList{addr}` → `Checkpoints`; `CheckpointDiff{addr, n,
-  to}` → `Diff`; `CheckpointRestore{addr, n, turn}` → `Notes`.
-- **Agents** (`SetVerify` removed 2026-11-17 with verified-done, protocol 1.43):
-  `SetVerify{addr, check, max_bounces}` → `Session`; `LeadStart{addr, policy}` → `Run`;
-  `Lead{lead, op: LeadOp}` → `LeadResult{value}` (the `ptyro mcp` surface, §15.6).
-- **Hooks** may now be answered `HookOutput{stdout}`: the relay prints it for the agent (§8.3).
-- **Event:** `RunUpdated{run}` to every watcher.
-- **Model changes:** `SessionInfo` gains `verify` (`{check, max_bounces, bounces, state, last:
-  Evidence}`) and `run` (`r-7f3a2c/impl`), both omitted when unset. `SpawnSpec` and
-  `WorktreeSpec` gain `verify` and `lead`. `AttentionKind` gains `gate` and `run`.
-- **Who asks:** the daemon takes the connecting process's pid from the socket's peer credentials
-  and walks its ancestry to the session it runs in. Policy and "agents don't answer gates"
-  (§15.6) are decided on that, not on anything the client says.
-
-**[built M8] Protocol 1.7** (additive):
-- **Upgrade:** `Upgrade{binary}` → `Upgrading{from, to, binary, sessions}` (§4.5); agents can't
-  send it.
-- **Status:** `DaemonStatus` gains `generation`, `upgraded_ms`, `rolled_back` and `metrics:
-  Metrics{rss_kib, open_fds, tasks_alive, loop_lag_ms_max, loop_lag_ms_p99, pty_readers,
-  bytes_read, frames_sent, crashes, scrollback_bytes, sessions: [(name, bytes)]}` (§18.1).
-- **History:** `ReadScrollback{lines: Some(n)}` may reach past memory into the recording
-  (§7.6).
-- **zstd frames (M8.7):**
-  - A client that lists the feature `"zstd"` in `Hello` (the CLI and TUI do with
-    `PTYRO_COMPRESS=1`) gets it back in `Welcome`, and from then on the daemon may send frames
-    of 512 bytes or more as a zstd frame instead of MessagePack.
-  - The two are told apart by the first four bytes (zstd's magic `28 b5 2f fd` can't start a
-    MessagePack map), so a decoder takes either, always.
-  - Decompression is capped at the 16 MiB frame limit.
-  - It's off by default: on a local socket it costs a little CPU and saves nothing. It exists
-    for M9's remote links. `ptyro-latency --compress` measures about the same latency.
-
-**[built M9/M10] Protocol 1.8** (additive):
-- **Hello:** `ClientInfo` gains `token` (a paired device's) and `via` (`ssh://host`, or
-  `ws:<peer>` set by `ptyro serve`). `web`/`mobile` clients, or any client with a token, must
-  present a valid token or are rejected before `Welcome`.
-- **Devices:** `DevicePair{name, scope}` → `Paired{device, token}` (from this machine only);
-  `DeviceList` → `Devices`; `DeviceRevoke{id}`.
-- **Push:** `PushKey` → `PushKey{key}` (VAPID public key); `PushSubscribe{sub}`;
-  `PushUnsubscribe{endpoint}`; `PushTest` → `Notes`.
-- **Structured sessions:** `Convert{addr, structured, force}` → `Session`;
-  `ChatGet{addr}` → `Transcript{items}`; `ServerMsg::Chat{session, rev, reset, items, draft}`.
-  `SessionInfo` gains `structured` (the protocol) and `held` (a permission prompt held for an
-  exact answer). `SpawnSpec`, `WorktreeSpec`, `FanoutSpec` and recipe `spawn` gain
-  `structured`. Compare `Candidate` gains `tools`. (Starting and converting a session structured,
-  `ChatGet` and `ServerMsg::Chat` were removed 2026-11-17, protocol 1.46: chats run on it; the
-  rest went with chats on 2026-12-08, protocol 1.65.)
-- **Errors** keep their shape: `{t: "err", error: {code, message}}` (and so does `ptyro serve`'s
-  `POST /api/request`).
-
-**[built M11] Protocol 1.9** (additive):
-- **Change sets:** `Cs{op}` → `Cs{value}`, `RunKind::Changeset` and the run state and events
-  that carried a set. Removed on 2026-11-17 with change sets (§15.5).
-- `SpawnSpec` gains `mcp` (give the agent `ptyro mcp`); `WorktreeSpec` gains `path` (put the
-  worktree there instead of `worktrees.location`; removed 2026-11-17, protocol 1.45).
-
-**[built] Protocol 1.10** (security review, M2; *not* additive for pairing):
-- **Pairing:** `DevicePair{name, scope}` now answers `Pairing{device, code, expires_ms}`, a
-  single-use code (`ptp_…`) that works for 10 minutes, instead of the token.
-  `DeviceClaim{code, via}` trades it for `Paired{device, token}`, once; `ptyro serve` sends it
-  for `POST /api/pair`. Devices can't send either. `DeviceInfo` gains `pending` (not claimed
-  yet).
-
-**[built] Protocol 1.11** (additive):
-- A new event, `SessionResumed{session}`: the session's own process suspended itself on Ctrl-Z,
-  and the daemon resumed it (§5.1). Older clients skip events they can't read.
-
-**[built UX1] Protocol 1.12** (additive):
-- `SessionInfo` gains `task` (the first prompt, at most 200 characters), `last_reply` (the
-  agent's last message once its turn ended, at most 300) and `command`
-  (`ShellCommand{text?, started_ms, ended_ms?, exit?}`: a shell's running or last command, from
-  OSC 133 `C`/`D`). The TUI's sidebar rows show them (§11.2h).
-- `SessionInfo` gains `inner_agent`, `SpawnSpec` gains `resume`, and a new request, `Adopt{addr}`,
-  makes an agent started by hand in a shell a managed session (§8.7; `Adopt` and `resume` removed
-  2026-11-17, protocol 1.46).
-- Titles (§2.1): `SpawnSpec.title` and `WorktreeSpec.title`, `WorktreeInfo.title`, and
-  `Retitle{addr, title, worktree}` (what `rename --title` sends). `SessionInfo.title` now means the title people read (its own,
-  else its first prompt, else the window title), and the window title is `window_title`.
-- `WorktreeArchive{addr, stop_sessions}`, `WorktreeRestore{addr}`, `WorktreeArchives{project}`,
-  `WorktreeArchiveDelete{addr}` → `Notes`
-  → `Archives{entries}`, and `WorktreeFinish{addr, integrate}` (§10.8; removed 2026-11-17:
-  finishing in protocol 1.43, archives in 1.45).
-- `SessionInfo` gains `summary` (`Summary{text, turn, at_ms}`), and a new request,
-  `Summarize{addr}` (control scope), makes one now and replies `Session` (§11.2h; removed
-  2026-11-17, protocol 1.46).
-- `ProjectRemove` gains `release` (let the project's running sessions go instead of refusing),
-  and a new event, `ProjectAutoAdded{info, workspace, notes}`, says a repository registered on
-  its own (§10.1).
-- `WorktreeSpec.take_changes`, `Branches{project}` → `Branches{names}`, and
-  `ProjectSuggest{addr, apply}` → `Suggestions{suggestions}` (§10.3, §10.4; `take_changes` and
-  `ProjectSuggest` removed 2026-11-17, protocol 1.45).
-
-**[built UX1.25] Protocol 1.13** (additive): `SessionInfo.quick` and `SpawnSpec.quick`, and
-`QuickShell{worktree?, cwd, create, env, size?, workspace?}` → `Session`: a worktree's (or
-directory's) quick terminal, started when there's none and `create` is set (§11.2h).
-
-**[built WEB1] Protocol 1.15** (additive), for the web client (§16.4): `Welcome.scope` (what a
-paired device may do; absent for a local client); `Agents` → `Agents{agents:[{name, program,
-installed}], default}`; `Editors` → `Editors{names, default}`; `WorktreeOpen{addr, editor?}`
-(a terminal editor starts as a `Session`, any other on the daemon's machine: `Notes`; `control`);
-`ProjectConfig{addr}` → `Text{text}` (the merged config with where each value comes from);
-`Replay{addr}` → `Replay{replay:{size, duration_ms, steps:[{at_ms, keyframe, delta}], truncated}}`
-(a recording as screen frames, sampled to about 300 steps, at most about 6 MB; the web player
-applies them like a live screen); `Export{addr, format}` → `Text` (`asciicast` or `text`; both
-removed 2026-11-17, protocol 1.46).
-`Kill` and `Remove` (stopping what you started) are `control` scope, as the scope's description
-always said. A device with `full` scope may `DevicePair` and `DeviceRevoke` (a code is still only
-claimed by `ptyro serve`).
-
-**[built WEB1.9] Protocol 1.16** (additive), the web app's server as a setting (§16.3):
-`Web{on?, via?}` → `Web{web, notes}`. With `on` left out it asks how the server is; `Some(true)` or
-`Some(false)` turns `[remote] serve` on or off (`full` scope): the daemon edits the config file
-(`ptyro_core::config::set_serve`, comments and the rest kept), reloads it, starts or stops the
-server at once and waits up to 12 s for it to say where it listens. `via` (`localhost`,
-`tailscale`, `open`; `here` and `lan` are the old words) says who can reach it, else the config's
-own choice stands, else Tailscale when it is running on this machine, else this computer only
-(**[changed 2026-11-17]**, was `open`).
-`DaemonStatus.web` carries the same `WebServe{wanted, up, pid, url, listen, access, port,
-ca_fingerprint, since_ms, restarts, last_exit, by_hand, log}` (`access` and `port` are ACC1's).
-
-**[built WEB1.8] Protocol 1.17** (behaviour; no new message): a device with `control` scope may
-`Subscribe` with `control` and a `size`, and `Resize`; its `Input` takes control of the session
-(§5.8). Devices below `control` still watch at the session's size and their input is refused.
-
-**Protocol 1.18** (tried in v0.0.8/0.0.9, removed in v0.0.10; the number stays, it is never reused
-or lowered). It added an optional `pad` selector to every `Scratch*` request, a `ScratchPads`
-request and reply, `pad`/`name` on `PadDoc`, `pad` on `ScratchChanged`, `pad_project` on
-`SessionInfo`/`SpawnSpec` and `pad_sel` on `WorktreeSpec` (NOTE1.7, a pad per project). The owner
-dropped the feature (§13.6), so v0.0.10 has none of them, and **there is one scratchpad again**.
-How the wire stays compatible both ways, with nothing kept for the dead fields:
-
-- None of the wire types uses `deny_unknown_fields`, so a field a peer does not know is ignored.
-  A 0.0.8/0.0.9 client's `pad` on a request is dropped and the request acts on the one pad (a client
-  that asked for a project's pad gets the global one, which is the whole point of the change); a
-  `pad`/`name`/`pad_project`/`pad_sel` in a document, event, session or spec from such a daemon is
-  ignored (this includes a handoff image, whose sessions are `serde(default)` for the new fields).
-- A v0.0.10 peer sends none of them; a 0.0.8/0.0.9 one reads the missing ones as their defaults
-  (every one was `#[serde(default)]`: the global pad, no project).
-- The one removed message, `ScratchPads`, is, to a v0.0.10 daemon, a request it cannot read: it answers with an
-  `invalid` error ("the daemon couldn't read this request") and the connection survives
-  (`conn.rs`); a 0.0.9 TUI
-  or `ptyro doctor` ignores that error (its pad count then comes from `ScratchChanged`).
-- Not versioned further: removing fields is not additive, but it is invisible to a peer that
-  ignores unknowns, and `PROTO` stays 1.18 so nobody sees a downgrade. The test
-  `a_leftover_pad_selector_is_ignored_and_means_the_global_pad` pins it.
-- One edge: a project pad's editor session still running in a 0.0.9 daemon that hands off to
-  v0.0.10 becomes "the scratchpad's editor" and still shows the old project file; quit it
-  (`:q`) and the next `C-q ;` starts the global one.
-
-**[built 2026-12-18] Protocol 1.71** (additive; the first prompt as a draft): `SpawnSpec.draft?` and `WorktreeSpec.draft?` (type the first prompt without Enter, §8.2), and `Reply::Agents.draft` (the setting `ui.first_prompt`, so a client starts its sheet on it).
-**[built 2026-12-18] Protocol 1.70** (additive; MM1.D): `MachineAdd.device?` (the id of the device
-a claim made on the other machine, from `POST /api/pair`'s reply), kept in the machine's record so
-`MachineRemove` can send `DeviceRevoke` over the link while it is up (§16.4b). An older daemon
-ignores the field; an older client never sends it, so the machine keeps no id and `machine rm`
-says how to revoke it by hand.
-
-**[built 2026-12-14] Protocol 1.69** (additive; KB6: the Library's lens, GitHub accounts,
-cloning one's repository, whose a root is, and a removal that waits). Four parts:
-
-- *The lens* (KB6.1, §25.10, §25.14). `profile?` on `KbRecent`, `KbNotes` and `KbRoots` (as
-  `KbSearch.profile`: only what that profile may see; it narrows, never widens: an agent's
-  session is held to its own wall whatever it names). `KbSearch.by_profile` asks for
-  `KbHits.by_profile`: this machine's best `COUNT_DEPTH` (300) hits within the caller's own
-  wall, counted by their profile, `[KbProfileCount{profile?, items, today}]` (`today` is 0
-  there). With no lens that one search is the list too. `KbStatusInfo.profiles` counts the
-  items by profile, `today` those of the last 24 hours. An older daemon ignores the fields and
-  answers unfiltered, with no counts: the strip shows no numbers and the lens does not narrow.
-  An older client sends none and sees what it saw.
-
-- *GitHub accounts* (KB6.2, §25.6.6). `RootKind::Account`; a root's `options.github`
-  (`RootGithub{owner, repo?, only, except, listed_ms?, projects, url?, branch?, cloned?,
-  failure?}`, `failure` a `GhFailure`: `network`, `sign_in`, `access` or `stalled`). `KbIngest` of the
-  path `gh:OWNER` adds an account. `RootKind` reads a kind it doesn't know as `unknown` (an
-  older client is not broken by a newer daemon's kind). An older daemon refuses `gh:` as a
-  path that isn't there; an older client shows an account and its repositories as folders.
-
-- *Cloning one as a project* (KB6.3, §10.1a). New `ProjectClone{repo, into?, workspace?,
-  pin?, no_pin, plan}` → `Project` (cloned and registered), or with `plan` → `ClonePlan{into,
-  path?, pin?}` (where it would go and as whom). `no_pin` clones it unpinned whatever the
-  daemon would pin it to. Needs `full` from a device. An older daemon refuses
-  `project_clone` as unknown.
-
-- *Whose a root is, and a removal that waits* (KB6.4–6.7, §25.6.3, §25.9). New `KbPlace{root,
-  profile, machine?}` (a profile, `all`, or `auto`) → `KbPlaced{root}`; `KbSync` gains
-  `confirm_removal` (default false); `KbRootInfo` gains `seen_by` (a profile, `all`, or none
-  while held; held items carry the profile `(held)`, which no lens shows); a root's `options` carry `place` and the passes' `facts`
-  (`RootFacts{placed, held, owner, branch_read_ms, off_branch, waiting, confirmed}`). Both need
-  `full` from a device and are refused to an agent's session. An older daemon refuses
-  `kb_place` as unknown and ignores `confirm_removal`; an older client ignores the new fields.
-
-**[built 2026-12-11] Protocol 1.68** (additive): an agent's conversation as its scrollback
-(§5.4a). `ReadScrollback` gains `view` (`auto`, the default, | `terminal` | `conversation`), and
-`ScrollbackDoc` gains `source` (`terminal`, the default, | `conversation` | `stored`). An older
-client sends no `view` and gets `auto`; it draws a conversation like any document, without the
-switch. An older daemon ignores `view` and sends no `source`, which reads as `terminal`.
-
-**[built 2026-12-08] Protocol 1.65** (a removal): chats and structured sessions (§22, §7.1).
-Every chat request (`chat_new`, `chat_list`, `chat_read`, `chat_subscribe`, `chat_unsubscribe`,
-`chat_send`, `chat_retry`, `chat_edit`, `chat_update`, `chat_delete`, `chat_answer`, `chat_stop`,
-`chat_search`, `chat_find`, `chat_export`, `chat_task`, and the older `chat_get`) is in
-`RETIRED_REQUESTS`, answered "this ptyro no longer has chats (removed 2026-12-08)…"; each retired
-request now carries its own removal date. The replies `Chat`, `Chats`, `ChatTranscript` and
-`ChatHits`, the push `ServerMsg::ChatLive`, the events `ChatUpdated` and `ChatRemoved`, and the
-types `ChatInfo`, `ChatNode`, `ChatItem` and `ChatHit` were removed. `SessionInfo.structured`
-and `SessionInfo.chat` were removed (a newer client ignores the fields an older daemon sends), and
-so was the daemon's `AgentStart.structured`. `KbHit`'s kind `chat` was removed, and hits of kind `chat` from an older linked
-machine are dropped. `DaemonDoctor.chats` was removed; doctor's warning about a leftover `chat.db`
-(section `chats`, name `leftover`) takes its place. The MCP server (`ptyro mcp`) keeps only the
-knowledge base's tools (`recall`, `recall_read`, `remember`): its chat history tools
-(`chat_search`, `chat_read`, `chat_list`) and `--chat` / `PTYRO_CHAT_ID` are gone. The web gains
-the host operation `chats.delete` (full scope), which deletes a leftover `chat.db` and replies
-`{freed: bytes}`.
-
-**[built 2026-11-20] Protocol 1.63** (additive; the review of the knowledge base, §25 "As
-built", §25.14): `KbSearch` gained `session` and `worktree` (only that ptyro session's or that
-worktree's items: a search within a row's history, filtered in `kb.db`; with either, linked
-machines are asked only when one is named, and no chat is found). `KbNote` gained `base` and
-`KbNoteText` `version`: a note written again (`addr`) names the text it was read as, and is
-refused with `conflict` when its file has changed since. A 1.62 daemon ignores the new request
-fields (a search within a history then answers with everything that matches, and a note is
-written over as before) and sends no `version`, which a client reads as "none": it sends no
-`base`. A 1.62 client sends neither, and is answered as before.
-
-**[built 2026-11-23] Protocol 1.64** (additive; home, §26.7): `Home{trail?, dismiss?, restore,
-here}` → `Home{home: HomeView}`: everything, ranked, by the daemon asked. `read`; with
-`dismiss` or `restore`, `control`. A daemon before it answers "unknown request", which the
-clients say with the fix (upgrade the daemon).
-
-**[built 2026-11-20] Protocol 1.62** (additive; what is offered at a prompt, KB5, §25.9,
-§25.14): `KbStatusInfo` gained `inject` (`kb.inject`) and `offered` (the last 20 offers, each
-with its session and its pointers). A 1.61 daemon sends neither, which a client reads as
-"nothing is offered". `Hook`'s answer may now be `HookOutput` for a prompt's hook too.
-
-**[built 2026-11-20] Protocol 1.61** (additive; what is kept of shells, KB4, §25.6.5,
-§25.14): `KbStatusInfo` gained `shell` (`kb.shell`'s word: `off`, `commands` or `output`).
-A 1.60 daemon sends none, which a client reads as "says nothing of shells" and shows no
-switch for.
-
-**[built 2026-11-20] Protocol 1.60** (additive; roots on a linked machine, KB3.7, §25.11,
-§25.14): `KbRoots`, `KbIngest`, `KbSync`, `KbRemove` and `KbHistory` gained `machine?` (a
-linked machine's name: the request is answered there, for you only). `KbRoots` became a
-message with a field; an older client's `{"t":"kb_roots"}` still parses. A 1.59 daemon
-ignores the field and answers for itself.
-
-**[built 2026-11-20] Protocol 1.59** (additive; roots, `ingest` and the history's backfill,
-KB3, §25.6.3, §25.14): the requests `KbRoots` → `KbRoots{roots}`, `KbIngest{spec}` →
-`KbIngested{root, plan}`, `KbRemove{root, confirmed}` → `KbRemoved{name, items, chunks}`
-(unconfirmed: `needs_confirmation`), `KbHistory{agent?, profile?, since_ms?, dry_run}` →
-`KbHistory{plan}`; `KbSync` gained `roots[]` and `KbSynced` `roots`; the event
-`KbProgress{root, name, done, of}`; `KbStatusInfo.failing`. An older client's `{"t":"kb_sync"}`
-still parses (and now looks at the roots too).
-
-**[built 2026-11-20] Protocol 1.58** (additive; notes, KB2, §25.6.4, §25.14): the requests
-`KbNote{text, title?, project?, profile?, tags, replaces?, addr?}` → `KbNoted{item, path}`
-(write a note's file and index it; from inside an agent's session it is `remember`, and who
-wrote it is the daemon's word; with `addr`, write an existing note's whole file again, you
-only), `KbNotes{project?, writer?}` → `KbItems`, `KbNoteRead{addr}` → `KbNoteText{item, text,
-path}` (a note's file as it is, for editing) and `KbSync` → `KbSynced{notes, changed, removed}`
-(the notes folder read again); `KbRecent.writer` (only what you wrote, or what agents did);
-`KbStatusInfo.notes` (the notes folder). Scopes: `KbNotes` and `KbNoteRead` need `read`,
-`KbNote` and `KbSync` `control`. All four are answered by the machine asked. Compatibility: a
-1.57 daemon answers them "couldn't read this request", which `ptyro kb` turns into "the
-running daemon is older than this ptyro"; a 1.57 client never sends them.
-
-**[built 2026-11-19] Protocol 1.57** (additive; the knowledge base across linked machines,
-KB1.12, §25.11, §25.14): `KbSearch.machines` (every linked machine that is up searches its own
-too), `KbSearch.machine` (only that machine: a linked one's name, this one's, or `here`) and
-`KbSearch.profile` (only what that profile may see: one daemon asking another for an agent of
-its own); `KbHits.left_out` (the machines asked that are not in the answer, each with why);
-`KbRead.profile`; `KbRecent.machine` (a linked machine's history). An address under a linked
-machine's name (`laptop2:k:7f3k/12`) in `KbRead` and `KbForget` is acted on there.
-Compatibility: links are between equal versions (§16.4b: another version is `mismatch`, and
-is named in `left_out`); a 1.56 daemon asked by a 1.57 client ignores the new fields and
-answers its own; a 1.56 client never sets them, so its searches stay on the machine it asks.
-
-**[built 2026-11-19] Protocol 1.56** (additive; the Library, KB1.8, §25.10, §25.14):
-`DomainEvent::KbUpdated{kinds}` (`t: "kb_updated"`; the knowledge base changed: something new
-can be found, or something went; to every watcher, never mirrored), and `KbRecent.session`,
-`KbRecent.worktree` and `KbRecent.since_ms` (the history of one ptyro session, of one worktree,
-and no older than a time). Compatibility: a 1.55 client can't read the event and drops it (as
-any message it doesn't know); a 1.55 daemon ignores the three fields and answers the whole
-history, and never sends the event, so a Library over it is fresh when it is opened and after
-each thing done in it.
-
-**[built 2026-11-19] Protocol 1.55** (additive; private sessions, KB1.14, §25.7a):
-`SpawnSpec.private` and `WorktreeSpec.private` (`Option<bool>`; absent: as `kb.private` says),
-`SessionInfo.private`, `Reply::Agents.private` (what a new session starts as, for a form's
-switch), and `KbForget.session` (forget everything kept of a ptyro session and make it private).
-Compatibility: a 1.54 daemon ignores `private` on a spawn and starts the session not private
-(the session's row then shows no `◌`), and answers `KbForget` with a `session` as "say what to
-forget"; an older client never sends them, and reads `private` as absent.
-
-**[built 2026-11-19] Protocol 1.54** (additive; the knowledge base's commands, KB1.7, §25.14):
-`Request::KbSearch{query, project, kinds, since_ms, before_ms, limit, here}` → `Reply::KbHits{hits,
-words_only}`; `KbRead{addr, before, after}` → `KbDoc{item, chunks, at, stale}`; `KbRecent{kinds,
-project, before_ms, limit}` → `KbItems{items}`; `KbForget{addrs, query, confirmed}` →
-`KbForgotten{items, chunks}` (unconfirmed: `needs_confirmation`); `KbStatus` → `KbStatus{status}`.
-The types are `ptyro_core::kb::search::{KbHit, KbListed, KbStatusInfo}` and `ptyro_core::kb::{KbItem,
-KbChunk}`. `read` scope, `full` to forget; never routed to another machine. 1.54 also counts
-`DaemonDoctor.kb`, which 1.52 builds already sent. Compatibility: a 1.53 daemon can't read these
-requests and answers `invalid` ("the daemon couldn't read this request"), which `ptyro recall` and
-`ptyro kb` turn into "the running daemon is older than this ptyro … `ptyro daemon upgrade`"; an
-older client never sends them.
-
-**[built 2026-11-19] Protocol 1.53** (additive; UX3.10, a repository that moved, §10.1):
-`Request::ProjectMove{addr, path}` → `Reply::Project{info, notes}`, full scope, routed by `addr`
-to the project's machine; `ProjectInfo.moved_to` (skipped when empty; not a column: kept in kv
-`move:offered` so an offer survives a restart, and looked at again at start) says its main
-checkout is gone and the same repository was found there;
-`Request::ProjectAdd` gains `moved` (move that project here instead of registering) and
-`separate` (register it apart; that project isn't offered this place again), both skipped when
-false; `Again::Moved` (wire `"fix": "moved"`, label "Move P here"), the fix of `ProjectAdd`'s
-refusal when a missing project is the repository (`Request::with_fix` sets `moved`; `ProjectAdd`
-is `fixable`). Watchers hear `ProjectUpdated` when `moved_to` is set or cleared, and for a move
-`ProjectUpdated`, a `WorktreeUpdated` per worktree, `ProjectRemoved` and `WorktreeRemoved` for a
-duplicate folded in, `WorkspaceUpdated` and `SessionUpdated` for what followed. Compatibility: a
-1.52 daemon answers `ProjectMove` "unsupported request" and ignores `moved`/`separate` (it
-registers the duplicate, as before: accepted, a 1.53 client can't tell); a 1.52 client ignores
-`moved_to`, and its `ProjectAdd` refusal comes without the fix (it knows none) and with the
-commands in its message (`ptyro project move P PATH`, `ptyro project add PATH --separate`; the
-daemon knows the client's version from its Hello). `ProjectMove` and `ProjectAdd{moved}` are
-refused to agents (§17: moving projects is the person's call). The store keeps four kv keys,
-`repo:roots` (project id → root commits), `repo:seen` (project id → `{ms, mount}`: when its
-checkout was last seen, and its drive's mount point), `move:offered` (project id → place) and
-`move:declined` (`[project id, place]`); no migration.
-
-**[built 2026-11-19] Protocol 1.52** (additive; WEB2.3, every key exactly once, §16.4 WEB1.8):
-`ClientMsg::Keys{session, stream, keys: [SeqKey{n, event, token, age_ms, typed_ms, heard}], replay}`
-and `ServerMsg::Typed{session, stream, upto, refused: [Refused{from, to, why, reason}]}` (`why`
-includes `overflow`: the session's input queue was full; `upto` is never past the message's last
-number, so a refusal not said in it never reads as typed); the feature
-`input_seq` (`FEATURE_INPUT_SEQ`: a client lists it in `Hello`, the daemon lists it back in
-`Welcome` when it numbers input; `ptyro-client` always asks, and keeps `Welcome.features`);
-`SessionInfo.state_token` and `ScreenFrame.state_token` (16 hex digits, opaque; a frame's is taken
-before its screen, never newer than what it shows; when only the token moves, a status a hook set
-with nothing new drawn, a frame comes all the same: its seq unchanged, its delta empty) and
-`ScreenFrame.at_ms` (the daemon's clock as
-the frame was made; a key's `typed_ms` is that plus the time since the frame came, so no clocks
-need agree); `DaemonStatus.alt_digits` (`[shell] alt_digits`, for clients that can't read the
-settings); `Request::SendText.once` (a name: the same name from the same device and session within
-ten minutes types nothing twice); the constants `REPLAY_WINDOW_MS` (5000), `LATE_LIMIT_MS`
-(10 000) and `MAX_SEQ_KEYS` (4096).
-The handoff image's sessions gain `typed` (the stream table) and the image `sends` (named sends
-that went), both skipped when empty, so the committed fixture is unchanged. Compatibility: a 1.51
-daemon doesn't list `input_seq`, so the web app sends plain `Input` as before (and says keys
-typed offline weren't sent, as it did); a 1.51 web app never sends `Keys` and never gets `Typed`;
-an older daemon ignores `once` and the tokens. A mirroring daemon forwards `Keys` to a session's
-machine when that machine's `Welcome` listed `input_seq` and its `Typed` back
-(`relay_upstream`); to an older machine it sends live keys as `Input` (acknowledged once handed
-to that connection) and refuses a replay (`unknown`: it can't be checked there); an offline machine
-is `offline`. A watcher (scope below `control`) is told `scope`, where `Input` was dropped silently.
-
-**[built 2026-11-19] Protocol 1.51** (additive): `Request::GcKeep{worktree}` → `Reply::Notes`
-(§10.8, Keep it), full scope, routed to the worktree's machine. A 1.50 daemon answers it
-"unsupported request": an older daemon's clean-up keeps nothing, as before. gc's reasons gain
-"branch squash-merged into BASE" (a reason is text; doctor counts it as merged).
-
-**[built 2026-11-18] Protocol 1.50** (additive): quick new is back (owner, 2026-11-18: it was
-removed by mistake in 1.45). `last_launch` leaves `RETIRED_REQUESTS`; `Request::LastLaunch`,
-`Reply::LastLaunch`, `LastLaunch` and `SpawnSpec.again` return as they were in 1.26 (§11.2,
-quick new). The memory starts empty: store migration 10 deleted `kv` `last_agent`, so each
-worktree starts its project's default agent, else `[agents] default`, until it runs one. A 1.45–1.49
-daemon answers `last_launch` with "this ptyro no longer has quick new" and ignores `again` (it
-starts a shell): the TUI's label then falls back to the default agent.
-
-**[built 2026-11-18] Protocol 1.49** (a removal): the native Windows build (§16.2, §24.3). Setup
-loses its WSL/Windows sides: `Request::SetupPlan`/`SetupRun` lose `wsl_picks`; `Reply::SetupPlan`'s
-`Plan` loses `wsl`, its `Entry`, `LoginRow` and `checklist::Line` lose `side` (and `Line` loses
-`why`); `SetupProgress` and `SetupLogged` lose `side`. A newer client ignores the fields an older
-daemon still sends. An older client could need `Line.side` and `SetupLogged.side`, but only the web
-reads `SetupPlan`, and the daemon serves its own web; an older TUI reads `SetupProgress`, whose
-`side` had a default.
-
-**[built 2026-11-17] Protocol 1.48** (a removal): Gemini CLI and Antigravity as built-in agents
-(§8.5, §8.6b, §8.6d), `ptyro integrations`, the tour (§11.2h), `ptyro backup` (§14.5), and
-`ptyro init`, merged into `ptyro setup` (§12.3). No wire change: the web's host operations
-`integrations.ls`, `integrations.install`, `integrations.uninstall`, `backup.create`,
-`tour.start` and `tour.end` answer `unsupported`, saying they were removed. `ptyro_drive::launch_args`
-lost its adapter parameter (no built-in mapping is left to pick by it; an agent with `protocol =
-"acp"` gets the generic ACP path).
-
-**[built 2026-11-17] Protocol 1.47** (a removal): the chat trims (§22.7, §22.10, §22.14):
-comparing agents' answers, importing the agents' histories, tool presets, and branches, forks and
-side chats. The requests `chat_branch`, `chat_fork`, `chat_presets`, `chat_compare`, `chat_pick`
-and `chat_import` are in `RETIRED_REQUESTS`; the replies `ChatImported` and `ChatPresets`,
-`ChatTranscript.siblings`, `ChatLive.siblings`, the request fields `ChatNew.preset`, `.compare`
-and `.confirmed`, `ChatRead.all`, `ChatUpdate.preset` and `.keep`, and `ChatInfo`'s `forked`,
-`side_of`, `shell`, `comparing`, `source` and `source_dir` were removed. `Chats` gains
-`incognito`, the new-chat default `ChatPresets` carried. `ChatRetry` and `ChatEdit` stay, and now
-replace the last turn.
-
-**[built 2026-11-17] Protocol 1.46** (a removal): the session extras are gone (§7.1, §7.6, §8.7,
-§11.2h): starting or converting a session structured (chats still run on structured sessions,
-§22.2), session summaries, adopting an agent started by hand, `ptyro report`, and replaying and
-exporting recordings. The requests `convert`, `chat_get`, `summarize`, `adopt`, `report`,
-`replay` and `export` are in `RETIRED_REQUESTS`; the replies `Replay` and `Transcript`, the types
-`ReplayDoc` and `ReplayStep`, `ServerMsg::Chat` (a session's transcript; a chat's is
-`ChatLive`), `SessionInfo.summary` with `Summary`, and `SpawnSpec.structured`, `.resume` and
-`WorktreeSpec.structured` were removed. `Retitle` stays: `rename --title` sends it. A handoff
-image whose sessions carry `summary`, `summarizing` or a non-chat `structured` still decodes: such a
-session keeps running as it is, and resumes or restarts in its agent's own terminal UI, as a
-dormant one from the store does.
-
-**[built 2026-11-17] Protocol 1.45** (a removal): the worktree and project extras are gone
-(§10.3–§10.8): archived worktrees, pair mode, locking and renaming a branch by hand, setup
-suggestions, fixing line endings, ports and quick new (quick new came back in 1.50). The requests `worktree_archive`,
-`worktree_restore`, `worktree_archive_delete`, `worktree_archive_get`, `worktree_archives`,
-`worktree_pair`, `worktree_lock`, `worktree_rename_branch`, `project_suggest`,
-`project_line_endings` and `last_launch`, the replies `Archives`, `Suggestions` and `LastLaunch`,
-the types `ArchiveEntry`, `PortBlock` and `LastLaunch`, `WorktreeInfo.ports`, `SessionInfo.ports`,
-`WorktreeSpec.take_changes` and `.path`, and `SpawnSpec.again` were removed; each removed request
-is in `RETIRED_REQUESTS` ("this ptyro no longer has …"). `DaemonDoctor` adds `left_behind`
-(`Vec<String>`): notes on what the removed features left on disk (archives), which `ptyro doctor`
-lists. `WorktreeInfo.locked` stays: the daemon still locks a worktree while sessions run in it. A
-handoff image from an older daemon whose sessions carry `ports` still decodes; they are dropped.
-
-**[built 2026-11-17] Protocol 1.44** (a removal): the scratchpad and the inbox are gone (§13.6,
-§9.5). The requests `scratch_get`, `scratch_put`, `scratch_add`, `scratch_todo`, `scratch_mark`,
-`scratch_history`, `scratch_restore`, `scratch_pane`, `inbox` and `inbox_mark`, the replies
-`Scratch`, `ScratchPut`, `ScratchItems`, `ScratchLog` and `Inbox`, `DomainEvent::ScratchChanged`,
-`PadDoc`, `PadMark`, `SessionInfo.pad`, `SpawnSpec.pad` and `WorktreeSpec.pad_item` were removed;
-each removed request is in `RETIRED_REQUESTS`. `DomainEvent::InboxAdded{entry}` became
-`Alert{alert}` (`InboxEntry` without `id` and `read_ms`): nothing keeps it, it is how a linked
-machine's alerts reach the daemon that mirrors it (§16.4b). A session that wants you shows on its
-row (`SessionInfo.attention`) and in notifications. The browser's message limit stays 4.25 MiB.
-
-**[built 2026-11-17] Protocol 1.43** (a removal): pull requests, review, the diff inspector,
-landing and verified-done are gone (§10.8, §10.9, §15.6). The requests `worktree_diff`,
-`worktree_log`, `worktree_commit`, `worktree_integrate`, `worktree_finish`, `pr_get`, `pr_create`,
-`pr_fix`, `pr_automerge`, `pr_watch`, `pr_reply`, `review_add`, `review_list`, `review_remove`,
-`review_send`, `review_queue`, `review_done` and `set_verify`, the replies `Commits`, `Committed`,
-`Pr`, `Comments`, `ReviewQueue` and `Queued`, `WorktreeInfo.pr` and `.integrated`,
-`SessionInfo.verify`, `SpawnSpec.verify` and `.unqueued`, `WorktreeSpec.verify` and
-`DiffDoc.against` were removed. Each removed request is in `RETIRED_REQUESTS` ("this ptyro no
-longer has pull requests (removed 2026-11-17)…"). `Diff` stays, for `CheckpointDiff`.
-
-**[built 2026-11-17] Protocol 1.42** (a removal): orchestration is gone (§15). The requests
-`run_list`, `run_get`, `run_events`, `run_cancel`, `run_retry`, `run_fork`, `recipe_list`,
-`recipe_show`, `recipe_run`, `gate_list`, `gate_resolve`, `fanout`, `compare`, `pick`, `discard`,
-`iterate`, `msg_post`, `msg_check`, `msg_ack`, `msg_list`, `lease_claim`, `lease_release`,
-`lease_list`, `radar`, `lead_start` and `lead`, their replies, `DomainEvent::RunUpdated`,
-`SessionInfo.run`, `SpawnSpec.lead`, `WorktreeSpec.lead` and the fix kind `trust` were removed;
-`AttentionKind` loses `gate` and `run` (an older peer's `gate` or `run` reads as
-`notification`). Each removed request is in `RETIRED_REQUESTS`, so an older client is told "this
-ptyro no longer has runs (removed 2026-11-17)…" (or recipes, gates, fan-out, agent mail, file
-leases, the collision radar, lead agents), and `ptyro serve`'s POST answers `410 Gone`. The
-checkpoint type (`Checkpoint`) moved from `ptyro-run` into `ptyro-protocol`, unchanged on the wire.
-
-**[built 2026-11-17] Protocol 1.41** (a removal): change sets are gone (§15.5). `Request::Cs`,
-`Reply::Cs`, `RunKind::Changeset`, `RunEvent::LeadSet`, `SpawnSpec.mcp` and the fix kind
-`ignore_dependents` were removed. A request the daemon can't read is still answered (§6.3), and
-one an older ptyro had (`RETIRED_REQUESTS` in `ptyro-protocol`; `cs` first) says what went: "this
-ptyro no longer has change sets (removed 2026-11-17)…", with `ptyro update` for the older client.
-`ptyro serve`'s one-shot POST answers such a request `410 Gone` with the same words.
-
-**[built 2026-11-11] Protocol 1.40** (additive, §24.8a): `SelfUpdate` → `Session` (this machine
-updates its own ptyro in a session) and `MachineUpdate{name}` → `Session` (that machine is asked
-to, over a connection of its own, whatever its link's state). Both `full`. An older daemon can't
-read either (its error is said with the fix: update that machine there once).
-
-**[built 2026-11-11] Protocol 1.39** (additive): `DeviceClaim.name` (absent: none), what a
-machine claiming a `machine pair` code calls itself; its device is named after it (§16.4b). Ignored
-for a person's device. `POST /api/pair` takes it as `name`. An older daemon ignores it and names
-the device `machine` (and still replaces an earlier one: update the machine that makes the codes).
-
-**[built 2026-11-09] Protocol 1.38** (additive; the consistency pass, one version for all of it):
-- `WorktreeRename{addr, name}` → `Worktree{info}` and `ProjectRename{addr, name}` → `Project{info}`
-  (§2.3). Both are `full` scope, like `WorkspaceRename`. Watchers hear `WorktreeUpdated` (for a
-  project, one per worktree, carrying the new `project_slug`) and `ProjectUpdated`. An older daemon
-  answers "unsupported request".
-- `ArchiveEntry.id`, so archived worktrees that share a name can be told apart (§2.3). Clients send
-  it to `WorktreeRestore`/`WorktreeArchiveDelete`; an older daemon's entries have none (empty), and
-  the clients then send `project/name` as before. (Removed 2026-11-17 with archives, protocol 1.45.)
-- `ChatDelete` gains `confirmed` (default false). The daemon resolves its chat by an exact address
-  only (a title is refused, exit 4, its matches listed) and, unconfirmed, answers
-  `NeedsConfirmation` with the question every client asks ("Delete the chat “T”? It goes from every
-  list…", §12.1). The TUI and the web ask first and send it confirmed; `chat rm` asks through
-  `with_confirmation_as`. An older client's unconfirmed delete is asked about instead of done.
-- `Request::Remove` adds `stop` (absent: false): stop a running session, then forget it (`rm
-  --stop`, Stop and remove; §7.3). An older daemon ignores it and refuses a running session as
-  before.
-- `Error` adds `fix` (absent: none): a refusal's way through, `{fix: force|stop_sessions|stop|release,
-  label, fingerprint?}` (§6.6); an older client ignores it. The web's HTTP API passes it through.
-  A kind the client doesn't know decodes as no fix (the message still says what to do), so a
-  later kind never makes a reply unreadable.
-- `CsOp::Drop` adds `ignore_dependents` (absent: false): drop a member others depend on. `force`
-  now only discards unsaved work (before, it also overrode the dependency).
-- `WorktreeArchiveGet{addr}` → `Archives` with the one archive `addr` names (read scope), resolved as
-  restoring and deleting do, so `wt archive-rm` resolves before it asks. An older daemon answers
-  "unsupported request". (Removed 2026-11-17 with archives, protocol 1.45.)
-- `ChatUpdate.auto_title` asks for a new automatic title (§22.8). An empty `title` now clears a
-  chat's title (before 1.38 it asked for an automatic one), as `Retitle` does for a session or a
-  worktree. Clients send `auto_title` with an empty `title`, so an older daemon (which ignores
-  `auto_title`) still makes a new one; an older client's empty title now clears it.
-
-**[built SH.14] Protocol 1.37** (additive): `DomainEvent::HostLoad{load?}` (every watcher,
-when the 5 s sample changes; `None` once `[ui] load` is off) and `DaemonStatus.load?`:
-`HostLoad{avg: [1, 5, 15 min in hundredths], cpus}`. Never mirrored from another machine. An older
-client ignores both.
-
-**[built BOOT7] Protocol 1.36** (additive): moves to the recommended installer (§24.9). A setup
-entry installed another way carries `moves` (the offer: `from`, `to`, `uninstall`, `admin`,
-`keeps`) unless `updates.keep_installer` keeps it, and its state `system` when its folder is an
-administrator's (and `prefix`, npm's); a ticked one's `action.moving` is the move.
-`Request::SetupRun` adds `moves`: the agents installed another way to move (ticked where offered,
-or Move on Health). Every other one stays as it is, so a client that names none, or predates 1.36,
-never moves anything (its update runs that installer's own). `updates::Outdated` adds `move_to`.
-An older daemon sends no `moves` (nothing is offered) and ignores the field; an older client
-ignores them.
-
-**[built BOOT5] Protocol 1.35** (additive): out of date, offered (§24.7). A setup entry in the
-`other` state (installed another way: npm, Homebrew) adds `latest` when a newer version is out,
-and ticking it plans that installer's own update; `outdated` entries now arrive whenever the
-daemon remembers a newer version (`<state>/versions.json`), and ticking one runs its update.
-`Request::Updates{note}` → `Reply::Updates{offered, note}` (`read` scope): the agents out of date
-on the daemon's machine, and with `note` the start-up note's, marked said (`note: true` needs
-`full` scope: it uses up the owner's once-per-version note; `note: false` is `read`). `setup::Event::Failed`
-adds `in_use` (an update refused because the program runs: a client offers to try again). An
-older daemon sends no `latest` or `in_use` and refuses `Updates` (the TUI then offers nothing); an
-older client ignores them.
-
-**[built BOOT3] Protocol 1.34** (additive): the web's setup checklist (§24.6). `Reply::SetupPlan`
-adds `lines` (each entry's words, `checklist::Line`: `about`, `how`, `state`, as the TUI
-says them; 1.49 took out `why`), `default_agent`, `running` (`SetupRunning{run, plan, events}`: the run going now
-and its latest 500 events, each `SetupLogged{seq, event}`; 1.49 took out a `side`), and `held_by` (who holds the
-machine's setup lock when it isn't the daemon's run: a terminal's or the TUI's install); `DomainEvent::SetupProgress`
-adds `seq` (from 1 in its run). An older daemon sends none of them (no lines, nothing running,
-`seq` 0: every event counts); an older client ignores them.
-
-**[built BOOT4] Protocol 1.33** (additive): `SpawnSpec.unrecorded` (§7.6): a session that is never
-recorded to disk, for logins (§24.4). An older daemon ignores the field and records as before.
-
-**[built BOOT8] Protocol 1.32** (additive): setup's sides (§24.3). `SetupPlan` and `SetupRun`
-take `wsl_picks?` (what to tick in WSL's distro, on a Windows daemon); `Plan.wsl` says what WSL
-is (usable, unusable with why and the fix, or "this is WSL"); each entry's `side` is `windows`,
-`wsl` or `local`; `SetupProgress` carries `side`, and each side ends with its own `finished`. An
-older client sends neither and gets this computer's side only. (Windows' and WSL's sides went
-with the native Windows build on 2026-11-18: no daemon has them now.)
-
-**[built BOOT1] Protocol 1.31** (additive): setup (§24.2). `SetupPlan{picks?}` → `SetupPlan{plan}`
-(`read`), `SetupRun{picks}` → `SetupStarted{run, plan}` (`full`), and the event
-`SetupProgress{run, event}` to every watcher. An older daemon refuses the new requests.
-
-**[built SH.13] Protocol 1.30** (additive): SHELLS windows (§23.17). `ShellSplit{addr, dir,
-env, size?}`, `ShellJoin{addr, into?, dir}`, `ShellLayout{addr, layout}` → `Session`.
-`SessionInfo.pane/layout`. `%N.P` addresses a pane. An older daemon refuses the new requests.
-
-**[built SH] Protocol 1.29** (additive): SHELLS (§23.12). `ShellMove{addr, slot}`,
-`ShellPlace{addr, loose, worktree?}`, `ShellWatch{addr, watch?}` → `Session`. `SessionInfo.loose/slot/
-watch/scratch/lost` and `SpawnSpec.loose/slot/scratch`. `%N` and `ws%N` resolve wherever a session
-address goes.
-
-**[built WIN4] Protocol 1.27** (additive): `SpawnSpec.command`, a command line as typed. The
-daemon runs it through its own default shell (`$SHELL -c`), so a client no longer builds the
-shell's argv itself: the TUI's "run a command" used the *client's* `$SHELL` and the web `sh -c`. It needs full scope from a paired device, like any command line (§16.4), and `again`
-leaves it alone. An older daemon ignores the field and starts a shell.
-
-**[built UX3.7] Protocol 1.26** (additive): quick new is per worktree and always an agent.
-`LastLaunch` gains `worktree?` (an address) and answers what `again` starts there, always
-`Some`: the agent that worktree last started (agent, profile, argv), else its project's
-`default_agent`, else `[agents] default` (claude). `workspace` is no longer read. The daemon
-remembers the last agent per worktree id in `kv` (`last_agent`), from `Spawn` and `WorktreeNew`,
-never a shell, a command line, a tool or a quick terminal, and forgets a
-removed worktree's. `again` therefore always names an agent. An older client asking by workspace
-gets the default agent. (Quick new was removed 2026-11-17, protocol 1.45, and is back from 1.50.)
-
-**[built CHAT1] Protocol 1.22** (additive): chats (§22.14 as built). Requests `ChatNew`, `ChatList`,
-`ChatRead` (the draft's `ChatGet`: that name was a structured session's transcript already),
-`ChatSend`, `ChatAnswer`, `ChatStop`, `ChatUpdate`, `ChatDelete`, `ChatExport`; replies `Chat`,
-`Chats`, `ChatTranscript`; `ClientMsg::ChatSubscribe` / `ChatUnsubscribe` and `ServerMsg::ChatLive`;
-events `ChatUpdated`, `ChatRemoved`; `SessionInfo.chat`; `DaemonDoctor.chats`. (All removed with
-chats on 2026-12-08, protocol 1.65.)
-
-**[built TS1] Protocol 1.21** (additive): Tailscale's certificate (§16.3). `WebServe` gains `cert`
-(`tailscale`, `ptyro`, `own` or empty) and `cert_note` (why Tailscale's isn't in use, with the fix).
-There is no setting and no question: it is automatic over Tailscale (owner, 2026-10-29).
-
-**[built MM1.B] Protocol 1.20** (additive): many machines (§16.4b). `ClientKind::Machine`;
-`machine` on `SessionInfo`, `WorkspaceInfo`, `ProjectInfo`, `WorktreeInfo`, `ProfileInfo`,
-`InboxEntry` and `Usage` (absent here); `DevicePair.machine` and `DeviceInfo.machine`;
-`MachineList` → `Machines{machines}`, `MachineAdd` / `MachineHide` / `MachineRetry` → `Machine{info}`,
-`MachineRemove` → `Done`; events `MachineUpdated{info}`, `MachineRemoved{name}`. `MachineList` is
-`read` scope, the rest `full`. A daemon of 1.19 ignores the new fields and doesn't know the
-requests (answered as unreadable); a link needs the same version anyway.
-
-**[built UX3.2] Protocol 1.19** (additive): quick new. `SpawnSpec` gains `again` (fill in the
-agent, `argv` and `profile` from what its home workspace last started; the default agent when
-nothing has) and `tool` (a client's tool, not remembered). `LastLaunch{workspace}` →
-`LastLaunch{launch?: {agent?, profile?, argv?}}` (`read` scope). The daemon remembers the last
-`Spawn` per workspace, and a `WorktreeNew`'s agent, in `kv` (`last_launch`), never a tool, a quick
-terminal or the scratchpad's editor. `again` with no agent named is `full` scope (it may start a
-command line); the web asks `LastLaunch` and names the agent instead, which is `control`.
-(Quick new was removed 2026-11-17, protocol 1.45, and is back from 1.50.)
+| `Welcome{proto, daemon_version, client_id, features, started_ms, scope?, machine?}` / `Reject{reason, daemon_version}` | the handshake (§6.3) |
+| `Response{id, outcome}` | |
+| `Screen{frame}` | keyframe or delta for a subscribed session (§6.5) |
+| `Event{event}` | a domain event (below) |
+| `Goodbye{reason}` | daemon shutting down or upgrading (clients reconnect), or this device revoked |
+| `Pong` | |
+| `Typed{session, stream, upto, refused}` | every `Keys` number up to `upto` is settled; `refused` names those not typed, and why |
+
+**Numbered input.** A `SeqKey` is `{n, event, token?, age_ms, typed_ms?, heard}`. A `replay` types
+only while the session still waits for what it did; live keys are judged only when they arrive late.
+
+- `Typed.upto` is never past the message's last number, so a refusal not said in it never reads as
+  typed. Why a key was refused: `changed`, `stale`, `unknown`, `scope`, `ended`, `offline`,
+  `invalid`, `overflow` (the session's input queue was full). A watcher (scope below `control`) is
+  told `scope`; its plain `Input` is dropped silently.
+- `state_token` (in `SessionInfo` and frames) is 16 hex digits, opaque. A frame's is taken before its
+  screen, never newer than what it shows; when only the token moves (a hook set a status and nothing
+  new was drawn) a frame comes all the same, its `seq` unchanged and its delta empty. A key's
+  `typed_ms` is the frame's `at_ms` (the daemon's clock) plus the time since it came, so no two
+  clocks need agree.
+- The limits: `REPLAY_WINDOW_MS` (5000), `LATE_LIMIT_MS` (10 000), `MAX_SEQ_KEYS` (4096).
+- A mirroring daemon forwards `Keys` to a session's machine when that machine's `Welcome` listed
+  `input_seq`, and its `Typed` back. To an older machine it sends live keys as `Input` (acknowledged
+  once handed to that connection) and refuses a replay (`unknown`: it can't be checked there); an
+  offline machine is `offline`.
+
+**Requests** (`Request`). The reply is named where it isn't simply the thing acted on, `Notes` (what
+happened, in words) or `Done`.
+
+| Sessions | |
+|---|---|
+| `Spawn{spec}` | §7.2 → `Session` |
+| `List`, `Get{addr}`, `Resolve{addr}` | → `Sessions` / `Session`; `Resolve` expands selectors (§2.3) |
+| `Rename{addr, name}`, `Retitle{addr, title?, worktree}` | the name; the title (§2.3) |
+| `Kill{addr, signal?}`, `Remove{addr, stop}`, `Restart{addr}` | stop; forget (`stop`: stop it first); §7.3 |
+| `Resume{addr}`, `Hibernate{addr}` | §7.4 |
+| `SendText{addr, text, enter, wait_ready_ms?, once?}` | types text. `wait_ready_ms`: wait that long for the session to be ready (§8.2), else `timeout`. `once`: a name; the same name from the same device and session within ten minutes types nothing twice |
+| `SendBytes{addr, bytes}` | raw bytes |
+| `ReadScreen{addr, format}` | `plain` or `ansi` → `Screen` |
+| `ReadScrollback{addr, lines?, view}` | → `Scrollback` (§5.4, §5.4a); may reach past memory into the recording (§7.6) |
+| `Answer{addr, decision, expect?}`, `ClearAttention{addr}` | §8.2, §9.4; `expect` is the `since_ms` of the prompt that was seen: another one now is a `conflict` |
+| `StatusExplain{addr}` | → `Explain` (§9.3) |
+| `Events{session?, limit?}`, `History{limit?}` | the persisted `session_event`s, oldest first; the sessions the store remembers, earlier daemons' too, newest first |
+| `QuickShell{worktree?, cwd, create, env, size?, workspace?}` | a worktree's (or directory's) quick terminal, started when there is none and `create` is set (§11.2h) |
+| `LastLaunch{workspace, worktree?}` | what quick new would start there (§11.2) → `LastLaunch`. `workspace` is no longer read |
+| `SaveView{name, view}`, `LoadView{name}` | a client's saved layout → `View` |
+| `CheckpointList{addr}`, `CheckpointDiff{addr, n, to?}`, `CheckpointRestore{addr, n?, turn?}` | §15.6.6 → `Checkpoints`, `Diff` |
+
+| SHELLS (§23.12) | |
+|---|---|
+| `ShellMove{addr, slot}`, `ShellPlace{addr, loose, worktree?}`, `ShellWatch{addr, watch?}` | number it, place it, watch it for its command's end, output, silence or a match (§23.9) |
+| `ShellSplit{addr, dir, env, size?}`, `ShellJoin{addr, into?, dir}`, `ShellLayout{addr, layout}` | a window's panes (§23.17) |
+| `ShellScratchRemove{path}` | delete a scratch directory left behind (§23.8) → `Removed` |
+
+| Projects, workspaces, profiles (§10) | |
+|---|---|
+| `ProjectAdd{path, workspace?, moved, separate}` | `moved`: move the missing project here instead; `separate`: register it apart, and don't offer that move again |
+| `ProjectClone{repo, into?, workspace?, pin?, no_pin, plan}` | §10.1a → `Project`; with `plan` only looks → `ClonePlan` |
+| `ProjectList`, `ProjectGet{addr}`, `ProjectConfig{addr}` | the last is the merged config, each value with where it comes from → `Text` |
+| `ProjectRemove{addr, release}`, `ProjectRename{addr, name}`, `ProjectMove{addr, path}` | `release`: let its running sessions go |
+| `ProjectPin{addr, profile?}`, `ProjectTrust{addr, fingerprint}`, `ProjectUntrust{addr}`, `ProjectScripts{addr, worktree?}` | §10.10, §10.5; the last is the scripts as they'd run, with trust state |
+| `Discover{refresh}`, `Branches{project}` | → `Paths`, `Branches` |
+| `WorkspaceList`, `WorkspaceNew{name, profile?, notify?}`, `WorkspaceSet{name, profile?, notify?}`, `WorkspaceRename{name, new_name}`, `WorkspaceRemove{name}`, `WorkspaceMember{name, project, remove}` | §9.6, §10.10 |
+| `ProfileList`, `ProfileEnv{name}`, `ProfileRename{old, new}`, `ProfileResolve{spec}` | the last says which profile a spawn would get, and why → `Resolved`. Profiles are defined only in user config, so nothing creates one over the socket |
+
+| Worktrees (§10.3–§10.8) | |
+|---|---|
+| `WorktreeList{project?}`, `WorktreeGet{addr}`, `WorktreeRefresh{addr}` | |
+| `WorktreeNew{spec}` | → `WorktreeCreated` |
+| `WorktreeRemove{addr, opts}`, `WorktreeRename{addr, name}` | → `Removed`, `Worktree` |
+| `WorktreeRun{addr, script?, size?}`, `WorktreeOpen{addr, editor?}` | a terminal editor starts as a `Session`, any other on the daemon's machine |
+| `Gc`, `GcKeep{worktree}` | → `Gc` |
+
+| Agents and status (§8, §9) | |
+|---|---|
+| `Hook{session, adapter, event, payload, env}`, `StatusLine{session, payload}` | from the relays (§8.3); `Hook` may be answered `HookOutput`, which the relay prints for the agent |
+| `Agents`, `Editors` | what is configured and installed. `Agents` also says what a form starts on: `default`, `private`, `draft` |
+| `Mute{target, minutes?, unmute}`, `NotifyTest`, `Usage` | `target`: a session, `project:<slug>` or `workspace:<name>`. The last two → `Notified`, `Usage` |
+
+| The daemon and its machine | |
+|---|---|
+| `Status`, `Doctor`, `SelfTest{adapter}` | |
+| `Shutdown{force}`, `Upgrade{binary?}`, `ReloadConfig` | `Upgrade` → `Upgrading` (§4.5) |
+| `Web{on?, via?}` | the web app's server as a setting (§16.3); `on` left out only asks |
+| `SetupPlan{picks?}`, `SetupRun{picks, moves}` | §24 → `SetupPlan`, `SetupStarted` |
+| `Updates{note}`, `SelfUpdate`, `MachineUpdate{name}` | §24.7, §24.8a |
+| `MachineList`, `MachineAdd{name?, transport, token?, force, device?}`, `MachineRemove{name}`, `MachineHide{name, workspace, hidden}`, `MachineRetry{name}` | §16.4b |
+| `DevicePair{name, scope, machine}`, `DeviceClaim{code, via?, name?}`, `DeviceList`, `DeviceRevoke{id}` | `DevicePair` → `Pairing`, a single-use code; `DeviceClaim` trades it for `Paired`, once, and only `ptyro serve` sends it |
+| `PushKey`, `PushSubscribe{sub}`, `PushUnsubscribe{endpoint}`, `PushTest` | |
+
+| Knowledge base (§25.14) and Home (§26.7, §26.14) | |
+|---|---|
+| `KbSearch{query, project?, kinds, since_ms?, before_ms?, limit?, here?, machines, machine?, profile?, session?, worktree?, by_profile}` | → `KbHits` |
+| `KbRead{addr, before?, after?, profile?}`, `KbRecent{kinds, project?, session?, worktree?, since_ms?, before_ms?, limit?, machine?, writer?, profile?}` | → `KbDoc`, `KbItems` |
+| `KbForget{addrs, query?, confirmed, session?}`, `KbRemove{root, confirmed, machine?}` | unconfirmed: `needs_confirmation` → `KbForgotten`, `KbRemoved` |
+| `KbNote{text, title?, project?, profile?, tags, replaces?, addr?, base?}`, `KbNotes{project?, writer?, profile?}`, `KbNoteRead{addr}` | → `KbNoted`, `KbItems`, `KbNoteText` |
+| `KbRoots{machine?, profile?}`, `KbIngest{spec, machine?}`, `KbPlace{root, profile, machine?}`, `KbSync{roots, machine?, confirm_removal}`, `KbHistory{agent?, profile?, since_ms?, dry_run, machine?}` | → `KbRoots`, `KbIngested`, `KbPlaced`, `KbSynced`, `KbHistory` |
+| `KbStatus` | |
+| `Home{trail?, dismiss?, restore, here}`, `HomeActivity{session, filter?}`, `HomeRefreshBrief{session?}`, `HomeStandup{profile?, force}` | |
+| `FleetAsk{profile?, question}`, `SecondOpinion{session, agent?}` | → `FleetAnswer`, `SecondOpinion` |
+
+**Replies** (`Reply`). Most are the thing itself or a list of them (`Session`/`Sessions`,
+`Project`/`Projects`, `Workspace`/`Workspaces`, `Worktree`/`Worktrees`, `Machine`/`Machines`,
+`Devices`, `Profiles`, `Env`, `Scripts`). Those with more:
+
+- `Project{info, notes}`, `ClonePlan{into, path?, pin?}`, `Resolved{profile, reason, question?}`,
+  `Gc{entries, scratch}`, `Removed{notes}`.
+- `WorktreeCreated{info, setup?, agent?, agent_pending, untrusted?, notes, issue_prompt?}`.
+- `Agents{agents, default, private, draft}`, `Editors{names, default}`, `Web{web, notes}`.
+- `SetupPlan{plan, lines, default_agent, running?, held_by?}`, `SetupStarted{run, plan}`,
+  `Updates{offered, note}`, `Upgrading{from, to, binary, sessions}`.
+- `Pairing{device, code, expires_ms, replaces?}`, `Paired{device, token, replaced?}`.
+- `KbHits{hits, words_only?, left_out, by_profile}`, `KbDoc{item, chunks, at?, stale}`,
+  `KbNoteText{item, text, path, version}`, `KbSynced{notes, changed, removed, roots}`,
+  `KbForgotten{items, chunks}`, `KbRemoved{name, items, chunks}`, `KbIngested{root, plan}`.
+
+**Events** (`DomainEvent`), to every `WatchEvents` client:
+
+| Area | Events |
+|---|---|
+| Sessions | `SessionCreated{info}`, `SessionUpdated{info}` (a status change rides on it), `SessionExited{info}`, `SessionRemoved{id}`, `SessionRestarted{info}`, `SessionResumed{session}` (it suspended itself on Ctrl-Z, §5.1), `ControllerChanged{session, controller?}`, `Bell{session}`, `Notification{session, text}`, `Clipboard{session, text}` (the controller only) |
+| Projects, workspaces | `ProjectUpdated{info}`, `ProjectRemoved{id}`, `ProjectAutoAdded{info, workspace, notes}` (§10.1), `WorkspaceUpdated{info}`, `WorkspaceRemoved{id}` |
+| Worktrees | `WorktreeUpdated{info}`, `WorktreeRemoved{id}`, `WorktreeProgress{worktree, step}` |
+| Telling you | `Notify{session, kind, title, body, bell}` (the TUI writes OSC 777/9 to its own terminal), `Alert{alert}` (how a linked machine's alerts reach the daemon that mirrors it, §16.4b; nothing keeps it) |
+| Machine, daemon | `MachineUpdated{info}`, `MachineRemoved{name}`, `UsageUpdated{usage}`, `ConfigReloaded{error?}`, `SetupProgress{run, event, seq}`, `HostLoad{load?}` (averages in hundredths, when the 5 s sample changes; `None` once `[ui] load` is off; never mirrored) |
+| Knowledge base | `KbUpdated{kinds}` (never mirrored), `KbProgress{root, name, done, of}` |
+| Lost | `EventsLost{count}`: only to a client whose event queue overflowed. The TUI re-reads the session list on it, and `events --follow` passes it on |
+
+**Who asks.** The daemon takes the connecting process's pid from the socket's peer credentials and
+walks its ancestry to the session it runs in. What an agent may not ask for (§17) is decided on
+that, never on anything the client says. A paired device is held to its scope instead: read <
+approve < control < full. `devices.rs`'s `needed` names each request's scope, with no catch-all, so
+a new request doesn't compile until someone decides (§16.4).
+
+**Compatibility rules** **[decided]**
+
+- **Additive only within a major.** A new field is optional with a serde default; a new message is a
+  new minor. Every addition says what an older peer does with it.
+- **Numbers are never reused or lowered**, even for a feature that was dropped: 1.18 stayed 1.18.
+- **Nothing uses `deny_unknown_fields`.** A field a peer doesn't know is ignored, which is why
+  removing one is safe too: a leftover field from an older peer is dropped, and the missing one reads
+  as its default.
+- **An event a client can't read is skipped.** An unknown word in an enum that grows (`RootKind`, a
+  fix's kind) reads as `unknown` or none, so a later kind never makes a reply unreadable. Removed
+  words keep a reading: attention `gate` and `run` read as `notification`.
+- **A request the daemon can't read is still answered**, by its `id`, and the connection survives:
+  `invalid`, "the daemon couldn't read this request: …". `ptyro recall` and `ptyro kb` turn that
+  into "the running daemon is older than this ptyro". One that panics is answered `internal`.
+- **Retired requests say what went.** `RETIRED_REQUESTS` lists every request an older ptyro had and
+  this one doesn't, with what it was and when it was removed: "this ptyro no longer has runs (removed
+  2026-11-17); the client that asked is older than the daemon: update it (`ptyro update`)". `ptyro
+  serve`'s POST answers `410 Gone` with the same words. A removed request goes on that list in the
+  same change; one that comes back leaves it (`last_launch`, 1.50).
+- **Linked machines need the same version** (§16.4b: another is `mismatch`), so between daemons only
+  the user's own clients can be older or newer.
+- **The handoff image** (§4.5) is read with the same defaults: an older daemon's sessions may carry
+  removed fields (`ports`, `summary`, `structured`), which are dropped.
+
+**Versions**
+
+| 1.x | What it brought |
+|---|---|
+| 1 | `Resolve`, `Restart`, `ReadScrollback`, views, `History`, `Focus` |
+| 2 | projects, workspaces, worktrees, profiles; `needs_confirmation` |
+| 3 | agent status: `Hook`, `StatusLine`, `Answer`, attention, `Usage`; `Focus.terminal_focused` |
+| 4 | `SendText.wait_ready_ms`, `Events`, `Doctor`, `SelfTest`, `EventsLost` |
+| 5 | `WorktreeSpec.issue`; review and pull requests (removed in 1.43) |
+| 6 | checkpoints, `HookOutput`, who asks; orchestration (removed in 1.42) |
+| 7 | `Upgrade`, `DaemonStatus.metrics`, `zstd` |
+| 8 | device tokens, push, `SessionInfo.held`; structured sessions (removed in 1.46 and 1.65) |
+| 9 | change sets (removed in 1.41) |
+| 10 | pairing codes: `DevicePair` answers a code, not the token (not additive for pairing) |
+| 11 | `SessionResumed` |
+| 12 | titles, `task`, `last_reply`, `command`, `inner_agent`; `ProjectRemove.release`, `ProjectAutoAdded`, `Branches` |
+| 13 | `QuickShell` |
+| 14 | the scratchpad (removed in 1.44) |
+| 15 | for the web client: `Welcome.scope`, `Agents`, `Editors`, `WorktreeOpen`, `ProjectConfig` |
+| 16 | `Web` |
+| 17 | a device with `control` may size a session (no new message) |
+| 18 | a pad per project, tried in v0.0.8 and removed in v0.0.10; the number stays |
+| 19 | quick new: `LastLaunch`, `SpawnSpec.again`, `SpawnSpec.tool` |
+| 20 | linked machines |
+| 21 | `WebServe.cert`, `cert_note` |
+| 22–25 | chats (removed in 1.65); 1.24 also `AgentChoice.found` |
+| 26 | quick new per worktree |
+| 27 | `SpawnSpec.command`: the daemon runs it through its own shell, so a client no longer guesses one |
+| 28 | fixing line endings (removed in 1.45) |
+| 29, 30 | SHELLS; their windows and panes |
+| 31, 32 | setup; its Windows and WSL sides (removed in 1.49) |
+| 33 | `SpawnSpec.unrecorded` |
+| 34 | setup's checklist for the web: `lines`, `running`, `held_by`, `SetupProgress.seq` |
+| 35, 36 | `Updates`; `SetupRun.moves` (a client that names none never moves an installer) |
+| 37 | `HostLoad` |
+| 38 | `WorktreeRename`, `ProjectRename`, `Remove.stop`, `Error.fix` |
+| 39, 40 | `DeviceClaim.name`; `SelfUpdate`, `MachineUpdate` |
+| 41 | removal: change sets |
+| 42 | removal: runs, recipes, gates, fan-out, agent mail, file leases, the radar, lead agents |
+| 43 | removal: pull requests, review, the diff inspector, landing, verified-done |
+| 44 | removal: the scratchpad and the inbox; `InboxAdded` became `Alert` |
+| 45 | removal: archived worktrees, pair mode, setup suggestions, line endings, ports, quick new |
+| 46 | removal: structured sessions, summaries, adopting, `ptyro report`, replay and export |
+| 47 | removal: chat comparing, importing, presets, branches |
+| 48 | removal: Gemini CLI and (until 2026-12-08) Antigravity, integrations, the tour, backup (no wire change) |
+| 49 | removal: the native Windows build; setup's sides |
+| 50 | quick new is back, as in 1.26 |
+| 51 | `GcKeep` |
+| 52 | `Keys`, `Typed`, `input_seq`, `state_token`, `SendText.once` |
+| 53 | `ProjectMove`, `ProjectAdd.moved` and `separate`, `ProjectInfo.moved_to`, the fix `moved` |
+| 54 | the knowledge base's commands |
+| 55 | `private` on a session; `KbForget.session` |
+| 56 | `KbUpdated`; a session's and a worktree's history |
+| 57 | searching linked machines: `KbSearch.machines`, `KbHits.left_out` |
+| 58 | notes |
+| 59, 60 | roots, `KbIngest`, `KbHistory`; on a linked machine |
+| 61, 62 | `KbStatusInfo.shell`; `inject` and `offered` |
+| 63 | `KbSearch.session` and `worktree`; `KbNote.base`: a note changed since it was read is a `conflict` |
+| 64 | `Home` |
+| 65 | removal: chats and what was left of structured sessions |
+| 66, 67 | `HomeActivity`, `HomeRefreshBrief`; `HomeStandup`, `FleetAsk`, `SecondOpinion` |
+| 68 | `ReadScrollback.view`, `ScrollbackDoc.source` |
+| 69 | the Library's lens (`profile`, `by_profile`), GitHub accounts, `ProjectClone`, `KbPlace`, `KbSync.confirm_removal` |
+| 70 | `MachineAdd.device`: the device a claim made on the other machine, so `MachineRemove` can revoke it over the link. An older client sends none, and `machine rm` says how to revoke it by hand |
+| 71 | `SpawnSpec.draft`, `WorktreeSpec.draft`, `Agents.draft`: the first prompt typed without Enter (§8.2) |
 
 ### 6.5 Screen frames
 
@@ -1657,47 +1193,52 @@ struct ScreenFrame {
     session: SessionId,
     seq: u64,                    // this frame brings the client up to `seq`
     keyframe: bool,              // true: client must discard its cache first
+    delta: ScreenDelta,
+    state_token: Option<String>, // what the session waits for (§6.4, numbered input)
+    at_ms: Option<u64>,          // the daemon's clock as the frame was made
+}
+struct ScreenDelta {
     size: Option<TermSize>,      // cols, rows (present on keyframe or change)
-    styles: Vec<StyleDef>,       // new style-table entries for this connection
+    styles: Vec<StyleDef>,       // new style-table entries for this subscription
     rows: Vec<RowUpdate>,        // dirty rows only (all rows on keyframe)
     cursor: Option<CursorState>,
-    modes: Option<ClientVisibleModes>, // mouse mode on/off, alt screen, bracketed paste (for client UX)
+    modes: Option<ScreenModes>,  // mouse, alt screen, bracketed paste, focus events, kitty keyboard,
+                                 //   app cursor (for client UX)
     title: Option<String>,
-    scrollback: Option<ScrollbackInfo>, // len, epoch
 }
-struct RowUpdate { y: u16, runs: Vec<Run>, wrapped: bool }
+struct RowUpdate { y: u16, runs: Vec<Run>, wrapped: bool, prompt: bool }  // prompt: OSC 133 (§5.7)
 struct Run { style: u32, text: String, wide: bool,   // `wide`: every cell in the run is 2 columns
              clusters: Option<Vec<u8>> }           // chars per cell, only when a cell has combining chars
-struct StyleDef { id: u32, fg: Color, bg: Color, ul: Option<Color>,
-                  flags: StyleFlags /* bold dim italic underline(kind) blink inverse hidden strike */,
-                  link: Option<u32> /* hyperlink table id */ }
+struct StyleDef { id: u32, style: Style }          // fg, bg, ul (underline colour), flags
 ```
 
 - **Style table** is per subscription, append-only, cleared on keyframe; id 0 is always the default
   style and is never sent; typical screens use < 50 styles. Trailing default blanks are not sent;
   the client pads. The client never measures character widths itself (`wide` + `clusters`), so it
   can't drift from the daemon's emulator.
-- **Pacing:** the hub sends at most one frame per session per client per tick (default 8 ms,
-  configurable), and holds at most **one unacked frame** per session per client. A slow client
-  simply receives fewer, larger deltas — never an unbounded queue. **[built 2026-11-19, WEB2.4]**
-  A client far away gets two or three: the daemon measures, per subscription, the smoothed time
-  from a frame to its ack (`Inflight` in `conn.rs`; no protocol change, so every client gets it);
-  at 40 ms or more two frames may be unacked, at 120 ms or more three (`Inflight::MAX`), so a
-  change made while a frame crosses a slow link is sent at once instead of a round trip later
-  (in the predicted-echo simulation, 66 % fewer expired guesses at 100 ms each way). Each delta
-  is still from the frame sent before it (the client applies them in order); a client nearby (a
-  terminal, a LAN: acks in a few ms, plus the web app's `requestAnimationFrame`) and one that
-  never acks (no measurement) keep one, and nothing ever exceeds three.
+- **Pacing:** the daemon sends at most one frame per session per client per tick (default 8 ms,
+  `[daemon] frame_interval_ms`), and holds at most **one unacked frame** per session per client. A
+  slow client simply receives fewer, larger deltas — never an unbounded queue. **[built 2026-11-19,
+  WEB2.4]** A client far away gets two or three: the daemon measures, per subscription, the smoothed
+  time from a frame to its ack (`Inflight` in `conn.rs`; no protocol change, so every client gets
+  it); at 40 ms or more two frames may be unacked, at 120 ms or more three (`Inflight::MAX`), so a
+  change made while a frame crosses a slow link is sent at once instead of a round trip later (in
+  the predicted-echo simulation, 66 % fewer expired guesses at 100 ms each way). Each delta is still
+  from the frame sent before it (the client applies them in order); a client nearby (a terminal, a
+  LAN: acks in a few ms, plus the web app's `requestAnimationFrame`) and one that never acks (no
+  measurement) keep one, and nothing ever exceeds three.
 - **Synchronized output:** while the child has an open DEC 2026 batch, frames are held (bounded by
   the processor's timeout) so clients never paint half-drawn Claude/Neovim screens.
-- Optional `zstd` compression for frames > 8 KiB on remote transports (feature `"zstd"`).
+- Optional `zstd` compression (§6.3).
 
 ### 6.6 Errors
 
-`Error { code: ErrorCode, message: String, details: Value }` with stable codes:
+`Error { code: ErrorCode, message: String, fix: Option<…> }` with stable codes:
 `not_found`, `ambiguous`, `invalid`, `conflict`, `dirty_worktree`, `untrusted_project`,
-`permission_denied`, `unsupported`, `timeout`, `busy`, `internal`. CLI exit codes map from these
-(§12.4).
+`permission_denied`, `unsupported`, `timeout`, `busy`, `needs_confirmation`, `internal`, and two a
+client makes itself: `daemon_unavailable`, `protocol_mismatch`. CLI exit codes map from these
+(§12.4). `needs_confirmation`: the request would cross a profile guard or a pin, or deletes for
+good; the client asks and sends it again with consent.
 
 **A refusal says what to do in words every client shares** (owner, 2026-11-09). The CLI, the TUI
 and the web all show the daemon's message, so it never names a CLI flag or tells you to run a
@@ -1708,21 +1249,21 @@ the CLI adds the flag, the TUI and the web a button or a confirmation. A test
 
 **The way through is data, not words** (protocol 1.38). A refusal that has one carries
 `Error.fix`: `{fix, label, fingerprint?}`, where `fix` says what the same request says the
-second time: `force`, `stop_sessions`, `stop`, or `release` (`trust` went with recipes,
-2026-11-17). The daemon sets it exactly where that way applies (removing a running session: `stop`,
-"Stop and remove"; a busy worktree's remove: `stop_sessions`; unsaved work, a daemon stop
-with sessions: `force`; forgetting a project with running sessions: `release`,
-"Let them go"), never for a refusal it doesn't undo (removing while it restarts, a restart while
-it runs). The machine's own operations do the same (a profile in use: `force`, "Remove anyway"),
-and the web's HTTP API passes `fix` through. Clients act on `fix`, never on an error code that
-happens to go with it. The CLI prints "(again with `--force`: remove anyway)"
-(`cli::said`; `project rm` at a terminal asks "Let them go?" instead); the TUI turns it into a
-toast button that resends the request (`Request::with_fix`); the web asks with a confirmation
-(`kit.ts` `withFix`, in `ask()`), and `ask()` resolves with the retry's reply, so the caller goes
-on (leaves a removed thing's page) as if the first request had worked. Left as words: a message to an agent (which
-drives the CLI), one about another computer or the daemon process itself, and the ones that
-suggest a different action, which the TUI's `SUGGESTED` table still turns into one (`` `ptyro
-project trust` `` and the like).
+second time: `force`, `stop_sessions`, `stop`, `release` or `moved`. The daemon sets it exactly
+where that way applies (removing a running session: `stop`, "Stop and remove"; a busy worktree's
+remove: `stop_sessions`; unsaved work, a daemon stop with sessions: `force`; forgetting a project
+with running sessions: `release`, "Let them go"; adding a repository whose registered project is
+missing: `moved`, "Move P here"), never for a refusal it doesn't undo (removing while it restarts, a
+restart while it runs). The machine's own operations do the same (a profile in use: `force`, "Remove
+anyway"), and the web's HTTP API passes `fix` through. Clients act on `fix`, never on an error code
+that happens to go with it. The CLI prints "(again with `--force`: remove anyway)" (`cli::said`;
+`project rm` at a terminal asks "Let them go?" instead); the TUI turns it into a toast button that
+resends the request (`Request::with_fix`); the web asks with a confirmation (`kit.ts` `withFix`, in
+`ask()`), and `ask()` resolves with the retry's reply, so the caller goes on (leaves a removed
+thing's page) as if the first request had worked. Left as words: a message to an agent (which drives
+the CLI), one about another computer or the daemon process itself, and the ones that suggest a
+different action, which the TUI's `SUGGESTED` table still turns into one (`` `ptyro project trust`
+`` and the like).
 
 ---
 
@@ -1736,52 +1277,47 @@ project trust` `` and the like).
 | `shell` | `$SHELL -l` (or configured) in a worktree/cwd. |
 | `command` | Arbitrary command (`nvim`, `lazygit`, `htop`, a dev server). |
 | `script` | ptyro-managed lifecycle script (setup/run) — read-only by default. |
-| `structured` | **[built M10, removed 2026-12-08]** see below. |
 
-**[built M10, removed 2026-12-08] Structured sessions.** An agent driven over its structured
-protocol (Claude's stream-json, Codex's `app-server`, ACP, OpenCode's server) by the `ptyro-drive`
-crate, with a transcript instead of the agent's terminal UI. Starting or converting a session of
-your own that way went on 2026-11-17 (protocol 1.46); after that only chats' engines ran on it, so
-it went with chats on 2026-12-08 (§22, protocol 1.65), with the `ptyro-drive` crate and `[agents.X]
-protocol` (a retired key, §13.8). A dormant session someone started structured long ago resumes in
-its agent's own terminal UI, in the same conversation, as it has since 1.46. Codex's usage limits
-through a side `codex app-server` (`[agents.codex] usage`) never used structured sessions and stay.
+**Structured sessions** (a fifth kind: an agent driven over its structured protocol, with a
+transcript instead of its terminal UI) were built in M10 and removed on 2026-12-08 with chats, the
+last thing that ran on them (§22). A dormant session someone started structured long ago resumes in
+its agent's own terminal UI, in the same conversation.
 
-**[built M3]** `agent` sessions start `[agents.<name>] command` (a string or argv) plus `args`,
-else the built-in CLI of that name (`claude`, `codex`, `opencode`). `script` sessions
+`agent` sessions start `[agents.<name>] command` (a string or argv) plus `args`,
+else the built-in CLI of that name (`claude`, `codex`, `agy`, `opencode`). `script` sessions
 are read-only: the daemon drops input to them. They stop with SIGTERM, then SIGKILL after 5 s.
 
 ### 7.2 SpawnSpec
 
 ```rust
-struct SpawnSpec {
-    kind: SessionKind,
-    agent: Option<String>,            // adapter id or user-defined agent name
-    target: SpawnTarget,              // Worktree(addr) | NewWorktree(WorktreeSpec) | ProjectRoot(p) | Cwd(path)
-    name: Option<String>,
-    command: Option<Vec<String>>,     // for kind=command; agents use config
-    args: Vec<String>,                // extra args appended to the agent's configured args
-    env: BTreeMap<String, String>,
+struct SpawnSpec {                    // every field but `cwd` may be left out
+    argv: Vec<String>,                // a command; empty with no agent: the user's shell
+    command: Option<String>,          // a command line as typed: the daemon runs it through its own shell
+    agent: Option<String>,            // an agent by name, optionally with a profile: `claude@work`
+    cwd: PathBuf,
+    worktree: Option<String>,         // an address; it wins over `cwd`
     profile: Option<String>,          // None → resolution order of §10.10
-    workspace: Option<WorkspaceAddr>, // home workspace (§9.6)
-    prompt: Option<String>,           // initial prompt (delivered per §8.4)
-    size: Option<TermSize>,           // default: requesting client's pane size, else 120x40
-    tags: Vec<String>,
-    run: Option<RunId>,
-    attach: bool,                     // TUI convenience
+    workspace: Option<String>,        // home workspace (§9.6)
+    override_pin: bool, confirmed: bool, // the user agreed to cross a pin, a profile guard
+    prompt: Option<String>,           // initial prompt (delivered per §8.2)
+    draft: bool,                      // …typed and not sent
+    name: Option<String>, title: Option<String>,
+    env: BTreeMap<String, String>,    // from the requesting client (§5.1)
+    size: Option<TermSize>,           // default 120x40; kept within 2x1 … 1000x500
+    quick: bool,                      // the quick terminal of where it starts (§11.2h)
+    again: bool,                      // quick new: what this worktree last started (§11.2)
+    tool: bool,                       // a client's tool: not remembered for `again`
+    loose: bool, slot: Option<u32>, scratch: bool, // SHELLS (§23): a loose one is never placed
+                                      //   under the worktree that holds its directory
+    unrecorded: bool,                 // §7.6
+    private: Option<bool>,            // §25.7a; None: as `kb.private` says
 }
 ```
 
-**[built UX3.2]** The real struct also has `tool` (§6.4, protocol 1.19; `again` was removed
-2026-11-17, protocol 1.45).
-**[proposed SH, §23.12]** `loose`, `slot` and `scratch`: a loose spawn starts in the directory given but is never placed under the worktree that holds it.
-
-**[built]** Where it starts: a worktree given by address (`Worktree`) starts at its root. A
-directory (`Cwd`) starts exactly there, even inside a registered worktree; the innermost
-worktree that contains it only places the session (project, profile, sidebar). Before
-2026-10-23 a `Cwd` inside any worktree was moved to that worktree's root, and UX1.5's
-auto-registration made every directory in a repository hit it (`ptyro new -C repo/sub` ran in
-`repo`).
+Where it starts: a `worktree` given by address starts at its root. A `cwd` starts exactly there,
+even inside a registered worktree; the innermost worktree that contains it only places the session
+(project, profile, sidebar). Never move it to that worktree's root: with auto-registration every
+directory in a repository would hit it (`ptyro new -C repo/sub` ran in `repo`).
 
 ### 7.3 Process lifecycle state machine **[decided]**
 
@@ -1803,8 +1339,8 @@ auto-registration made every directory in a repository hit it (`ptyro new -C rep
     process group gets HUP, TERM and KILL. It does not wait for the turn to finish. The session
     stays listed, `Exited`.
   - **kill** (`ptyro kill`, `X`, Kill; `Kill{signal: Some(9)}`): SIGKILL at once, no chance to
-    clean up. The session stays listed. `ptyro kill -s N` sends signal N instead. (Until
-    2026-11-09 `ptyro kill` was a stop followed by a remove; `--keep` is now a hidden no-op.)
+    clean up. The session stays listed. `ptyro kill -s N` sends signal N instead. (`--keep` is a
+    hidden no-op, from when `kill` also removed.)
   - **rm** (`ptyro rm`, `session.remove`, Remove; `Remove{stop: false}`): forget an ended
     session. A running one is refused ("NAME is still running: stop it first"); `rm --stop`,
     the TUI's and the web's Stop and remove (`Remove{stop: true}`, protocol 1.38) stop it, then
@@ -1836,23 +1372,15 @@ auto-registration made every directory in a repository hit it (`ptyro new -C rep
 
 ### 7.4 Hibernation **[decided]**
 
-Long-idle agents cost memory and sometimes subscription slots. Optional per agent
-(`hibernate_after = "2h"`, default off):
+Long-idle agents cost memory and sometimes subscription slots. Hibernating stops one and keeps it
+resumable, with the **same ptyro session id, name, worktree and conversation id**.
 
-1. Only when status is `idle` (turn finished, no pending permission) and the session is not visible
-   on any client and has no running tool subprocesses in its process group.
-2. Adapter-specific graceful stop (Claude: `SIGINT` then wait for exit; Codex: send `/quit`?
-   **[spike]**; generic: `SIGHUP`).
-3. State → `Dormant`. Focusing it (or `ptyro resume`) relaunches with the adapter's resume command
-   and the **same ptyro session id, name, worktree and conversation id**.
-
-**[built M4]**
-- `[agents.<name>] hibernate_after = "2h"`. A tick every 2 s hibernates an agent that has been
-  `Idle` that long, has no viewers, has a known conversation id, and whose PTY's foreground
+- `[agents.<name>] hibernate_after = "2h"` (default off). A tick every 2 s hibernates an agent that
+  has been `Idle` that long, has no viewers, has a known conversation id, and whose PTY's foreground
   process is still the agent itself (so a running tool or a shell escape keeps it alive).
-- Stops follow the adapter's `stop()` steps (§8.1). Claude: Esc if working, then Ctrl-U `/exit`
-  and wait 5 s. Codex: Esc, then `/quit`. Everything else: SIGHUP. Then the process group is
-  killed.
+- Stops follow the adapter's `stop()` steps (§8.1). Claude: Esc if working and 0.8 s, then Ctrl-U
+  `/exit` and wait 5 s. Codex: the same with `/quit`. Then, and at once for a generic agent, the
+  signals of §5.1.
 - `ptyro hibernate S…` and the palette's `session.hibernate` do the same on demand.
   `ptyro daemon stop` hibernates every resumable agent first, so a restart or upgrade loses no
   conversation.
@@ -1865,43 +1393,40 @@ Long-idle agents cost memory and sometimes subscription slots. Optional per agen
 
 - On start, every session that was `Starting`/`Running` in the DB but has no live process (daemon
   crashed or machine rebooted) becomes:
-  - `Dormant` if its adapter can resume and a conversation id is known;
-  - `Exited{lost}` otherwise.
+  - `Dormant` if it is an agent whose conversation id is known;
+  - `Failed` ("daemon stopped") otherwise.
 - `restore_on_start = "dormant" | "resume" | "none"` (default `dormant`): with `resume`, ptyro
-  relaunches all resumable sessions automatically (staggered, max 3 concurrent).
+  relaunches all resumable sessions automatically, three at a time.
 - Worktrees are reconciled against `git worktree list --porcelain`: missing directories are marked
   `missing` (never auto-pruned); unknown ptyro-marked worktrees are re-adopted.
 
-**[built M4]** `restore_on_start` is implemented as specified. At start, `close_orphans` turns
-orphaned agent sessions whose adapter can resume and whose conversation id is known into
-`Dormant` (others become `Exited{lost}`). Dormant sessions come back in the session list with
-their name (deduplicated), place and conversation; `resume` relaunches them three at a time.
-Without a recorder (M8) a dormant pane shows a "☾ dormant: ⏎ resumes" card, not the last screen.
-**[built M8]** With one, the dormant pane shows the agent's last screen, dimmed, with the "⏎ resume" bar.
+Dormant sessions come back in the session list with their name (deduplicated), place and
+conversation. With a recording (§7.6) the dormant pane shows the agent's last screen, dimmed, with
+the "⏎ resume" bar; without one, a "☾ dormant: ⏎ resumes" card.
 
 ### 7.6 Recorder **[built M8]**
 
-- Raw PTY output is appended to `data/sessions/<id>/pty.log` in a simple framed format
-  (`[u32 len][u64 µs-since-start][bytes]`), ring-truncated at `recorder.max_bytes` (default 16 MiB).
+- Raw PTY output is appended to `data/sessions/<id>/pty.log`, a ring of `recorder.max_bytes`
+  (default 16 MiB).
 - Uses: (1) scrollback for `Exited`/`Dormant` sessions after daemon restart, and beyond memory;
   (2) debugging emulator bugs from real-world byte streams (attach the log to an issue; `ptyro-headless
   --from-recording DIR --record F` turns one into a `.ptylog` fixture, docs/fixtures.md).
-  `ptyro replay` and `ptyro export` (playback, asciicast and text) were removed 2026-11-17: the
-  recorder stays as internal storage.
+  It is internal storage: `ptyro replay` and `ptyro export` were removed 2026-11-17.
 - Per-agent opt-out (`record = false`) and global `recorder.enabled`. Logs may contain secrets that
-  scrolled through the terminal: files are `0600`, and `ptyro gc` prunes logs of removed sessions.
+  scrolled through the terminal: files are `0600`, and the logs of removed sessions are deleted
+  (below).
 - Per session, `SpawnSpec.unrecorded` (protocol 1.33, BOOT4): never recorded. Logins use it
   (`profile login`, the web's Log in, §24.4), so a code the sign-in prints or the person pastes
   never reaches disk. It is kept across `restart`, but not in the store: a login session
   restarted after the daemon itself restarted is recorded as usual.
 
-**[built M8]** The format grew resize and keyframe records:
+The format (`ptyro-term/src/record.rs`):
 - **Header and records.** The file starts `PTYROREC\x01`. Each record is
   `[kind u8][len u32 BE][at_µs u64 BE][payload]`. Kinds:
   - 0: output bytes;
   - 1: resize (`cols`, `rows` as u16);
   - 2: keyframe, the whole screen as escape sequences;
-  - 3: start (`cols`, `rows`, unix ms).
+  - 3: start (`cols`, `rows`, unix ms; the `at_µs` of later records count from it).
 - **The ring.** It's `pty.log` plus `pty.log.1`, each up to `max_bytes / 2`. Every file starts
   with a start record and a keyframe, so either half replays on its own. Files are `0600` and
   directories `0700`. Readers skip a torn last record. The `record` fuzz target checks they
@@ -1912,11 +1437,11 @@ Without a recorder (M8) a dormant pane shows a "☾ dormant: ⏎ resumes" card, 
     at the top asks for 1M lines and extends the document in place.
   - A dormant agent restored at daemon start shows its last screen, rebuilt from its
     recording.
-- **Memory.** The in-memory scrollback default dropped to **5000 lines**: a full 10k-line,
+- **Memory.** The in-memory scrollback default is **5000 lines**: a full 10k-line,
   80-column session measured ≈ 19.5 MB RSS, over §18.3's 15 MB, and the recording now serves
   everything older.
-- **Pruning.** At daemon start, the recordings of sessions the store no longer knows (removed
-  with `rm`, or aged out of the history) are deleted.
+- **Pruning.** At daemon start and once a day, the recordings of sessions the store no longer knows
+  (removed with `rm`, or aged out of the history) are deleted.
 
 ---
 
@@ -1925,55 +1450,50 @@ Without a recorder (M8) a dormant pane shows a "☾ dormant: ⏎ resumes" card, 
 ### 8.1 Adapter trait (`ptyro-agents`) **[decided]**
 
 ```rust
-#[async_trait]
 pub trait Adapter: Send + Sync {
-    fn id(&self) -> &'static str;                          // "claude"
-    fn capabilities(&self) -> Capabilities;
-    fn detect(&self) -> Detection;                         // installed? version? auth hints?
-    /// Build the launch: command, args, env, integration files to materialize.
-    fn launch(&self, ctx: &LaunchCtx) -> Result<LaunchPlan>;
-    /// Build a resume launch for a dormant session.
-    fn resume(&self, ctx: &LaunchCtx, conversation: &str) -> Result<LaunchPlan>;
-    /// Translate a hook payload into normalized signals.
-    fn on_hook(&self, event: &str, payload: &serde_json::Value) -> Vec<Signal>;
-    /// Translate side-channel sequences (OSC 7501, titles, OSC 9) into signals.
-    fn on_side_channel(&self, ev: &SideChannelEvent) -> Vec<Signal>;
-    /// How to deliver a prompt into the running TUI.
-    fn prompt_delivery(&self) -> PromptDelivery;            // BracketedPasteThenEnter | Keys | Arg
-    fn graceful_stop(&self) -> StopPlan;
+    fn id(&self) -> &'static str;                            // "claude"
+    fn caps(&self) -> Caps;                                  // resume, hooks, turn_end_signal, answer
+    // launching
+    fn launch(&self, ctx: &LaunchCtx<'_>) -> Result<LaunchPlan, String>;
+    fn resume(&self, ctx: &LaunchCtx<'_>, conversation: &str) -> Result<LaunchPlan, String>;
+    fn stop(&self) -> Vec<StopStep>;                         // InterruptKeys | Keys | Wait
+    // status
+    fn on_hook(&self, event: &str, payload: &Value) -> Vec<Signal>;
+    fn on_title(&self, title: &str) -> Option<Signal>;
+    fn on_screen(&self, screen: &str) -> Option<Signal>;     // dialogs that come before any hook
+    fn screen_status(&self, screen: &str) -> Option<Signal>; // started by hand in a shell (§8.7)
+    fn done_means_idle(&self) -> bool;                       // OSC 7501 `done` is a turn's end
+    // prompts and answers (§8.2)
+    fn ready(&self, screen: &str) -> bool;                   // the input box is showing
+    fn ready_needs_screen(&self) -> bool;
+    fn pending_input(&self, screen: &str) -> Option<String>;
+    fn drops_enter(&self) -> bool;
+    fn answer(&self, d: Decision) -> Option<Vec<u8>>;        // allow | always | deny → keys
+    fn answer_screen(&self, screen: &str, d: Decision) -> Option<Vec<u8>>;
+    // its transcript, for the knowledge base (§25.6.1), copy mode (§5.4a) and prompts (§25.9):
+    // transcript, hook_transcript, read_transcript, transcripts, transcript_title,
+    // conversation_cwd, history, hook_prompt, hook_context
 }
-
-bitflags! { pub struct Capabilities: u32 {
-    const PRESET_CONVERSATION_ID = 1;  // we choose the id at launch
-    const LEARN_CONVERSATION_ID  = 1<<1;  // we learn it from hooks/events
-    const RESUME                 = 1<<2;
-    const HOOKS                  = 1<<3;
-    const OSC_STATUS             = 1<<4;  // OSC 7501
-    const TITLE_STATUS           = 1<<5;  // status encoded in OSC 0/2
-    const PERMISSION_SIGNAL      = 1<<6;  // reliable "blocked on permission"
-    const TURN_END_SIGNAL        = 1<<7;
-    const ERROR_SIGNAL           = 1<<8;
-    const REMOTE_APPROVAL        = 1<<10; // hook can return a decision (§16.6)
-}}
 ```
+
+Everything but the first four has a default that says "nothing", so an adapter implements only what
+its agent can do.
 
 Integration files (hook configs, plugin dirs) are materialized under
 `data/integrations/<adapter>/<hash>/` and **never** written into the user's global agent config or
-into the worktree, unless the user explicitly opts in. **[decided]**
+into the worktree, unless the user explicitly opts in. **[decided]** The one exception is `agy`,
+which has no per-launch way in (§8.6b).
 
-**[built M4]** The trait is synchronous and pure: the daemon does all the I/O. `launch`/`resume`
+The trait is synchronous and pure: the daemon does all the I/O. `launch`/`resume`
 return a `LaunchPlan { argv, env, files, conversation, sidecar }`. `files` are integration files
 written under `data/integrations/<agent>/<content hash>/`, so identical content is shared and
 never rewritten. `sidecar` is a side channel the daemon runs (OpenCode's server).
-- Then `on_hook`, `on_title`, `on_screen` (dialogs that appear before any hook; medium
-  confidence, consulted only while no hook or 7501 has spoken) and `ready(screen)` (the input
-  box is showing). These are followed by `answer(Decision) → keys`, `stop() → [StopStep]` and
-  `done_means_idle`.
+- `on_screen` is medium confidence, and consulted only while no hook or 7501 has spoken.
 - `[agents.<name>] adapter = "…"` picks the adapter (default: the name, if it's a known one,
   else `generic`), so `claude-work` or a wrapper script still gets Claude's integration.
 - Built-ins: `claude`, `codex`, `agy` (Antigravity; `antigravity` is its other name, §8.6b),
   `opencode`, `generic`; plus the `shell` session kind. (`gemini` was removed on 2026-11-17,
-  §8.5, §8.6d; Antigravity too, and it is back since 2026-12-08.)
+  §8.5, §8.6d.)
 - Args that skip permission prompts (`--dangerously-skip-permissions`, `--yolo`,
   `--dangerously-bypass-approvals-and-sandbox`, …) are refused unless the agent sets
   `dangerous = true`. Those sessions carry a ⚠ badge everywhere. The check
@@ -1989,20 +1509,26 @@ never rewritten. `sidecar` is a side channel the daemon runs (OpenCode's server)
 
 Verified against Claude Code **2.1.304** (§20).
 
-- **Launch:** `claude --session-id <uuid> -n <ptyro-name> [configured args] [--settings <json> | --plugin-dir <dir>]`.
-  - `--session-id` lets ptyro **pre-assign** the conversation id (a UUIDv4 generated per session).
+- **Launch:** `claude --session-id <uuid> -n <ptyro-name> --plugin-dir <dir> --settings
+  '{"statusLine":{"type":"command","command":"<ptyro> statusline-relay"}}' [configured args]`, plus
+  `--mcp-config` and `--allowedTools` for the knowledge base's tools (§25.9). `--settings` is left
+  out with `[agents.claude] usage = false`.
+  - `--session-id` lets ptyro **pre-assign** the conversation id (a UUIDv4 generated per session). Not
+    when the user's own args name a conversation (`--resume`, `--continue`, `--session-id`).
   - `-n/--name` sets the display name (prompt box, `/resume` picker, terminal title).
 - **Hooks injection** **[decided 2026-10-20, verified M0.3]**: `--plugin-dir
   data/integrations/claude/<hash>/` containing `.claude-plugin/plugin.json` and `hooks/hooks.json`.
   In one run, hooks from `--plugin-dir`, from inline `--settings '<json>'` *and* from the project's
   `.claude/settings.json` **all fired** for every event, so both mechanisms add to the user's hooks.
   The plugin wins on tidiness: a stable directory instead of a large argv, and nothing that looks
-  like a settings override. `--settings` is the fallback.
-- **Hooked events** → `ptyro hook claude <Event>` (command hook, async where allowed):
-  `SessionStart`, `UserPromptSubmit`, `PreToolUse` (sampled, for "current tool" display),
-  `PermissionRequest`, `Notification`, `Stop`, `StopFailure`, `SubagentStart/Stop`, `SessionEnd`,
-  `PreCompact`, `CwdChanged`, `WorktreeCreate`/`WorktreeRemove` (observe only).
-  **[verified M0.3]** observed semantics (fixtures in `crates/ptyro-agents/tests/fixtures/claude-2.1.304/hooks/`):
+  like a settings override.
+- **Hooked events** → `ptyro hook claude <Event>` (a command hook, 5 s; `PermissionRequest` up to an
+  hour, §16.6): `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`,
+  `PostToolUseFailure`, `PermissionRequest`, `PermissionDenied`, `Notification`, `Stop`,
+  `StopFailure`, `SubagentStart`, `SubagentStop`, `TeammateIdle`, `TaskCompleted`, `PreCompact`,
+  `SessionEnd`.
+  **[verified M0.3]** Observed semantics (fixtures in
+  `crates/ptyro-agents/tests/fixtures/claude-2.1.304/hooks/`):
   - `SessionStart.source` = `startup` / `resume`; `SessionEnd.reason` = `prompt_input_exit` on `/exit`.
   - `PermissionRequest` fires ~0.1 s after `PreToolUse` and is the authoritative *blocked* signal.
   - `Notification(permission_prompt)` fires **only when the terminal is unfocused** (`CSI O` sent
@@ -2015,7 +1541,7 @@ Verified against Claude Code **2.1.304** (§20).
 - **OSC 7501**: Claude probes on start; ptyro replies (§5.6) and then receives
   `state=working|blocked|done|idle|error` with optional `kind=permission|question|auth`,
   `progress`, `title` (base64), `msg` (base64). Lowest-latency signal; hooks remain authoritative.
-  Disabled if `CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1` or `--bg`.
+  Claude turns it off under `CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1` or `--bg`.
   **[verified M0.6, 2.1.304]** observed lifecycle, always with `app=claude-code`:
   - `idle` once the prompt is ready (~0.6 s after spawn, or after the trust dialog is accepted);
   - `working` ~0.1–0.2 s after the prompt is submitted, repeated with `msg` = the activity
@@ -2035,41 +1561,37 @@ Verified against Claude Code **2.1.304** (§20).
   same `session_id`, and shows the `-n` name on the prompt-box border. On exit Claude prints
   `Resume this session with: claude --resume <uuid>`, a last-resort way to learn the id.
 - **Transcript:** `$CLAUDE_CONFIG_DIR/projects/<cwd with non-alphanumerics → '-'>/<uuid>.jsonl` (default `~/.claude`) (format is
-  internal; ptyro only reads it opportunistically for "last message" previews, never depends on it).
-- **Prompt delivery:** bracketed paste of the prompt text, then `\r`, only once status is `idle`
-  (after `SessionStart` + first OSC 7501 `idle`, or 1.5 s quiet as fallback).
-- **Graceful stop:** if `working`, `SIGINT` (ends the turn), then `/exit` + `\r` once idle,
-  then process-group SIGHUP after timeout.
+  internal and may change: ptyro reads it for the knowledge base (§25.6.1), copy mode (§5.4a) and the
+  model's name (§8.6c), and works without it).
+- **Graceful stop:** Esc if working (it ends the turn), 0.8 s, then Ctrl-U `/exit` Enter and 5 s,
+  then the signals of §5.1.
 - **Accounts:** via the session's profile (§10.10), which sets `CLAUDE_CONFIG_DIR`. ptyro's hook
   injection is per-launch (`--plugin-dir`/`--settings`), so it works with any config dir.
-- **Remote approval** (later): `PermissionRequest` hook can *return* an allow/deny decision; ptyro's
-  hook relay may block (bounded) waiting for a decision from a phone/web client (§16.6).
+- **Remote approval** (§16.6): the relay holds `PermissionRequest` open, up to `[remote]
+  approval_wait`, and returns the decision a phone or web client makes; answering in the terminal
+  releases it.
 
-**[built M4, verified against 2.1.304 with `make verify-claude`]**
-- **Launch:** `claude --session-id <uuid> -n <name> --plugin-dir <integration dir> --settings
-  '{"statusLine":{"type":"command","command":"<ptyro> statusline-relay"}}' [args]`. The plugin
-  hooks `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PermissionRequest`, `Notification`,
-  `Stop`, `StopFailure`, `SubagentStart/Stop` and `SessionEnd`.
 - **Hook mapping:**
   - `UserPromptSubmit` → working;
   - `PreToolUse` → working with the tool summary (`Bash: cargo test`);
   - `PermissionRequest` → blocked(permission) with the tool;
-  - `Stop` → idle;
+  - `Stop` → idle, `PermissionDenied` → idle;
   - `StopFailure` → errored with its kind, plus a profile-wide "rate-limited until" for
     `rate_limit`;
   - `SubagentStart/Stop` → child rows;
-  - `Notification` → a status only for `permission_prompt` (blocked, *no detail*: the message is
-    the generic "Claude needs your permission", which would overwrite the real tool) and
-    `idle_prompt`. Other notifications raise a `notification` attention (§9.5).
+  - `TodoWrite`, `TaskCreate` and `TaskUpdate` calls → the session's steps;
+  - `Notification` → `permission_prompt`: blocked, *no detail* (the message is the generic "Claude
+    needs your permission", which would overwrite the real tool); `elicitation_dialog` and
+    `agent_needs_input`: blocked(question); `agent_completed`: a turn's end; `idle_prompt`:
+    nothing. Others raise a `notification` attention (§9.5).
 - **Statusline relay:** `ptyro statusline-relay` forwards Claude's statusline JSON to the daemon
-  (usage meters, §9.7) and runs the user's own `statusLine` command from the profile's
-  `settings.json`, printing its output, so the user's statusline is unchanged. It runs that
-  command where Claude would: `sh -c` (Windows' Git Bash rules, WIN8, went with the native
-  Windows build on 2026-11-18).
-- **Prompt delivery (changed from the proposal):**
+  (usage meters, §9.7) and runs the user's own `statusLine` command (the project's
+  `.claude/settings.local.json`, then its `.claude/settings.json`, then the profile's
+  `settings.json`) with `sh -c`, printing its output, so the user's statusline is unchanged.
+- **Prompt delivery:**
   - Wait for a reliable `Idle` (hook or 7501), or for `ready(screen)` (the `❯` input box with
-    no dialog on screen). Never type while `Blocked`; give up after 120 s with a "couldn't
-    deliver your prompt" attention.
+    no dialog on screen). Never type while `Blocked`; give up after 120 s of neither
+    with a "never got ready for its first prompt; type it yourself" attention.
   - Then paste the text, wait 60 ms, and send Enter as an **encoded key event**. Claude speaks
     the kitty keyboard protocol and ignores a bare `\r` written straight after the text: a burst
     ending in `\r` reads as pasted (§20.1).
@@ -2089,7 +1611,7 @@ Verified against Claude Code **2.1.304** (§20).
     sets `task` then). A resume or restart never types it again (its launch carries no
     prompt), so a draft not sent is gone once the agent exits. The session's name, title and a
     new worktree's name still come from the text. `ptyro new --prompt` still sends, and so
-    does everything a program starts (MCP and orchestration spawns, `--wait` flows); `--draft`
+    does everything a script starts (`--wait` flows); `--draft`
     is how a script asks for the other. Reply `Agents` says which the person's setting is
     (`draft`, additive), so the web's sheet starts on it.
   - **[WIN8]** After typing, ptyro watches the input box (`pending_input`): while this very prompt
@@ -2162,12 +1684,12 @@ Verified against Claude Code **2.1.304** (§20).
   again for this), Esc (no). On the folder-trust question the keys are Down, Enter (yes) and Esc
   (no): the adapter picks them from what is on screen (`answer_screen`, M11.0).
 - **Roster cross-check:** every 15 s, for Claude sessions whose hooks have been quiet for a
-  while, `claude agents --json` (per profile) gives a medium-confidence status by `sessionId`.
+  minute, `claude agents --json` (per profile) gives a medium-confidence status by `sessionId`.
 
 ### 8.3 The hook relay: `ptyro hook <adapter> <event>` **[decided]**
 
 - Reads the JSON payload on stdin, reads `PTYRO_SESSION_ID` and `PTYRO_SOCKET` from env (inherited
-  through the agent from its PTY environment), sends `HookEvent` over the socket, exits.
+  through the agent from its PTY environment), sends `Hook` over the socket, exits.
 - **Must never hurt the agent:** total budget 500 ms (except remote-approval mode); on any error
   (daemon down, unknown session) it exits `0` silently with no stdout. Unknown hook events are
   forwarded verbatim (the adapter decides).
@@ -2175,20 +1697,17 @@ Verified against Claude Code **2.1.304** (§20).
 - If `PTYRO_SESSION_ID` is missing (the user ran the agent outside ptyro but our integration leaked
   into its config), it is a no-op.
 
-**[built M4]** `ptyro hook <adapter> <event> [args…]` (hidden), blocking `UnixStream`, 500 ms
-budget, always exit 0 with no stdout. The payload is stdin, or the last argument for Codex's
-`notify`. `--chain <argv…>` runs the user's original notify program with the same payload, after
-the relay and never blocked by it.
+The payload is stdin (at most 4 MiB), or the last argument for Codex's `notify`. `--chain <argv…>`
+runs the user's original notify program with the same payload, after the relay and never blocked by
+it.
 
 **[built M7]** The daemon can answer a hook for the agent (`HookOutput`), and the relay prints
 that on stdout (nothing otherwise):
-- **Stop** (Claude): nothing since 2026-11-17 (it bounced a turn whose verified-done check
-  failed; removed). Its hook timeout is back to 5 s, like every hook but `PermissionRequest`.
-- **PreToolUse / BeforeTool**: nothing since 2026-11-17 (it denied a tool call over a file lease
-  or a recipe guard, both removed with orchestration).
+- **PermissionRequest** (Claude): the decision made on a phone or the web (§16.6).
 - **UserPromptSubmit** (Claude and Codex) **[built KB5, 2026-11-20]**: with `kb.inject` on,
   up to three pointers into the knowledge base as `hookSpecificOutput.additionalContext`
-  (§25.9), found within 150 ms or not offered. Nothing otherwise, which is the usual case.
+  (§25.9), found within 150 ms or not offered. Nothing otherwise, which is the usual case. agy's
+  comes with its first `PreInvocation` (§8.6b).
 
 The relay also forwards `CLAUDE_CODE_MESSAGING_TOKEN` with the socket path.
 
@@ -2229,13 +1748,14 @@ The relay also forwards `CLAUDE_CODE_MESSAGING_TOKEN` with the socket path.
 - **Directory trust for worktrees:** each new worktree is a new directory, so Codex would show its
   trust dialog every time. `-c 'projects={"<worktree>"={trust_level="trusted"}}'` skips it
   **[verified]**. ptyro passes this only when the user has trusted that project in Codex already
-  (main checkout `trust_level = "trusted"` in the profile's config) or set
-  `agents.codex.trust_worktrees = true`. Trusting loads the repo's `.codex/` config and hooks, so it
-  stays the user's decision.
+  (main checkout `trust_level = "trusted"` in the profile's config) **and** set
+  `agents.codex.trust_worktrees = true` (off by default). Trusting loads the repo's `.codex/` config
+  and hooks, so it stays the user's decision.
 - **Startup interstitials:** the update prompt ("Update available! … 1. Update now / 2. Skip")
   appears before the trust dialog and swallows early keystrokes. Prompt delivery must wait for the
   real input box (`› ` prompt line) or a `SessionStart` hook, never a fixed delay.
-  `check_for_update_on_startup = false` via `-c` is the likely fix **[unverified]**.
+  (Codex's own setting `check_for_update_on_startup = false` may turn it off **[unverified]**;
+  ptyro doesn't pass it.)
 - **Conversation id:** cannot be pre-assigned; learned from `SessionStart.session_id` **[verified:
   present, UUIDv7-style, plus `transcript_path`]**, `notify` `thread-id`, or `thread.started` in exec
   mode. Fixtures: `crates/ptyro-agents/tests/fixtures/codex-0.143.0/hooks/`, and
@@ -2256,20 +1776,20 @@ The relay also forwards `CLAUDE_CODE_MESSAGING_TOKEN` with the socket path.
   runs a side one only for usage limits (§9.7). Structured sessions, which drove it, were removed
   2026-12-08.
 
-**[built M4]** As designed. One `-c hooks.<Event>` per event in `SessionStart`,
+**[built M4]** One `-c hooks.<Event>` per event in `SessionStart`,
 `UserPromptSubmit`, `PreToolUse`, `PermissionRequest`, `PostToolUse`, `Stop`, `Interrupt` and
 `SubagentStart/Stop`, plus a matching `hooks.state` with trust hashes golden-tested against the
-0.143.0 and 0.164.0 fixtures, and a `notify` that chains the user's own. **[fixed 2026-10-23]**
-Before, `Interrupt` was hashed with 600 s; 0.164 resolves it to 1 s, so every Codex session
-stopped on "hooks need review" and, skipped, ran no hooks: no task, no reply, status from the
-title alone.
-- `projects={…trusted}` is passed for a worktree only when the project's main checkout is trusted
-  in that Codex home, or `trust_worktrees = true`.
+0.143.0 and 0.164.0 fixtures, and a `notify` that chains the user's own. A wrong hash is costly:
+hashing `Interrupt` with 600 s, which 0.164 resolves to 1 s, stopped every Codex session on "hooks
+need review" and, skipped, ran no hooks: no task, no reply, status from the title alone.
+- `SessionStart` and `Interrupt` → idle; `update_plan` calls → the session's steps. The knowledge
+  base's tools come through `-c mcp_servers.ptyro.…` (§25.9).
 - `on_title` reads the braille spinner (working). `on_screen` recognises the update prompt, the
   trust dialog and "hooks need review" (which also logs a doctor warning). `ready()` is the `›`
   input line.
-- Answers: `y` / `a` / Esc. Stop: Esc, then `/quit`. The conversation id is learned from
-  `SessionStart`.
+- Answers: `y`, `a` (0.166 has `p` for "don't ask again" instead: read off the screen), Esc; the
+  trust question takes Enter and Esc. Stop: Esc if working, then `/quit`. The conversation id is
+  learned from `SessionStart`.
 - **[unverified]** `PermissionRequest`'s payload is still uncaptured, so its mapping follows the
   docs and the fake agent. `Stop` and `notify` are captured (0.164.0, and 0.167.1 by `make
   verify-kb`: `crates/ptyro-agents/tests/fixtures/codex-0.167.1/hooks/`, §20.2); the trust hashes
@@ -2277,11 +1797,10 @@ title alone.
 
 ### 8.5 Gemini CLI **[built M4, removed 2026-11-17]**
 
-Removed on 2026-11-17 (the pare-down): ptyro keeps the agents in use, Claude Code, Codex and
-OpenCode, and a fourth built-in (its extension, `GEMINI_CLI_HOME`, its ACP flags and chat policy)
-was much to carry for none. An `[agents.gemini]` with its own `command` still runs, as a generic agent (§8.7); one
-that names the built-in still loads, and starting it, or `ptyro doctor`, says it was removed and
-how to fix it (§8.6d). What was learned about Gemini CLI stays in §20.3 and §20.8.
+Removed on 2026-11-17: ptyro keeps the agents in use, and this one was much to carry for none. An
+`[agents.gemini]` with its own `command` still runs, as a generic agent (§8.7); one that names the
+built-in still loads, and starting it, or `ptyro doctor`, says it was removed and how to fix it
+(§8.6d). What was learned about Gemini CLI stays in §20.3 and §20.8.
 
 ### 8.6 OpenCode **[from docs/source; not yet installed locally]**
 
@@ -2291,8 +1810,6 @@ how to fix it (§8.6d). What was learned about Gemini CLI stays in §20.3 and §
   `session.error`.
 - **Conversation id:** server-assigned (`ses_…`), learned from events.
 - **Resume:** `opencode --session <id>` (or `-c`).
-- **Server:** `opencode serve` + HTTP API (`POST /session/:id/prompt_async`,
-  `/permissions/:id`); structured sessions drove it until they were removed on 2026-12-08.
 
 **[built M4, not run against a real OpenCode yet]** Launch adds `--port <free
 port> --hostname 127.0.0.1` and `OPENCODE_SERVER_PASSWORD=<random>`. The daemon follows `GET
@@ -2300,7 +1817,8 @@ port> --hostname 127.0.0.1` and `OPENCODE_SERVER_PASSWORD=<random>`. The daemon 
 - `session.status` busy/retry/idle → working/working/idle;
 - `permission.asked`/`updated` → blocked, remembering the permission id;
 - `permission.replied` → working;
-- `session.error` → errored.
+- `session.error` → errored;
+- `session.idle` → idle and the turn's end.
 
 `ptyro answer` posts `once`/`always`/`reject` to `/session/:id/permissions/:permissionID`. The
 fake agent's `--as opencode` serves this API for the tests.
@@ -2407,7 +1925,6 @@ has the raw `model`); the web shows it in a session's card, its header pill and 
 A default agent (`[agents] default`) or `[agents.X] adapter` that names `gemini`
 still loads. Starting it fails with "Gemini CLI (gemini) is no longer built into
 ptyro (removed 2026-11-17): use claude, codex, agy or opencode, or give [agents.gemini] a command …".
-(`antigravity` was one too until 2026-12-08: it is `agy` again, §8.6b.)
 `ptyro doctor` reports each with its fix (`ptyro config set agents.default <a kept agent>`,
 `ptyro config rm agents gemini --yes`, `ptyro config unset
 agents.X.adapter`; a `chat.agent` goes with the retired `[chat]`, §13.8), which the TUI's health view runs on ⏎ and the web's Health page applies.
@@ -2481,13 +1998,14 @@ runs), so a restart integrates afresh:
 - `generic`: any user-defined agent command. Status from OSC 7501 (if the program speaks it),
   OSC 9 notifications, BEL, and the activity heuristic (§9.3).
 
-**[built M4]** `shell` sessions get working/idle from OSC 133 (C → working; D → idle with the exit code). OSC 133 A also ends any 7501 working/blocked records. For
-`generic`, OSC 7501 from any program is trusted like any other emitter. 7501 `done` maps to
-`Done` (task complete), not `Idle`, because `done_means_idle` is false for generic tools.
+`shell` sessions get working/idle from OSC 133 (C → working; D → idle with the exit code). OSC 133 A
+also ends any 7501 working/blocked records. For `generic`, OSC 7501 from any program is trusted like
+any other emitter. 7501 `done` maps to `Done` (task complete), not `Idle`, because `done_means_idle`
+is false for generic tools.
 
 **[built UX1.4] An agent started by hand in a shell session.** Once a second, a live `shell`
 session's foreground process is matched against the agents (a configured agent's command, else
-a built-in's program: `claude`, `codex`, `opencode`). While one is in the foreground:
+a built-in's program: `claude`, `codex`, `agy`, `opencode`). While one is in the foreground:
 - `SessionInfo.inner_agent` names its adapter, and the TUI reads `zsh › claude ◌`, with a detail
   line `claude by hand, status off its screen`; the session isn't renamed.
 - What the shell said no longer holds (OSC 133 `C` was one long "working"): the engine forgets
@@ -2500,8 +2018,8 @@ a built-in's program: `claude`, `codex`, `opencode`). While one is in the foregr
   OSC 7501) still wins.
 - Once it exits, the engine forgets again, and the shell's own marks take over.
 
-**Adopt** (`ptyro adopt`, the TUI's `A`) was removed 2026-11-17: the owner declined a shell
-wrapper that would manage a hand-started agent, so it keeps its screen-read status.
+A hand-started agent is never taken over: the owner declined a shell wrapper that would manage one
+(`ptyro adopt` was removed 2026-11-17), so it keeps its screen-read status.
 
 ---
 
@@ -2511,16 +2029,21 @@ wrapper that would manage a hand-started agent, so it keeps its screen-read stat
 
 ```rust
 enum AgentStatus {
-    Unknown,                         // no signal yet / adapter has none
-    Starting,                        // spawned, not yet ready for input
-    Working { activity: Option<String> },        // "Bash: cargo test", "Editing src/x.rs"
-    Blocked { kind: BlockKind, detail: Option<String> }, // permission | question | auth | error-prompt
-    Idle,                            // turn finished, waiting for the next prompt
-    Done,                            // task reported complete (OSC 7501 done from a non-agent)
-    Errored { reason: ErrorReason, detail: Option<String> }, // rate_limit, auth, overloaded, ...
+    Unknown,   // no signal yet / adapter has none
+    Starting,  // spawned, not yet ready for input
+    Working,
+    Blocked,   // waiting on you
+    Idle,      // turn finished, waiting for the next prompt
+    Done,      // task reported complete (OSC 7501 done from a non-agent)
+    Errored,
 }
-struct StatusRecord { status: AgentStatus, confidence: Confidence /* high|medium|low */,
-                      source: SignalSource, since: Timestamp, progress: Option<u8> }
+struct StatusRecord {
+    status: AgentStatus,
+    kind: Option<String>,     // blocked: permission | question | auth; errored: rate_limit, overloaded, …
+    detail: Option<String>,   // "Bash: cargo test"
+    confidence: Confidence,   // high | medium | low
+    source: SignalSource, since_ms: u64, progress: Option<u8>,
+}
 ```
 
 Process state (§7.3) dominates: when the process exits, status is cleared.
@@ -2533,7 +2056,7 @@ Process state (§7.3) dominates: when the process exits, status is cleared.
 | 2 | Hooks (authoritative, carry conversation id) | high | Claude `PermissionRequest`, `Stop`, `StopFailure`; Codex `PermissionRequest`, `Stop`; OpenCode SSE |
 | 3 | OSC 7501 | high | Claude `state=blocked:kind=permission` |
 | 4 | Title parsing | medium | Codex spinner title |
-| 5 | Notifications (OSC 9/777/BEL) | low→medium | "waiting for input" |
+| 5 | Notifications (OSC 9/777/99) | low | "waiting for input" |
 | 6 | Activity heuristic | low | output in last 2 s ⇒ "active?"; quiet for 30 s after activity ⇒ "quiet" |
 
 Fusion rules:
@@ -2545,21 +2068,21 @@ Fusion rules:
 - Lower-confidence sources (4–6) only apply when no high-confidence source has spoken for
   `stale_after` (default 5 min), so a missed hook can't freeze the state forever.
 - `UserPromptSubmit`/`working` clears `Blocked` and `Idle`.
-- Every transition is persisted (`session_events`, §14.2) — powers timelines, metrics, and debugging
+- Every transition is persisted (`session_event`, §14.2) — powers timelines, metrics, and debugging
   of adapters ("why did it say blocked?" → `ptyro status --explain`).
 - Heuristic-only sessions show their status with a visible low-confidence marker (e.g. `◌`), never
   pretend certainty. **[decided]**
 
 ### 9.3 Activity heuristic (fallback only)
 
-Counts bytes written to the PTY by the child per 250 ms bucket, ignoring cursor-blink-only and
-spinner-only redraws (rows whose text didn't change). Derives `active` / `quiet`; never `blocked`.
+Once a second: output in the last 2 s reads as working, 30 s of quiet after a working it guessed
+itself as idle; never `blocked`. Only a read of 64 bytes or more that changed the screen counts as
+output, so a blinking cursor or a spinner's frame doesn't.
 
 ### 9.3b Turns **[built 2026-10-23]**
 
 A turn is what the agent did between a prompt and its answer. Its end runs the turn-end work:
-`turns` + 1 and the checkpoint (§15.6). (The `after_turn` script and the summary were removed
-2026-11-17.)
+`turns` + 1 and the checkpoint (§15.6).
 - **Agents with a turn-end signal** (every built-in adapter whose hooks are on): the turn ends at
   the agent's own end, `Signal::TurnEnd` (Claude's and Codex's `Stop`, Codex's `notify`,
   OpenCode's `session.idle`, OSC 7501 `done`). It counts once, and only if the session has worked since the
@@ -2567,19 +2090,18 @@ A turn is what the agent did between a prompt and its answer. Its end runs the t
   `done`) is one turn. Start-up noise is none: the output heuristic, or an agent's own
   "working" while it loads, followed by `SessionStart`'s idle. An end that arrives while the
   status still says working (OSC 7501 `done` before Claude's Stop hook has decided) counts when
-  the status moves to idle, so a Stop hook that bounces the turn keeps it open. A turn you
-  interrupt has no end and runs on into the next one.
+  the status moves to idle, so a Stop hook of the user's own that bounces the turn keeps it open. A
+  turn you interrupt has no end and runs on into the next one.
 - **Everything else** (a generic program, a shell, an agent with `hooks = false`): every
   working → idle or done is a turn, as before.
 
-Before this rule, every working → idle counted. A Codex 0.164 session counted three turns for
-its first prompt.
+Counting every working → idle instead gave a Codex 0.164 session three turns for its first prompt.
 
 ### 9.4 Attention
 
 - A session gains **attention** when it transitions to `Blocked`, `Idle` (after `Working` for
   ≥ `min_work` = 10 s), `Errored`, `Done`, or `Exited`, **unless** it is currently displayed in the
-  focused pane of any controller client.
+  focused pane of a client whose terminal has focus.
 - Cleared when the session is focused, or via `ClearAttention`.
 - Ordering for "jump to next attention": `Blocked` > `Errored` > `Done` > `Idle` > `Exited`, oldest
   first within a class.
@@ -2588,12 +2110,12 @@ its first prompt.
 
 - Every attention-raising transition and every OSC 9/777/99 message from a child sets the
   session's **attention** (§9.4), which its row shows until you look, and goes to the notifier.
-  Nothing keeps a history of them: the inbox (a list of what wanted you) was removed on
-  2026-11-17, because "needs you" lives on session rows and in notifications.
-- Delivery channels (per category, configurable, with per-project and per-session mute and quiet
-  hours): bell, OSC 9 / OSC 777 to the controlling client's outer terminal
-  (wrapped in tmux DCS passthrough when the client runs inside tmux), native desktop notification
-  (`notify-rust`, optional feature), and later push to paired phones (§16).
+  Nothing keeps a history of them (the inbox was removed on 2026-11-17): "needs you" lives on
+  session rows and in notifications.
+- Delivery channels (configurable, with quiet hours and a mute per session, project or
+  workspace): bell, OSC 9 / OSC 777 to the controlling client's outer terminal
+  (wrapped in tmux DCS passthrough when the client runs inside tmux), native desktop notification,
+  sinks (ntfy, Slack, …; §9.7), and push to paired phones (§16).
 - Messages carry real context: `brisk-rook (myrepo) wants permission: Bash(npm install)` rather than
   "waiting for input".
 - Rate limit: coalesce per session per 10 s.
@@ -2601,11 +2123,10 @@ its first prompt.
 
 ### 9.6 Workspace-scoped attention **[decided]**
 
-Every session has a **home workspace**: the one it was created from in the TUI. For CLI spawns it is
-`--workspace`, else the only workspace containing its project, else the controlling TUI's current
-workspace, else `main`.
+Every session has a **home workspace**: the one asked for (the TUI and the web say the one shown,
+the CLI `--workspace`), else the first workspace listing its project, else `main`.
 
-- Per workspace, `notify = "all" | "badge" | "mute"`, plus optional `quiet_hours`:
+- Per workspace, `notify = "all" | "badge" | "mute"`:
   - `all`: the channels of §9.5;
   - `badge`: the row and a status-bar counter only; no bell, OSC, desktop or push,
     except kinds listed in `breakthrough` (default `["blocked"]`, since a blocked agent is wasting
@@ -2654,21 +2175,19 @@ conformance`):
 - **Effective status** is the most urgent record (blocked > error > working > done > idle; the
   newest among equals). Child records become `+N` child rows.
 - OSC 21337 (iTerm2's foreign status) is accepted at low confidence. `AgentStatus::parse`
-  also maps tuios's and herdr's state names (`needs_input`, `errored`, `busy`, …). (`ptyro
-  report`, which took them from a program in a session, was removed 2026-11-17: a program speaks
-  OSC 7501.)
+  also maps tuios's and herdr's state names (`needs_input`, `errored`, `busy`, …).
 
-**Attention** (§9.4) as specified, plus:
+**Attention** (§9.4), in detail:
 - A session is *watched* only in a focused pane of a client whose outer terminal has focus.
   Switching away from the terminal lets a blocked agent notify.
 - `Idle` raises attention only after a *reliable* `Working` (confidence above low) that lasted
   `min_work`, so a heuristic blip never pings.
 - Attention clears on focus, on `Working`,
   and on `ptyro answer`. `Working` clears only what is about the agent's own state (blocked,
-  errored, done, idle, exited); a notification (a reviewer's question) stays until you look [fixed 2026-11-01: typing a review comment into the agent used to wipe
-  the question raised in the same poll].
+  errored, done, idle, exited); a notification (a reviewer's question) stays until you look: typing
+  something else into the agent mustn't wipe a question raised in the same moment.
 - A new attention less urgent than one still pending leaves the session's attention as it is, but
-  still goes to the notifier [fixed 2026-11-01: it used to be dropped].
+  still goes to the notifier.
 - Prompt delivery that gave up raises a `notification` attention.
 
 **Notifier** (`notifier.rs`):
@@ -2699,16 +2218,13 @@ conformance`):
   the cost.
 - **Codex:** opt-in (`[agents.codex] usage = true`). A side `codex app-server` per Codex home
   answers `account/rateLimits/read` and pushes `account/rateLimits/updated`.
+- **Antigravity:** `agy usage --json`, on unless `[agents.agy] usage = false` (§8.6b).
 - A `StopFailure(rate_limit)` marks the profile rate-limited until the window resets.
 - Shown per profile in the sidebar title, the status bar and `ptyro usage`; `ptyro usage` adds
   `ccusage` daily totals when it's installed.
 
-**`after_turn`:** removed 2026-11-17 (the pare-down); an agent's own hooks can run a step after
-each turn. `[scripts] after_turn` and `[agents.<name>] after_turn` are retired keys
-(§13.8).
-
-**Workspace scope** (§9.6) is implemented: `notify`, `breakthrough`, the `attention.scope`
-modes and other-workspace badges.
+ptyro runs no step of its own after a turn (`after_turn` is a retired key, §13.8): an agent's own
+hooks can.
 
 ---
 
@@ -2718,9 +2234,8 @@ modes and other-workspace badges.
 
 - `ptyro project add [path]` registers the git repo containing `path` (default cwd); stores its main
   checkout path, default branch (from `origin/HEAD`, else `main`/`master`), remotes.
-- Projects may be added to workspaces; adding from inside the TUI uses a fuzzy directory picker
-  seeded from `~/src`, `~/dev`, `~/code`, `~/projects` and configured `discover_roots` (scan depth
-  3, `.git` detection, cached).
+- Projects may be added to workspaces; adding from inside the TUI uses a fuzzy picker of the
+  repositories found under `[discover] roots` (default `~/src`, `~/dev`, `~/code`, `~/projects`).
 
 **[built 2026-12-14, KB6.3; protocol 1.69] §10.1a `ptyro project clone OWNER/REPO|URL [--into DIR]
 [-w WORKSPACE] [--pin PROFILE | --no-pin] [--dry-run]`** (`ProjectClone`; `plan: true` answers `ClonePlan
@@ -2779,9 +2294,9 @@ modes and other-workspace badges.
   `autoreg:declined`), and adding it by hand lifts that. `ProjectRemove{release: true}` (the
   TUI's undo, `project rm --release`, every client's "Let them go") lets the project's running sessions go first, instead of refusing; they keep
   running outside any project. Clients hear `ProjectAutoAdded{info, workspace, notes}`.
-  `[discover] auto_register = false` turns it off. **[proposed SH, §23.2]** A loose session (one in
-  a workspace's SHELLS) is never moved: its repository may be registered, the shell stays put. `project add` without `--workspace` uses the
-  workspace the TUI showed last.
+  `[discover] auto_register = false` turns it off. A loose session (one in
+  a workspace's SHELLS, §23.2) is never moved: its repository may be registered, the shell stays
+  put. `project add` without `--workspace` uses the workspace the TUI showed last.
 - **[built UX3.10, 2026-11-19] A repository that moved.** `ptyro project move P PATH` (alias
   `relocate`; the TUI's `project.move`, the web's ⋯ → Move…; protocol 1.53 `ProjectMove`) points
   a project at where its repository is now (`crates/ptyro-daemon/src/moves.rs`). It keeps its id,
@@ -2858,7 +2373,7 @@ modes and other-workspace badges.
 - Discovery walks `[discover] roots` (depth 3). It stops at repositories and skips hidden dirs,
   `node_modules`, `target`, `vendor` and `venv`, and caches the result for an hour in kv
   `discover:cache`. The first run (`setup`) and the TUI's and web's project pickers (the palette's
-  `project.add`) use it. (The CLI's `project discover` was removed 2026-11-17.)
+  `project.add`) use it.
 
 ### 10.2 Worktree layout **[decided]**
 
@@ -2885,13 +2400,21 @@ is taken (a renamed worktree's, or one left behind), it gets the next free one: 
 ### 10.3 WorktreeSpec and creation
 
 ```rust
-struct WorktreeSpec {
-    project: ProjectAddr,
-    name: Option<String>,         // default: friendly random name
-    branch: Option<String>,       // default: template, `{name}` (was "ptyro/{name}" before v0.0.13)
-    base: Option<String>,         // default: project base (origin/<default>), fetched first
-    from: Option<WorktreeSource>, // ExistingBranch(b) | PullRequest(n) | Issue(url) | Commit(sha)
-    setup: SetupMode,             // run | skip | inherit (from project config)
+struct WorktreeSpec {             // every field but `project` may be left out
+    project: String,              // an address
+    name: Option<String>,         // default: from the title or prompt, else a friendly random name
+    branch: Option<String>,       // default: the template, `{name}`
+    existing: bool,               // check out `branch` instead of creating it
+    pr: Option<u32>,              // …or GitHub pull request N
+    issue: Option<String>,        // branch and first prompt from a GitHub issue
+    base: Option<String>,         // default: the project's base (origin/<default>), fetched first
+    fetch: Option<bool>,          // None: as `worktrees.fetch` says
+    setup: bool,                  // run the setup script, when trusted
+    trust: Option<String>,        // the scripts fingerprint the user just approved
+    agent: Option<String>,        // start this agent in it, per `start_agents`
+    prompt: Option<String>, draft: bool, title: Option<String>, private: Option<bool>,
+    profile: Option<String>, override_pin: bool, confirmed: bool,
+    workspace: Option<String>, size: Option<TermSize>, env: BTreeMap<String, String>,
 }
 ```
 
@@ -2907,20 +2430,15 @@ Creation steps (async; progress streamed as events; each step retryable):
 
 Step 2's add, and every `worktree remove` and `prune`, take turns per repository (keyed by its
 common dir; 2026-10-31). git writes a new worktree's `worktrees/<name>/commondir` in two steps
-while a concurrent add reads every registered worktree, so a fan-out's parallel adds failed now
+while a concurrent add reads every registered worktree, so parallel adds failed now
 and then with "failed to read .git/worktrees/<name>/commondir" (seen in CI on Linux).
 
-~~**On Windows (WIN8):** `core.longpaths`, the long-path and Dev Drive findings~~ [removed
-2026-11-18 with the native Windows build; a WSL daemon's worktrees live on ext4 and never needed
-them].
-
-Branch-name templates: `{name}`, `{user}`, `{date}`, `{issue}`, `{slug}`. Renaming a branch
-(`wt rename-branch`, `[worktrees] auto_rename_branch`) was removed 2026-11-17: a branch is
-renamed with git.
+Branch-name templates: `{name}`, `{user}`, `{date}`, `{issue}`, `{slug}`. ptyro never renames a
+branch: that is done with git.
 
 **[built UX1.10] Where work comes from.**
-- **Taking the main checkout's changes** (`--take-changes`): removed 2026-11-17; commit or stash
-  them and start the worktree from that.
+- A worktree never takes the main checkout's uncommitted changes: commit or stash them and start
+  the worktree from that.
 - **`Branches{project}`**: local branches without a worktree, newest first, then the main
   remote's without a local one: the wizard's "+ on an existing branch…".
 - The task box and the wizard's "+ from a PR or an issue…" take a GitHub PR or issue URL, or
@@ -2945,7 +2463,7 @@ renamed with git.
 - **`.worktreeinclude`** at repo root, gitignore syntax: a file is copied iff it matches **and** is
   git-ignored (compatible with Claude Code / Conductor semantics).
 - Project config `worktree.copy = [...]` (globs) and `worktree.share = [...]` for heavy directories
-  (`node_modules`, `.venv`, `target`): CoW clone (`reflink-copy`; APFS clonefile, btrfs/xfs reflink)
+  (`node_modules`, `.venv`, `target`): a copy-on-write clone (APFS clonefile, btrfs/xfs reflink)
   with fallback to `symlink` or `copy` per `worktree.share_mode`. Default `share = []` — sharing
   breaks isolation when agents add dependencies, so it is opt-in.
 
@@ -2963,14 +2481,12 @@ renamed with git.
   `.git/info/exclude`. A symlinked `node_modules` is a *file* to git, which `node_modules/` doesn't
   match, so without this every removal would see "untracked work".
 
-**[built UX1.11, removed 2026-11-17] Setup suggestions** (`project suggest`, the first-worktree
-offer): removed; a project's setup script and `[worktree] copy` are the user's to write.
+ptyro suggests no setup: a project's setup script and `[worktree] copy` are the user's to write.
 
 ### 10.5 Lifecycle scripts and trust **[decided]**
 
 Scripts are defined in the project config (§13.3): `setup` and `run.<name>` (named run scripts
-with `default`). The `archive` (before removal) and `after_turn` (after each agent turn) scripts
-were removed 2026-11-17; their keys are retired (§13.8).
+with `default`). `archive` and `after_turn` are retired keys (§13.8).
 
 - Run via `$SHELL -c` in the worktree, in their own PTY session (kind `script`), own process group,
   with the env of §10.6. **[built WIN6]** In the shell they're written for, `[scripts] shell =
@@ -2986,8 +2502,7 @@ were removed 2026-11-17; their keys are retired (§13.8).
   shell) named by a project's scripts with Windows (CRLF) line endings is a `doctor` finding
   (`scripts <project>`, every platform: bash reads the `\r` as part of each command). The finding
   says how to fix it by hand: save the files with LF (`perl -pi -e 's/\r$//' FILES`) and add a
-  `*.sh text eol=lf` line to `.gitattributes`. (The command that rewrote them, `project
-  line-endings`, protocol 1.28, was removed 2026-11-17.)
+  `*.sh text eol=lf` line to `.gitattributes`.
 - **Trust:** scripts come from the repository and are arbitrary code. Before the first run — and
   after any change — ptyro shows the exact script text and asks to trust it. Trust is recorded as a
   SHA-256 fingerprint of the canonicalized `[scripts]` table per project. `ptyro project trust`.
@@ -3036,20 +2551,20 @@ were removed 2026-11-17; their keys are retired (§13.8).
 - **Mappings** (the formats themselves are in §20.7):
   - Conductor: `setup`/`run` (a string or `[scripts.run.<id>]` with `args` and
     `options.cwd`); `nonconcurrent` → `exclusive`; `[environment_variables]` are exported first.
-    Its `archive` script is not used (since 2026-11-17), and the notes say so.
+    Its `archive` script is not used, and the notes say so.
   - Superset: array entries become one line each after `set -e`; the local layer's
     `{before, after}` wrap; a missing key falls back to `.superset/<key>.sh`. Its teardown is not
-    used (since 2026-11-17), and the notes say so.
+    used, and the notes say so.
   - Codex: `[setup] script` with a `[setup.<platform>]` override, `[[actions]]` as run scripts
-    (`Run` is the default). `[cleanup]` is not used (since 2026-11-17), and the notes say so.
-  - Claude Desktop: each configuration is a run script, run as written (since 2026-11-17 there
-    is no `PORT` rewrite). A `port` is noted: worktrees running it at once collide.
+    (`Run` is the default). `[cleanup]` is not used, and the notes say so.
+  - Claude Desktop: each configuration is a run script, run as written (its
+    `PORT` isn't rewritten). A `port` is noted: worktrees running it at once collide.
   - Cursor: `install` is setup; `start` and each of `terminals[]` are run scripts.
   - Copilot: the `copilot-setup-steps` job's `run:` steps become setup. `uses:` steps and steps
     with `${{ }}` expressions are skipped and noted.
 - **Environment aliases:** scripts from a tool get that tool's variables:
-  - `CONDUCTOR_ROOT_PATH/WORKSPACE_PATH/WORKSPACE_NAME/DEFAULT_BRANCH/IS_LOCAL` (`CONDUCTOR_PORT`
-    removed 2026-11-17);
+  - `CONDUCTOR_ROOT_PATH/WORKSPACE_PATH/WORKSPACE_NAME/DEFAULT_BRANCH/IS_LOCAL` (no
+    `CONDUCTOR_PORT`, §10.7);
   - `SUPERSET_ROOT_PATH/WORKSPACE_PATH/WORKSPACE_NAME`;
   - `CODEX_SOURCE_TREE_PATH`, `CODEX_WORKTREE_PATH`.
 - **Opt-out:** `[project] import = false` turns all of it off.
@@ -3087,12 +2602,12 @@ and `ui.show_ports` are retired keys (§13.8).
 
 `ptyro wt rm <wt>`:
 
-1. Refuse if any session is running in it (unless `--stop-sessions`). **[proposed SH, §23.8]** "In it"
+1. Refuse if any session is running in it (unless `--stop-sessions`). "In it" (§23.8)
    includes a loose session (SHELLS) whose live directory is inside the worktree.
 2. Compute state: uncommitted changes, untracked non-ignored files, commits not on any remote,
    stashes. If any: **refuse** with a precise report, unless `--force` *and* interactive confirmation
    (or `--force --yes` in scripts).
-3. `git worktree unlock`, `git worktree remove`. (An `archive` script ran first until 2026-11-17.)
+3. `git worktree unlock`, `git worktree remove`.
 4. Branch: deleted only if fully merged into base or pushed and identical to its remote; otherwise
    kept and reported ("kept branch brisk-rook: 3 unpushed commits").
 5. Mark worktree `removed` in DB (history kept).
@@ -3113,12 +2628,11 @@ branches, no sessions for N days.
 - **A missing directory** is just forgotten (`git worktree prune`).
 - **gc** reports directories that are gone, branches merged into the base, and worktrees without
   sessions for `worktrees.stale_days` (default 14). It asks before each removal and never forces.
-- **[changed 2026-10-30] gc, measured and kept:**
+- **gc, measured and kept:**
   - *Merged* means the branch moved from where its reflog says it was made and its tip is in
-    the base. The old test asked for commits outside the base that were also in it, so it never
-    fired. (A merged PR and an integrate counted too, until both were removed on 2026-11-17.)
+    the base. (Asking for commits outside the base that are also in it never fires.)
   - A **locked** worktree (sessions run in it) is left out unless its directory is gone. Keeping
-    one leaves it as it is (locking one by hand was removed 2026-11-17).
+    one leaves it as it is.
   - `GcEntry::bytes` (`bytes_partial`: it stopped early, "≥") is what the directory takes on disk:
     allocated blocks, links not followed, build output included, each walk stopping after 3 s,
     side by side, cached for 30 min (`Daemon::gc_sizes`, only for worktrees still stale).
@@ -3134,38 +2648,34 @@ branches, no sessions for N days.
   `C-k` keeps the one under the cursor (the list goes on without it); the web's clean-up offers
   Remove…, Keep it and Open.
 - **[built 2026-11-19] Squash-merged** (protocol 1.51): a pull request's "Squash and merge" (or a
-  rebase) never makes the branch an ancestor of the base, so after the PR poller went (2026-11-17)
-  gc missed them for `stale_days`. Now a branch with commits of its own whose merge into the base
-  would change nothing (`Git::changes_in`: `git merge-tree --write-tree BASE TIP` gives the base's
-  own tree; git 2.38+, else no) is "branch squash-merged into BASE". Against the base as this
-  repository last fetched it (every `wt new` fetches it; gc fetches nothing). **Unpushed** in
-  `wt rm` follows: commits on no remote whose changes are in the base lose nothing (GitHub deletes
-  a merged PR's branch, and a pruning fetch then leaves them on no remote), so they don't refuse
-  a removal. Uncommitted and untracked work still does. The branch itself stays (rule 4).
+  rebase) never makes the branch an ancestor of the base. So a branch with commits of its own whose
+  merge into the base would change nothing (`Git::changes_in`: `git merge-tree --write-tree BASE
+  TIP` gives the base's own tree; git 2.38+, else no) is "branch squash-merged into BASE". Against
+  the base as this repository last fetched it (every `wt new` fetches it; gc fetches nothing).
+  **Unpushed** in `wt rm` follows: commits on no remote whose changes are in the base lose nothing
+  (GitHub deletes a merged PR's branch, and a pruning fetch then leaves them on no remote), so they
+  don't refuse a removal. Uncommitted and untracked work still does. The branch itself stays (rule
+  4).
 - **[built 2026-11-19] Keep it** (protocol 1.51, `Request::GcKeep{worktree}` → `Notes`, full
-  scope): "Keep it" was a toast that kept nothing, so the same worktrees came back on every visit
-  and Health kept warning. Now the daemon remembers (`kept.rs`, kv `gc_kept`: worktree id →
-  `{at_ms, tip}`; a removed worktree's goes with it): gc counts a kept worktree as unused only
-  `stale_days` after it was kept, and as merged only once its branch's tip is no longer the one
-  kept. A directory that is gone is always reported. The main checkout is refused ("never cleaned
-  up"). Every client: `ptyro gc --keep-wt WT` (repeatable) and `k` when gc asks; the TUI's `C-k`
-  in the clean-up list (then the health badge looks again); the web's Keep it (`worktree.keep`).
+  scope), so the same worktrees don't come back on every visit. The daemon remembers (`kept.rs`, kv
+  `gc_kept`: worktree id → `{at_ms, tip}`; a removed worktree's goes with it): gc counts a kept
+  worktree as unused only `stale_days` after it was kept, and as merged only once its branch's tip
+  is no longer the one kept. A directory that is gone is always reported. The main checkout is
+  refused ("never cleaned up"). Every client: `ptyro gc --keep-wt WT` (repeatable) and `k` when gc
+  asks; the TUI's `C-k` in the clean-up list (then the health badge looks again); the web's Keep it
+  (`worktree.keep`).
 
-**[built UX1.12, removed 2026-11-17] Archive and restore** (`wt archive`, `wt restore`,
-`wt archives`, `wt archive-rm`, `[worktrees] archive_purge_days`): removed; a worktree is removed,
-and work to keep is committed and pushed first. Archives made before are left alone (kv
+**Archive and restore** were removed 2026-11-17: a worktree is removed, and work to keep is
+committed and pushed first. Archives made before are left alone (kv
 `archive:list`, refs `refs/ptyro/archive/*`, `data/archive-extras/`): `ptyro doctor` lists them
 (`DaemonDoctor.left_behind`) with how to bring one back with git (`git -C REPO worktree add DIR
 BRANCH`, then `git -C DIR checkout SNAPSHOT -- .`).
-- **Finish** and **archive on merge**: removed 2026-11-17. ptyro makes and removes worktrees;
-  committing, pushing and merging are the user's, with git. `[worktrees] archive_on_merge` is a
-  retired key (§13.8).
+ptyro makes and removes worktrees; committing, pushing and merging are the user's, with git.
 
 ### 10.9 Repository status
 
 Per worktree, refreshed on `notify` file events (debounced 500 ms) and after every agent turn:
-branch, ahead/behind base and upstream, dirty file count, diffstat (+/−), last commit. (A PR's
-number and CI checks, through `gh`, were removed on 2026-11-17.)
+branch, ahead/behind base and upstream, dirty file count, diffstat (+/−), last commit.
 
 **[built M3]**
 - **Watching:** each worktree is watched recursively with `notify` (500 ms debounce; churn in
@@ -3211,11 +2721,11 @@ number and CI checks, through `gh`, were removed on 2026-11-17.)
 - **A vanished directory** turns the worktree `missing`; it goes back to `ready` when the
   directory returns.
 
-**[built M6, removed 2026-11-17] PRs and checks, the PR-event loop:** removed with the rest of
-pull requests, so ptyro stays out of the forge; `gh` is used only to start from an issue (and for a
-`--pr` worktree's title, best effort; §20.6b).
+Pull requests and their checks were removed on 2026-11-17, so ptyro stays out of the forge: `gh`
+is used only to start from an issue, for a `--pr` worktree's title (best effort; §20.6b), and to
+clone and read repositories (§10.1a, §25.6.6).
 
-### 10.10 Profiles: one identity per workspace **[decided 2026-10-20: concept · details proposed]**
+### 10.10 Profiles: one identity per workspace **[decided 2026-10-20]**
 
 Owner requirement: **several accounts (e.g. work and personal Claude subscriptions) used side by
 side, and never crossed.** A **profile** is a named identity bundle defined in user config. Every
@@ -3228,9 +2738,10 @@ difference.
 
 | Concern | Mechanism | Status |
 |---|---|---|
-| Claude account, settings, transcripts | `CLAUDE_CONFIG_DIR=<dir>` | variable present in the 2.1.304 binary; macOS Keychain separation is spike M0.10 |
+| Claude account, settings, transcripts | `CLAUDE_CONFIG_DIR=<dir>` | variable present in the 2.1.304 binary; whether macOS Keychain entries are separate per dir is **[unverified]** (§20.1) |
 | Claude by token or key instead | `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`), `ANTHROPIC_API_KEY`, or `apiKeyHelper` in that dir's settings, supplied via `secrets` | variables present in the 2.1.304 binary |
-| Codex account, config, rollouts | `CODEX_HOME=<dir>` (`auth.json`, `config.toml`, `sessions/`); or `CODEX_API_KEY` / `OPENAI_API_KEY` | present in the 0.143.0 binary; keyring storage (`cli_auth_credentials_store`) is spike M0.10 |
+| Codex account, config, rollouts | `CODEX_HOME=<dir>` (`auth.json`, `config.toml`, `sessions/`); or `CODEX_API_KEY` / `OPENAI_API_KEY` | present in the 0.143.0 binary; Codex's keyring storage (`cli_auth_credentials_store`) not checked |
+| Antigravity | none: agy has one account per user, and nothing relocates it (§8.6b) | verified 1.5.26 |
 | OpenCode | `OPENCODE_CONFIG_DIR`, plus the auth file under `$XDG_DATA_HOME/opencode/` | unverified (not installed); spike once installed |
 | git identity | `GIT_AUTHOR_*` / `GIT_COMMITTER_*`, or a whole `GIT_CONFIG_GLOBAL=<file>` (signing key, `url.*.insteadOf`); `GIT_SSH_COMMAND="ssh -i <key> -o IdentitiesOnly=yes"` | git docs |
 | GitHub CLI (`--issue`) | `GH_CONFIG_DIR=<dir>`, or `GH_TOKEN` via `secrets` | gh docs |
@@ -3280,7 +2791,7 @@ spawn without a TTY counts as refuse unless `--yes`).
 
 **Resume is bound to the profile.** Conversations live inside the profile's dirs
 (`$CLAUDE_CONFIG_DIR/projects/…`, `$CODEX_HOME/sessions/…`), so a dormant session always resumes
-under the profile it started with. If that profile was deleted, the session goes `Failed` with an
+under the profile it started with. If that profile was deleted, resuming is refused with an
 explicit error. `ptyro profile rename` rewrites every reference.
 
 **Environment construction** at spawn (extends §5.1):
@@ -3339,7 +2850,7 @@ Off unless configured.
     git `includeIf "gitdir:…"` identities, which seed `match.paths` and `git` settings.
   - ptyro never edits rc files; aliases keep working outside ptyro.
 - `ptyro profile doctor [<name>]` checks each agent per profile: logged in (and as whom, where the
-  CLI exposes it; spike M0.10), where credentials are stored, the git identity, and `gh auth status`.
+  CLI exposes it), where credentials are stored, the git identity, and `gh auth status`.
   It also lists projects whose pin contradicts `match`.
 
 **Visibility:** each profile has a `label` and `color`. It appears in the workspace header, on the
@@ -3355,7 +2866,7 @@ or containers (backlog: sandbox per profile).
 
 **[built M3]**
 - **Schema.** `claude`, `codex`, `opencode` and `gh` each take a dir string or
-  `{ dir, api_key, token }` (`gemini` is a retired key since 2026-11-17, §13.8):
+  `{ dir, api_key, token }` (`gemini` is a retired key, §13.8):
   - `api_key` → `ANTHROPIC_API_KEY` (claude), `OPENAI_API_KEY` + `CODEX_API_KEY` (codex);
   - `token` → `CLAUDE_CODE_OAUTH_TOKEN` (claude), `GH_TOKEN` (gh).
 
