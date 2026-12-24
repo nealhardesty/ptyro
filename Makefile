@@ -24,7 +24,7 @@ WEB_STRICT ?= 1
 
 .DEFAULT_GOAL := help
 .PHONY: help rust-install build release install install-release daemon-upgrade test fmt fmt-check lint deny doc check ci clean tools \
-        run try headless smoke fixture snapshots proptest-deep fuzz-smoke fuzz check-macos web icons web-test web-e2e web-check ratchet ratchet-update catalog-fixtures lock-check msrv sbom installer-check dist-check brew-check bench criterion latency soak compat dist changelog homebrew-formula bump sandbox sandbox-clean verify-claude verify-kb verify-shells spike-kb spike-kb-comments bench-kb-redact bench-kb-offer kb-eval kb-eval-real spike-wsl test-wsl tui-parity parity reset site-serve
+        run try headless smoke fixture snapshots proptest-deep fuzz-smoke fuzz check-macos web icons web-test web-e2e web-check ratchet ratchet-update catalog-fixtures lock-check msrv sbom installer-check dist-check brew-check bench criterion latency soak compat dist changelog homebrew-formula bump sandbox sandbox-clean verify-claude verify-kb verify-shells spike-kb spike-kb-comments bench-kb-redact bench-kb-offer kb-eval kb-eval-real test-wsl tui-parity parity reset site-serve
 
 help: ## List targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -153,10 +153,6 @@ kb-eval: ## KB1.6: the knowledge base's golden set (SPEC §25.16): 300 made-up i
 
 kb-eval-real: ## KB1.6: the golden set with the real model (potion-base-8M) where it is already on this machine: PTYRO_KB_EVAL_MODEL=<folder> (default: ptyro's own data folder); it reports and downloads nothing, and says so when the model isn't there
 	PTYRO_KB_EVAL_MODEL="$${PTYRO_KB_EVAL_MODEL:-$${XDG_DATA_HOME:-$$HOME/.local/share}/ptyro/models/potion-base-8M}" $(CARGO) test -p ptyro-daemon --lib kb::golden::the_golden_set_with_the_real_model -- --exact --ignored --nocapture
-
-spike-wsl: build ## WIN0.1: does WSL keep the daemon alive after the last terminal closes? Run inside WSL2: ARGS="start [label]", then (an hour later) check, clean; none = status
-	scripts/spike-wsl.sh $(ARGS)
-
 
 test-wsl: ## CI's main job (make check) inside WSL2: run inside the distro, or on Windows (Git Bash) with DISTRO=… WSL_DIR=… (default ~/dev/ptyro)
 	DISTRO='$(DISTRO)' WSL_DIR='$(WSL_DIR)' sh scripts/test-wsl.sh
