@@ -4929,7 +4929,7 @@ Change sets (§15.5).
 bridges stdio to the remote daemon socket. The local TUI renders the remote sessions natively — no
 ports, no new auth, works through jump hosts. Latency-friendly because frames are state deltas.
 
-**[built M9]** `--remote` (or `PTYRO_REMOTE`) takes `[ssh://][user@]host[:port]`. It runs `ssh -T
+`--remote` (or `PTYRO_REMOTE`) takes `[ssh://][user@]host[:port]`. It runs `ssh -T
 -o BatchMode=yes -o ServerAliveInterval=15 [-p port] -- host "sh -c 'PATH=…common install
 dirs…:$PATH exec \"$0\" proxy' <bin>"`; `PTYRO_SSH` replaces the ssh command and
 `PTYRO_REMOTE_BIN` the remote binary (passed as `$0`, single-quoted, so nothing in it becomes
@@ -4938,14 +4938,9 @@ failed handshake reports ssh's last stderr lines. `ptyro proxy` connects to (or 
 local daemon and copies bytes both ways. Commands that read local files still read this
 machine's (docs/remote.md).
 
-~~**[built WIN11, 2026-11-05]** A Windows host over ssh~~ (cmd.exe or PowerShell running `ptyro
-proxy`, remembered in `<state>/ssh-windows-hosts`; `ptyro serve` natively) [removed 2026-11-18
-with the native Windows build: on Windows, ssh into the WSL distro where ptyro runs].
-
-~~**[built WIN3]** `--remote wsl://<distro>`~~ (Windows' `ptyro.exe` reaching the daemon in WSL
-through `wsl.exe`) [removed 2026-11-18 with the native Windows build: run ptyro inside WSL
-instead; a `--remote wsl://…`, or a `client.default_remote` naming one, is refused with that fix,
-and `doctor` unsets the setting after a backup].
+A `--remote wsl://…`, or a `client.default_remote` naming one (it went with the native Windows build,
+2026-11-18), is refused with the fix, run ptyro inside WSL; `doctor` unsets the setting after a
+backup. On Windows, ssh into the WSL distro where ptyro runs.
 - **Where the daemon is:** `--remote`, else `PTYRO_REMOTE`, else `[client] default_remote`.
   `local` there is this computer's own daemon.
 - **Open in:** for any remote client, "open in" (an editor,
@@ -4955,29 +4950,28 @@ and `doctor` unsets the setting after a backup].
 
 ### 16.3 WebSocket server
 
-`ptyro serve` exposes the protocol over WebSocket, always over HTTPS (**[built WEB1.7]**, below).
-**[changed ACC1, 2026-10-28] Two settings say where, and nothing else does.** `[remote] access`
+`ptyro serve` exposes the protocol over WebSocket, always over HTTPS (below).
+**Two settings say where, and nothing else does** (ACC1, 2026-10-28). `[remote] access`
 (`localhost` | `tailscale` | `open`, default `localhost`) says who can reach it; `[remote] port`
-(default 7091, 1024–65535) says on which port. They replace `listen`, `tailscale`, `local`,
-`insecure` and `trusted_proxy`: five settings that had to agree, where a contradictory pair
-(`tailscale` and `local`) made the server exit with an error only the log showed (the owner's
-bug report: "this is too dang confusing"). Principle of Obviousness (AGENTS.md): a person picks
+(default 7091, 1024–65535) says on which port. They replaced five settings that had to agree
+(`listen`, `tailscale`, `local`, `insecure`, `trusted_proxy`), where a contradictory pair made the
+server exit with an error only the log showed ("this is too dang confusing", the owner). Principle of Obviousness (AGENTS.md): a person picks
 from a dropdown of three words, each with a sentence; the combination that fails cannot be made. Auth: long random
 device tokens (`ptyro pair` prints a one-time code the device trades for one), stored hashed;
 revocable (`ptyro devices ls|revoke`).
 
-**[built M9]** `ptyro serve` is its own process (hyper + tokio-tungstenite), so the daemon stays a
+`ptyro serve` is its own process (hyper + tokio-tungstenite), so the daemon stays a
 local socket. With `[remote] serve = true` the daemon supervises it (backoff, `state/serve.log`,
-killed before a live upgrade, restarted by the next image). **[built H2.7]** At 5 MiB,
+killed before a live upgrade, restarted by the next image). At 5 MiB,
 `serve.log` is copied to `serve.log.1` and emptied in place; the server writes with `O_APPEND`, so
 it carries on at the new start.
 
-**[built WEB1.9] The server is a setting you can find and turn on.** Decision (owner, 2026-10-24):
+**The server is a setting you can find and turn on** (WEB1.9). Decision (owner, 2026-10-24):
 it stays a supervised child process, not code inside the daemon. The daemon owns every PTY and
 is local-socket-only by design; the network-facing HTTP/TLS code belongs in a process that can
 crash, restart and be killed for a live upgrade without touching a session. What the person sees
 is "the web is up when the daemon is".
-- **One way in** (pare-down, 2026-11-17). `ptyro web on|off|status [--access
+- **One way in.** `ptyro web on|off|status [--access
   tailscale|localhost|open] [--pair]` is the one user-facing command; the question in
   `ptyro setup`, the TUI's `remote.web`, `remote.web_on`, `remote.web_off`, and the web app's
   More → Web app are its doors. All of them are `Request::Web` (§6.4) or the same `set_serve` on
@@ -4987,9 +4981,7 @@ is "the web is up when the daemon is".
   `set_serve` does (2026-11-18): `[remote] access = "tailscale"` when Tailscale runs here and no
   `access` is written, so a phone gets Tailscale's certificate (`settings::ops`, `turns_serve_on`).
   `ptyro serve` is hidden (what the daemon runs, `--managed`; the tests; a machine's link
-  reaches it); `ptyro daemon start --serve` and the TUI's `remote.serve` (which ran `ptyro serve`
-  in a pane) were removed: the flag says to use `ptyro web on`, and a `[keys]` binding to
-  `remote.serve` is a stale binding doctor removes. **Tailscale first**: with no `--access` and no
+  reaches it). **Tailscale first**: with no `--access` and no
   `[remote] access`, `on` picks `tailscale` when Tailscale is running here, else this computer
   only (the default, left unwritten so a Tailscale set up later is taken next time); every
   interface (`open`) only when asked for.
@@ -5008,8 +5000,7 @@ is "the web is up when the daemon is".
   also turns it on or off and pairs a device.
 - **Reaching it.** On with nothing chosen, `set_serve` keeps the file's `[remote] access`, else
   picks `tailscale` when `tailscale status` says Running, else leaves `localhost`, this computer
-  only (**[changed 2026-11-17]**: it was `open`, every interface; Tailscale first, and the Wi-Fi
-  only when asked for; the note says how to reach a phone).
+  only (never `open`, the Wi-Fi, unless asked for; the note says how to reach a phone).
   `ptyro web on --access localhost|tailscale|open` (or the words `here` and `lan`, the old
   `--via`, which still work) sets it; so do `ptyro config set remote.access …`, the settings
   panel's dropdown (`remote.access`, with `remote.port` beside it), and the web app's More → Web
@@ -5026,16 +5017,15 @@ is "the web is up when the daemon is".
   ever (fine with the self signed cert issues)"): ptyro no longer runs `tailscale serve` for
   you (the name is `https://<name>.<tailnet>.ts.net:<port>` with ptyro's certificate, trusted
   once; `ptyro uninstall` still switches off a `tailscale serve` mapping to our port that an
-  older ptyro made), and there is no plain-HTTP or trusted-proxy mode (so no `X-Forwarded-For`
-  handling, 2026-10-28; since 2026-12-18 a request from loopback is counted against its
-  `X-Forwarded-For`'s last entry, §16.4b). The one exception is not a setting: `ptyro serve --loopback-http` (or
+  older ptyro made), and there is no plain-HTTP or trusted-proxy mode (a request
+  from loopback is only *counted* against its `X-Forwarded-For`'s last entry, §16.4b). The one exception is not a setting: `ptyro serve --loopback-http` (or
   `PTYRO_LOOPBACK_HTTP=1`, which the daemon's child inherits) speaks plain HTTP on 127.0.0.1
   for the tests (a browser counts loopback as secure); it refuses any `access`
   but `localhost`.
 - **No orphans.** A managed `ptyro serve` leaves within a second of its parent daemon going
   (`getppid` changes), however it went: a crash leaves the socket file behind, so the file alone
   can't say, and the next daemon's server would never get the port (`m9`: the daemon is killed
-  with SIGKILL and its replacement's server comes up). **[fixed 2026-11-07]** The parent it
+  with SIGKILL and its replacement's server comes up). The parent it
   compares with is the daemon's own pid (`PTYRO_DAEMON_PID`), not the parent it saw first: a
   daemon gone before the server first looked had already left it to another parent, so the
   change never came. And the daemon starts no server once it is stopping (checked under the lock
@@ -5048,25 +5038,32 @@ is "the web is up when the daemon is".
   `ptyro setup` say when the login service isn't installed (`ptyro daemon install-service`).
 - **Routes:** `/` and the embedded app; `/ws`; `POST /api/request` (`Authorization: Bearer`,
   one request, JSON outcome); `POST /api/pair` (`{code, name?}` → `{token, device}`: a `DeviceClaim`
-  over a local connection; a refused code counts as a failed login); `/healthz`.
+  over a local connection; a refused code counts as a failed login); `POST /api/host` (the host
+  operations, §16.4); `/ca.crt`; `/healthz`.
 - **Headers:** a strict CSP (`default-src 'none'`, `script-src 'self'`…), `X-Frame-Options:
-  DENY`, `nosniff`, `no-referrer`.
+  DENY`, `nosniff`, `no-referrer`, a `Permissions-Policy`, `Cache-Control: no-store`.
 - **The WebSocket:** one WebSocket message per protocol frame (JSON text or MessagePack binary).
   The first message must be a Hello. `serve` rewrites it to `kind: web`, `via: ws:<peer>`,
-  `pid: 0`, and drops a requested zstd. A `Reject` counts as a failed login: 10 from one address in 10 min answer 429.
-  Pings every 25 s. **[changed H2.7]** A browser's message is at most `MAX_CLIENT_MESSAGE`
+  `pid: 0`, no `outer`, and drops a requested zstd. A `Reject` counts as a failed login: 10 from one
+  address (an IPv6 one by its /64) in 10 min answer 429. Pings every 25 s; one silent for 70 s, pongs
+  included, is dropped. A browser's message is at most `MAX_CLIENT_MESSAGE`
   (4.25 MiB: a large paste and room to spare), set at the handshake because the library
   can't change it after login. The web app checks the same limit before it sends and says so in
   a toast. Messages to the browser stay up to `MAX_FRAME`.
+- **Limits before anyone has logged in** (`serve.rs`): 4 logins waiting for the daemon's answer per
+  address and 16 in all (so parallel guesses can't outrun the lockout, nor large first messages
+  fill memory); 256 open connections, 32 per address, 192 for loopback, which a proxy's clients
+  share; 10 s each for the TLS handshake, the headers, a body and the Hello.
 - **Host check (DNS rebinding):** a request whose `Host` isn't an IP address, `localhost`
-  (`*.localhost`), `public_url`'s host or this machine's MagicDNS name (full and short, from
-  `tailscale status --json`) gets 421. No `Host` passes (not a browser).
+  (`*.localhost`), `public_url`'s host, this machine's MagicDNS name (full and short, from
+  `tailscale status --json`) or another name its certificate carries (the host name,
+  `<host>.local`) gets 421. No `Host` passes (not a browser).
 - **Addresses:** `localhost` binds 127.0.0.1; `tailscale` binds 127.0.0.1 and each of this
   machine's Tailscale addresses (`tailscale status --json` `Self.TailscaleIPs`: 100.64.0.0/10,
   fd7a:115c:a1e0::/48), and looks again every 5 s, so Tailscale starting after the server (or
   its address changing) needs no restart; `open` binds 0.0.0.0. A port taken is the one error
   that matters, and says which setting changes it. Each listener runs the same accept loop.
-- **HTTPS** **[built WEB1.7]** (`crates/ptyro/src/tls.rs`): always (see ACC1 for the loopback
+- **HTTPS** (WEB1.7; `crates/ptyro/src/tls.rs`): always (see ACC1 for the loopback
   exception). The certificates
   live in `<data>/serve/tls/`:
   - a CA (ECDSA P-256, ten years, `ptyro local CA (<host>)`), made once; `ca.pem` never changes,
@@ -5080,7 +5077,7 @@ is "the web is up when the daemon is".
     with fewer than 30 days left or a name missing (names seen before stay), at start and every
     12 h while it runs, swapped in for new connections.
 
-  **[built TS1] Tailscale's certificate.** With `access = tailscale`, no certificate of your own and
+  **Tailscale's certificate** (TS1). With `access = tailscale`, no certificate of your own and
   automatically (no setting: owner, 2026-10-29), `serve` runs `tailscale cert --min-validity 15d` for the
   machine's own `*.ts.net` name when `tailscale status --json` is `Running` and lists it in
   `CertDomains` (the tailnet's "HTTPS Certificates" are on). It is a Let's Encrypt certificate
@@ -5116,9 +5113,11 @@ is "the web is up when the daemon is".
   expiry. Tokens are `ptd_` + 32 bytes from `/dev/urandom` (no fallback), checked in constant
   time against every record; an unclaimed record has no token and never authenticates.
 - **Scopes:** `read` < `approve` < `control` < `full`, enforced in `handle_as`
-  (`devices::needed`; unknown requests need `full`) and on `Input` and `Keys` (control; WEB2.3's
-  numbering and replays change nothing about who may type, every message is checked). A device never
-  takes control or resizes a session. Revocation bumps an epoch, and the device's live
+  (`devices::needed`, an exhaustive match) and on `Input` and `Keys` (control; WEB2.3's
+  numbering and replays change nothing about who may type, every message is checked). A device with
+  `control` may take a session's control and size it, when it asks to (typing, "Resize the session
+  to this screen"); below `control` it watches at the session's own size. A device's `Focus` never
+  counts. Revocation bumps an epoch, and the device's live
   connections get `Goodbye{"this device was revoked"}`. Approve-or-higher actions on a session
   are recorded as `remote` events with the device's name.
   - **What `control` means (hardening review, 2026-10-24):** it may *steer* sessions: type into
@@ -5127,28 +5126,24 @@ is "the web is up when the daemon is".
     (config, host operations). Answering `always` needs `control`;
     `read` can see screens, scrollback, recordings and diffs, so a lost `read` device is a
     secrets leak too.
-  - **Agents calling the daemon (`Hook`, `StatusLine`, `Report`) speak for their own session
-    only:** a caller the daemon places in session X can't report on or feed hooks for Y. Under a
-    run policy the allow-list applies. Guards and leases were
-    tripwires for an agent that is behaving, not a sandbox (`bash -c`, `sed -i`, links get past
-    them).
+  - **Agents calling the daemon (`Hook`, `StatusLine`) speak for their own session only:** a
+    caller the daemon places in session X can't feed hooks for Y.
 
 ### 16.4 Web client / PWA
 
-A small TypeScript client served by `ptyro serve` (assets embedded with `rust-embed`): session list
-with status and attention, a terminal you type into (below) rendering `ScreenFrame`s to a canvas (no
-xterm.js needed, because the daemon already emulates), quick-reply box (`SendText`), approve/deny
-buttons for permission prompts, push notifications via Web Push. Installable on phones as a PWA.
+A small TypeScript client served by `ptyro serve`: session list with status and attention, a terminal
+you type into (below) rendering `ScreenFrame`s to a canvas (no xterm.js needed, because the daemon
+already emulates), a compose box (`SendText`), approve/deny buttons for permission prompts, push
+notifications via Web Push. Installable on phones as a PWA.
 
-**[built M9]** The app is TypeScript (`web/src`) compiled by `tsc` 5.9.3 into `web/dist`, which is
+The app is TypeScript (`web/src`) compiled by `tsc` 5.9.3 into `web/dist`, which is
 committed, so `cargo install` needs no Node; `make web-check` (CI) keeps it in sync. It is
 embedded with `include_bytes!`, with no dependencies or third-party requests.
 - **Screens:** session list (blocked first, Allow/Deny on the card), session view. The
   session view is a canvas drawn from `ScreenFrame`s by `web/src/screen.ts`, a port of
   `ScreenCache`; `tests/m9.rs` checks its text equals `ptyro read` against live frames. Fit or
   1:1, at the session's own size.
-- **Input:** a reply box (`SendText`), keys, a permission card (with "exact" when the prompt is
-  held).
+- **Input:** the terminal, ✎ compose, a permission card (with "exact" when the prompt is held).
 - **PWA:** a manifest, icons (rendered from `docs/logos/ptyro-icon.svg` by `make icons`, including a separate maskable one), and a service worker with an
   offline shell, push display, and Allow/Deny notification actions answered through
   `/api/request` with the token from IndexedDB. `serve` ends `/sw.js` with
@@ -5229,7 +5224,7 @@ embedded with `include_bytes!`, with no dependencies or third-party requests.
     WSL, with ptyro's own CA, it asks PowerShell whether `Cert:\CurrentUser\Root` holds it (by
     the SHA-256 ptyro prints); if not, it offers to add it (`Import-Certificate`, no
     administrator; Windows shows its own confirmation), else the page opens on a certificate
-    warning, which a note says. Firefox keeps its own store. **[built 2026-11-18]** On Linux itself
+    warning, which a note says. Firefox keeps its own store. On Linux itself
     (not WSL) the browsers check certificates against their own NSS databases, not the system's:
     Chrome's and Chromium's `~/.pki/nssdb` (snap Chromium's too) and each Firefox profile's (also
     snap's and Flatpak's), those that exist. `--open` asks `certutil -L` whether each holds the CA
@@ -5241,7 +5236,7 @@ embedded with `include_bytes!`, with no dependencies or third-party requests.
     so it notes the warning). [V 2026-11-03: the trust check and reading the PEM on Windows
     11; the import's dialog not clicked through yet]
 
-**[built M9] Web Push.** The daemon is the application server.
+**Web Push.** The daemon is the application server.
 - **Keys:** a VAPID P-256 key in `state/push-vapid.key` (0600); an ES256 JWT with `aud` = the
   endpoint's origin, `exp` +12 h, `sub` `mailto:ptyro@localhost`.
 - **Encryption:** RFC 8291 `aes128gcm`, one record, a new ephemeral key and salt per message. A
@@ -5251,7 +5246,7 @@ embedded with `include_bytes!`, with no dependencies or third-party requests.
   `Urgency: high` for blocked and errored.
 - **Housekeeping:** a 404/410 drops the subscription. Pushes follow the notifier's filters (kind
   in `notifications.on`, mutes, quiet hours, coalescing) and run in the background.
-- **[built 2026-11-19] Kept on, on every connect** (`syncPush`, `web/src/app.ts`): with the
+- **Kept on, on every connect** (`syncPush`, `web/src/app.ts`): with the
   browser's permission already granted, the app makes this device's subscription again when it
   is missing (Forget this device unsubscribes, but the permission stays, so a device paired again
   had no push and no 🔔 to say so) or was made for another VAPID key, and sends it with
@@ -5260,7 +5255,7 @@ embedded with `include_bytes!`, with no dependencies or third-party requests.
   🔔 shows while this device has no subscription the daemon took, not merely while the permission
   isn't granted.
 
-**[built WEB1] The web client is first class** (§1.3): everything the CLI does, it does, each
+**The web client is first class** (§1.3): everything the CLI does, it does, each
 control a named action in an `ACTIONS` table (its tooltip) that `docs/parity.md` and `make parity`
 check. It speaks the protocol over its WebSocket, and a few things a browser can't do itself
 (files, subprocesses) over `POST /api/host`.
@@ -5268,33 +5263,28 @@ check. It speaks the protocol over its WebSocket, and a few things a browser can
   sheets, menus, forms, caches that re-render when data arrives, polling), `data.ts` (projects,
   worktrees, workspaces, agents: loaded at connect, kept by domain events), `flow.ts` (starting
   work: the project's scripts to trust, a profile guard's question),
-  one module per kind of work (`sessions`, `projects`, `settings`), `qr.ts`
+  one module per kind of work (`sessions`, `projects`, `settings`, `shells`, `home`, `library`,
+  `machines`, `peers`; the DOM-free halves tests load are `*kit.ts`), `qr.ts`
   (a QR encoder, so pairing another device needs no library), `color.ts`, `app.ts` (the router,
   the tab bar, the session page, push).
-- **Navigation:** a bottom tab bar (Sessions, Projects, More; Chats went 2026-12-08) and hash routes
-  (`#/s/<id>`, `#/wt/<id>/<tab>`, …). The Runs tab (`#/runs`, `#/recipes`, `g r`) and the
-  `#/leases` and `#/radar` pages were removed on 2026-11-17 with orchestration. Dialogs are sheets
+- **Navigation:** a bottom tab bar (Home, Sessions, Projects, More) and hash routes (`#/home`,
+  `#/s/<id>`, `#/wt/<id>/<tab>`, …). Dialogs are sheets
   that slide up on a phone and close with the page they belong to.
 - **Scope-aware:** `Welcome.scope` says what the device may do; the daemon refuses the rest and
   its message names the `ptyro pair --scope` that would work. Pages that change the machine say
   so and need `full`.
 - **Host operations** (`crates/ptyro/src/host.rs`, `POST /api/host` with `Authorization: Bearer
   <token>`; the token must be a `full` device's, which `serve` checks by asking the daemon for
-  the device list, and `serve` must not be `--remote`): `config.get|check|save|show` (checked as
+  the device list, and `serve` must not be `--remote`): config and settings (checked as
   `ptyro config check` does, written 0600 atomically, the daemon told to reload), `doctor`, `about`,
-  `profile.new|rm|rename|sync|detect|detect_apply|login|doctor`, `service.install|uninstall`,
-  `daemon.logs|restart|stop`, `login.list|start` (BOOT4, §24.4). (`integrations.ls|install|
-  uninstall`, `backup.create`, `tour.start` and `tour.end` were removed on 2026-11-17; they
-  answer `unsupported`, saying so.) The work
+  profiles, updates, logins (§24.4), the login service, the daemon's and the web app's logs, `daemon.restart|stop`,
+  `uninstall.plan`, `session.tab`, `pair.open`, and other machines (§16.4b). Operations that were removed
+  (`integrations.*`, `backup.create`, `tour.*`) answer `unsupported`, saying so. The work
   is the CLI's own (`profiles.rs`, `doctor.rs`, `config.rs` expose it as functions; the rest runs
   the CLI as a subprocess), so the two cannot drift.
-- **The web tour** (`#/tour` and its coach): removed on 2026-11-17 with the TUI's (§11.2h).
-- **Scrollback:** `ReadScrollback` renders as coloured, searchable text. (The replay player and
-  the Earlier sessions page, `#/history`, were removed 2026-11-17.)
-- **Diff and review:** `WorktreeDiff` renders per file and hunk; tapping a line adds a
-  `ReviewComment` for the agent; the comments batch into one prompt (`ReviewSend`).
+- **Scrollback:** `ReadScrollback` renders as coloured, searchable text.
 
-**[built WEB1.8] A real terminal in the web.** The session page's screen is a terminal
+**A real terminal in the web** (WEB1.8). The session page's screen is a terminal
 (`web/src/term.ts`; the DOM-free parts are `keys.ts` and `grid.ts`, tested by `web/test/term.mjs`).
 Decision (spike, §20.5): **our own**, extending the canvas drawer; no xterm.js, no second
 emulator, no WASM.
@@ -5307,7 +5297,7 @@ emulator, no WASM.
   decides), and Cmd stays the browser's (copy, paste). Paste is `Input::Paste` (bracketed by the
   daemon when the program asked); focus in and out is `Input::Focus` when it asked for that.
   Needs `control` scope and a running session; below it the page is a viewer (and says so).
-- **[built 2026-11-19, WEB2.3] Every key exactly once** (`web/src/outbox.ts`, tested by
+- **Every key exactly once** (WEB2.3; `web/src/outbox.ts`, tested by
   `web/test/outbox.mjs` with 10 000 random runs over a lossy network; the daemon's side is
   `crates/ptyro-daemon/src/typed.rs` and `conn.rs` `keys`; `crates/ptyro/tests/web2.rs`; e2e
   `exactlyOnce`). **Numbered.** Against a daemon whose `Welcome` lists `input_seq` (1.52), every
@@ -5391,7 +5381,7 @@ emulator, no WASM.
   the page drew the session's first frame carries no token or time (it is typed live as before,
   refused if it must be replayed); a jump of the daemon's wall clock between a frame and a key
   misjudges lateness (forward: keys refused until the next frame; backward: not judged late).
-- **[built 2026-11-19, WEB2.4] Predicted echo** (`Predictor` in `web/src/predict.ts`, no DOM;
+- **Predicted echo** (WEB2.4; `Predictor` in `web/src/predict.ts`, no DOM;
   `web/test/predict.mjs`: scenarios and a property test of random worlds — programs that echo,
   don't, echo upper case or `*`, move the cursor, autosuggest, echo late; links from 0 to 200 ms
   each way; one to three frames in flight; e2e `predict`). Mosh's speculative local echo, as a
@@ -5429,12 +5419,11 @@ emulator, no WASM.
   of a line is checked but not drawn; a coincidence (a program printing exactly the predicted
   letter with the cursor after it, twice) could prove an epoch, and a guess then shows for at
   most a round trip.
-  **[fixed 2026-11-19, v0.0.90]** A guess placed as its key is typed is never "late" (only letters
-  held since a barrier are, and their round trip isn't measured). It was decided by comparing two
-  reads of the clock a moment apart, which differ on a busy machine: every guess there counted as
-  late, the round trip was never measured, and nothing was ever drawn. Caught by the browser e2e
-  on CI; `E2E_THROTTLE=6 PTYRO_E2E_ONLY=predict make web-e2e` reproduces a slow machine.
-- **[built 2026-11-19, WEB2.2] Terminal first** (`termFirst`, `strayToTerm` in `app.ts`; the
+  A guess placed as its key is typed is never "late" (only letters held since a barrier are, and
+  their round trip isn't measured). Never decide it by comparing two reads of the clock a moment
+  apart: they differ on a busy machine, where every guess then counts as late and nothing is ever
+  drawn. `E2E_THROTTLE=6 PTYRO_E2E_ONLY=predict make web-e2e` reproduces a slow machine.
+- **Terminal first** (WEB2.2; `termFirst`, `strayToTerm` in `app.ts`; the
   rules are `strayKey`, `hardKey`, `ownKeyboard`, `autoFocus` in `keys.ts`, tested in
   `web/test/typing.mjs`; e2e `terminalFirst`, `typePhone`). The terminal is the session page's
   input. **Focus by itself** only with a keyboard of the device's own (no `pointer: coarse`, or a
@@ -5460,8 +5449,8 @@ emulator, no WASM.
   and the connection dot stay put (that move was the e2e `rename` flake: a click aimed at ⋯ landed
   on the load average that had just pushed it left); and on a computer nothing moves when the
   focus does (the pill hides and the page fits the
-  `visualViewport` while typing only on a coarse pointer). **✎ compose** (`session.compose`, was
-  the reply box `session.reply`) opens a box under the terminal, closed by default (no room taken
+  `visualViewport` while typing only on a coarse pointer). **✎ compose** (`session.compose`)
+  opens a box under the terminal, closed by default (no room taken
   on a phone): a normal textarea, so dictation (OS, Superwhisper) works as anywhere, growing to
   two fifths of the window; Enter sends (not while an input method composes), Shift+Enter is a
   new line, Esc or ✕ closes keeping the draft (per session, `app.drafts`; the button shows `•`).
@@ -5472,7 +5461,7 @@ emulator, no WASM.
   ended: restart it). Limits: Tab doesn't leave the focused terminal (it is the program's key):
   click outside, or ⌨ Done; a phone's keyboard has no Shift+Enter, so a new line in compose
   there comes from dictation or a paste.
-- **[built 2026-11-19, WEB2.1] Soft keyboards, compositions and dictation** (`Typist` in
+- **Soft keyboards, compositions and dictation** (WEB2.1; `Typist` in
   `keys.ts`; traces and a property test in `web/test/typing.mjs`, CDP IME in `e2e.mjs typing`).
   The field's text is what is diffed, not the events' data: `Typist` keeps what the session was
   sent for the field (`sent`, code points) and, on every `input`, sends the difference against the
@@ -5630,7 +5619,7 @@ MM1.B can't give (below, "A page that talks to other machines itself").
   focused pane's. `w` jumps to a workspace's header (grouped by machine, offline greyed), unfolding
   it.
 
-**[built MM1.B]** What was built (`crates/ptyro-daemon/src/machines.rs`, `conn.rs`,
+**What was built** (MM1.B; `crates/ptyro-daemon/src/machines.rs`, `conn.rs`,
 `crates/ptyro/src/machines.rs`, `crates/ptyro-tui/src/tree.rs`, `web/src/machines.ts`):
 - **Machines** are kept in `kv` (`machines`: name, transport, added_ms, hidden); a token is a file
   of its own, `data/machines/<name>.token` (0600, in a 0700 directory), never in the database or a
@@ -5651,10 +5640,9 @@ MM1.B can't give (below, "A page that talks to other machines itself").
   device's `machine` flag (`DevicePair{machine: true}`, `ptyro machine pair`) marks it. The code
   `machine pair` prints is a link: `https://HOST:PORT/#machine=ptp_…&ca=FP&name=laptop2`;
   `machine add CODE` claims it once (`POST /api/pair`, the same pin) for the token.
-- **Many machines pair with one** (fixed 2026-11-11, protocol 1.39). Before, every machine device
-  was named `machine`, so a new code cancelled an unclaimed one and a claim *replaced* the machine
-  paired before it (its token stopped working: only the last machine to pair stayed linked). Now:
-  machine codes stand side by side (at most `MAX_MACHINE_CODES` = 8 wait at once; a ninth retires
+- **Many machines pair with one** (protocol 1.39; before it every machine device was named
+  `machine`, so each claim *replaced* the machine paired before it). Machine
+  codes stand side by side (at most `MAX_MACHINE_CODES` = 8 wait at once; a ninth retires
   the oldest); a claim says who claims (`{code, name}` → `DeviceClaim.name`), and the device is
   named after it (`derive`d; `bear-2` when the name is taken by any device), never replacing one.
   A person's device (`ptyro pair`) still replaces its namesake, but never a machine's, and can't
@@ -5777,9 +5765,10 @@ reachable, with no daemon link between them (ssh isn't needed, nor a `machine pa
     *claimed a code of this server* (`pages` in the same file: the origin and the device that claim
     made). Such a page may open `/ws` and call `/api/request` and `/api/host` (with the CORS
     answer naming that one origin and `Vary: Origin`; no cookies, so no credentials mode), and the
-    entry goes when that device is revoked or removed (looked at every 15 s, and before every
-    cross-origin decision; asked of the daemon, and nothing is dropped when it doesn't answer), or
-    by `web.page.remove`. At most 32. The one request any page may make is the claim itself
+    entry goes when that device is revoked or removed (the daemon is asked before a
+    cross-origin decision and before the page's list is shown or changed, at most every 15 s, so the
+    origin can outlive its device by that much, never its token; nothing is dropped when the daemon doesn't answer), or by
+    `web.page.remove`. At most 32: a claim from one more is refused. The one request any page may make is the claim itself
     (`POST /api/pair` and its preflight): the code is the secret (one use, 10 minutes, 256 bits),
     and a wrong code counts toward the lockout like anywhere else. An `Origin` that isn't an origin
     (`null`, a sandboxed page) never gets anything.
@@ -5829,12 +5818,11 @@ pairing by QR). Self-hostable relay. Deliberately last: high security bar.
 
 ### 16.6 Remote approvals
 
-For adapters with `REMOTE_APPROVAL` (Claude `PermissionRequest`), the hook relay can wait (bounded,
-e.g. 10 min) for a decision from any controller (TUI, phone). Pressing a key in the local TUI always
-takes precedence and resolves the prompt in the agent's own UI.
+A Claude permission prompt can be answered from any controller (TUI, phone). A key pressed in the
+local TUI always takes precedence and resolves the prompt in the agent's own UI.
 
-**[built M9]** While at least one device is paired, the daemon holds Claude's `PermissionRequest`
-hook for up to `[remote] approval_wait`. The plugin's hook timeout is 3600 s and so is the
+While at least one device is paired, the daemon holds Claude's `PermissionRequest`
+hook for up to `[remote] approval_wait` (10 min). The plugin's hook timeout is 3600 s and so is the
 relay's budget.
 - **Answering:** `answer` allow/deny (from any client) releases the hook with
   `{hookSpecificOutput: {hookEventName: "PermissionRequest", decision: {behavior}}}`. "Always"
@@ -5860,8 +5848,8 @@ confine that.
 
 | Asset / threat | Mitigation |
 |---|---|
-| Files only you should read (the config, shell integration) | mode `0600`/`0700` (`ptyro_pty::acl`, WIN7): a wider one is a `doctor` finding with its fix, a config save narrows it, and the daemon narrows a shell-integration folder others could change (Windows' access lists went with the native build, 2026-11-18) |
-| Socket hijack by other local users | dir `0700`, socket `0600`, peer-uid check on accept (Windows' named pipe, WIN5, went with the native build, 2026-11-18) |
+| Files only you should read (the config, shell integration) | mode `0600`/`0700` (`ptyro_pty::acl`, WIN7): a wider one is a `doctor` finding with its fix, a config save narrows it, and the daemon narrows a shell-integration folder others could change |
+| Socket hijack by other local users | dir `0700`, socket `0600`, peer-uid check on accept |
 | Cloned repo runs arbitrary code | scripts require fingerprinted trust; agent executables only from user config |
 | Code ptyro runs for a repository: scripts, git (security review M3) | trust pins a script's *text*, not the files it calls, and agents edit those files: trusting `cargo test` trusts the tests. Scripts run as the user, with the daemon's environment and network, outside any agent sandbox; this is documented, not sandboxed (§10.5, docs/config.md). Background git runs no repository code: `core.fsmonitor=false` always, `core.hooksPath=/dev/null` except for what the user asked for (a new worktree), diffs with `--no-ext-diff --no-textconv` (§10.9) |
 | Agents' own permission prompts bypassed | ptyro never auto-answers permission prompts unless the user configured an explicit policy; "dangerous" agent args require `dangerous = true` and show a ⚠ badge |
@@ -5872,7 +5860,7 @@ confine that.
 | Secrets in recordings/logs | files `0600`; recorder opt-out; logs never include PTY content above `trace` |
 | Secrets in the config file (literal tokens, webhooks) | everything ptyro writes there (`config edit`, `setup`, profile and pin commands) is 0600 in directories it creates 0700, replaced atomically; `ptyro doctor` warns when group or others can read or write it |
 | Data loss in worktrees | §10.8 rules; locks while running; marker files |
-| Remote access | **[built M9]** off by default; the daemon's clients use a local socket only (its one TCP port is the opt-in approve/deny link listener, loopback/Tailscale unless `insecure`). `ptyro serve` is always HTTPS and listens where `[remote] access` says (this computer, plus your Tailscale network, or every interface). Devices: 256-bit tokens stored hashed, compared in constant time, scopes enforced per request and keystroke, a browser's Hello rewritten to `web`, a lockout after 10 failures, revocation closes live connections, pairing only locally and through a one-time code (single use, 10 minutes, so the printed link is worthless afterwards; the token itself is never printed), `full` by default with a warning (`--scope` for less), remote actions in the event log. The app ships a strict CSP and no third-party code. Web Push is end-to-end encrypted. Over ssh: the ssh login. E2E relay later (docs/remote.md has the threat model). |
+| Remote access | off by default; the daemon's clients use a local socket only (its one TCP port is the opt-in approve/deny link listener, loopback/Tailscale unless `insecure`). `ptyro serve` is always HTTPS and listens where `[remote] access` says (this computer, plus your Tailscale network, or every interface). Devices: 256-bit tokens stored hashed, compared in constant time, scopes enforced per request and keystroke, a browser's Hello rewritten to `web`, a lockout after 10 failures, revocation closes live connections, pairing only locally and through a one-time code (single use, 10 minutes, so the printed link is worthless afterwards; the token itself is never printed), `full` by default with a warning (`--scope` for less), remote actions in the event log. The app ships a strict CSP and no third-party code. Web Push is end-to-end encrypted. Over ssh: the ssh login. E2E relay later (docs/remote.md has the threat model). |
 | Credentials | ptyro stores none for agents; uses the agents' own auth; remote tokens hashed; profile `secrets` resolved per spawn, memory-only, redacted everywhere |
 | An agent answering for a person, or widening what it may do (security review M1) | refused to any agent, whichever client it uses: `answer`; typing (`send`, `send --raw`, a client's keystrokes) into a session that is blocked on a person (Claude's dialog preselects "Yes", so one Enter approves); pairing or revoking devices and push subscriptions; trusting scripts (`project trust`, the `trust` fingerprint on new worktrees); upgrading or updating ptyro. Typing into an *idle* agent, reading and spawning configured agents stay allowed: a script driving other agents needs them (§15.1) |
 | Telling an agent's request from yours | the connecting process (its pid from the kernel, never from the Hello) is placed in a session by: (1) its ancestry, the nearest ancestor that is a session's process; (2) its POSIX session (`getsid`): every session's child leads its own, so a double-forked, `nohup`ed or `disown`ed process is still placed; (3) on Linux, the `PTYRO_SESSION_ID` it was exec'd with (`/proc/<pid>/environ`), which `setsid` keeps. A client's keystrokes are placed once per connection. The daemon carries no session id (the client that starts it strips it), so neither do the checks it runs. Paired devices are people and held to their scope instead. **It fails open:** a process that leaves all three (`setsid env -u PTYRO_SESSION_ID`, `systemd-run`, `ssh localhost`; on macOS, any `setsid`) looks exactly like you at a plain shell, and is treated like you. Failing closed would refuse the CLI from every terminal that isn't a ptyro session; given the boundary above, ptyro accepts the gap |
