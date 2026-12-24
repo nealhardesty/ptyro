@@ -1049,36 +1049,66 @@ pub(crate) fn tailscale_running() -> bool {
         .is_some_and(|v| v["BackendState"] == "Running")
 }
 
-/// Write a file only its owner reads (a config can hold keys), replacing it whole: to a temp
-/// file of its own name beside it, synced, then renamed over it, so a crash leaves the old file
-/// or the new one and two writers never share a temp file. A symlinked file (dotfiles managers)
-/// stays a symlink: the file it points at is what is replaced.
-pub(crate) fn write_private(path: &Path, text: &str) -> Result<(), crate::Error> {
-    use std::io::Write;
-    let io = |p: &Path, e: std::io::Error| crate::Error::internal(format!("{}: {e}", p.display()));
-    let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    if let Some(dir) = target.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| io(dir, e))?;
+/// Write the config (or any file that may hold secrets) atomically: the file 0600, directories
+/// created for it 0700. Replacing a file also tightens an older, looser one.
+pub fn write_private(path: &Path, text: &str) -> Result<(), crate::Error> {
+    if let Some(dir) = link_target(path).parent().filter(|d| !d.as_os_str().is_empty()) {
+        crate::os::create_private_dirs(dir)
+            .map_err(|e| crate::Error::internal(format!("{}: {e}", dir.display())))?;
     }
-    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let tmp = target.with_extension(format!(
-        "toml.{}.{}.tmp",
+    write_atomic(path, text, 0o600)
+}
+
+/// Replace `path` with `text` whole: written to a uniquely named file beside it (so two writers
+/// never share one), flushed to disk, then renamed over it, so a crash leaves the old file or
+/// the new one and never an empty one. A symlink is followed: the file it points at is what
+/// changes, so a config kept in a dotfiles repository stays a link.
+pub fn write_atomic(path: &Path, text: &str, mode: u32) -> Result<(), crate::Error> {
+    use std::io::Write;
+    let target = link_target(path);
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let name =
+        target.file_name().map_or_else(|| "file".into(), |n| n.to_string_lossy().into_owned());
+    let tmp = target.with_file_name(format!(
+        ".{name}.{}.{}.{}.tmp",
         std::process::id(),
+        crate::now_ms(),
         N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     ));
-    let write = || -> Result<(), crate::Error> {
-        let mut f = crate::os::private(std::fs::OpenOptions::new().write(true).create_new(true))
-            .open(&tmp)
-            .map_err(|e| io(&tmp, e))?;
-        f.write_all(text.as_bytes()).map_err(|e| io(&tmp, e))?;
-        f.sync_all().map_err(|e| io(&tmp, e))?;
-        std::fs::rename(&tmp, &target).map_err(|e| io(&target, e))
-    };
-    let r = write();
-    if r.is_err() {
+    let written = (|| -> std::io::Result<()> {
+        let mut f =
+            crate::os::with_mode(std::fs::OpenOptions::new().write(true).create_new(true), mode)
+                .open(&tmp)?;
+        f.write_all(text.as_bytes())?;
+        f.sync_all()?;
+        drop(f);
+        std::fs::rename(&tmp, &target)
+    })();
+    if let Err(e) = written {
         let _ = std::fs::remove_file(&tmp);
+        return Err(crate::Error::internal(format!("{}: {e}", target.display())));
     }
-    r
+    // (The new name is only durable once its directory is.)
+    if let Some(dir) = target.parent()
+        && let Ok(d) = std::fs::File::open(dir)
+    {
+        let _ = d.sync_all();
+    }
+    Ok(())
+}
+
+/// Where the file at `path` really is (a dangling link is replaced where it points, through
+/// every link on the way).
+fn link_target(path: &Path) -> PathBuf {
+    let mut at = path.to_path_buf();
+    for _ in 0..40 {
+        if let Ok(real) = std::fs::canonicalize(&at) {
+            return real;
+        }
+        let Ok(to) = std::fs::read_link(&at) else { return at };
+        at = at.parent().map_or(to.clone(), |d| d.join(&to));
+    }
+    path.to_path_buf()
 }
 
 /// OSC 52 from programs in sessions (SPEC §5.7, §17).
@@ -3172,6 +3202,51 @@ mod hardening {
         assert!(Config::parse(&text).is_ok(), "{text:?}");
         let left: Vec<_> = std::fs::read_dir(real.parent().unwrap()).unwrap().collect();
         assert_eq!(left.len(), 1, "no temp files left: {left:?}");
+    }
+
+    #[cfg(unix)] // Unix symlinks
+    #[test]
+    fn writing_a_config_through_a_dangling_link_makes_the_file_it_points_at() {
+        let d = tempfile::tempdir().unwrap();
+        // (Relative to the link; its directory isn't there yet either.)
+        let link = d.path().join("config.toml");
+        std::os::unix::fs::symlink("dotfiles/ptyro.toml", &link).unwrap();
+        write_private(&link, "[ui]\n").unwrap();
+        assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink(), "still a link");
+        let real = d.path().join("dotfiles/ptyro.toml");
+        assert_eq!(std::fs::read_to_string(&real).unwrap(), "[ui]\n");
+        // And through a link to a link.
+        let (first, second) = (d.path().join("first"), d.path().join("second"));
+        std::os::unix::fs::symlink("second", &first).unwrap();
+        std::os::unix::fs::symlink("later/ptyro.toml", &second).unwrap();
+        write_private(&first, "[ui]\n").unwrap();
+        assert!(std::fs::symlink_metadata(&second).unwrap().file_type().is_symlink());
+        assert_eq!(std::fs::read_to_string(d.path().join("later/ptyro.toml")).unwrap(), "[ui]\n");
+    }
+
+    #[cfg(unix)] // Unix modes
+    #[test]
+    fn a_config_and_the_directories_made_for_it_are_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        let set = |p: &Path, m| {
+            std::fs::set_permissions(p, std::fs::Permissions::from_mode(m)).unwrap();
+        };
+        let path = d.path().join("new/ptyro/config.toml");
+        write_private(&path, "[ui]\n").unwrap();
+        assert_eq!(mode(&path), 0o600);
+        assert_eq!(mode(path.parent().unwrap()), 0o700);
+        assert_eq!(mode(&d.path().join("new")), 0o700);
+        // An older, looser file is tightened; a directory that was there keeps its mode.
+        set(&path, 0o644);
+        set(path.parent().unwrap(), 0o755);
+        write_private(&path, "[ui]\nmouse = false\n").unwrap();
+        assert_eq!(mode(&path), 0o600);
+        assert_eq!(mode(path.parent().unwrap()), 0o755);
+        // `write_atomic` gives the mode it is asked for (an rc file keeps its own).
+        write_atomic(&path, "x", 0o640).unwrap();
+        assert_eq!(mode(&path), 0o640);
     }
 }
 

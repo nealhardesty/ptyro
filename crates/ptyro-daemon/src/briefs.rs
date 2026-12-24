@@ -33,7 +33,7 @@ use ptyro_core::sync::MutexExt;
 use ptyro_core::{SessionId, now_ms};
 use ptyro_protocol::DomainEvent;
 use serde_json::Value;
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::{Semaphore, mpsc};
 
 use crate::daemon::Daemon;
@@ -574,7 +574,8 @@ impl Daemon {
             .ok_or_else(|| format!("adapter {adapter} does not support clean-room prompts"))?
         };
 
-        let stdout = run_clean_room_child(&argv, &tmp_path, &env, payload.as_bytes()).await?;
+        let stdout =
+            run_clean_room_child(&argv, &tmp_path, &env, payload.as_bytes(), BRIEF_TIMEOUT).await?;
         Ok((stdout, model_opt, redactor))
     }
 
@@ -820,12 +821,14 @@ fn read_formatted_transcript(adapter_id: &str, path: &Path) -> Option<String> {
 }
 
 /// Execute a clean-room child process in `cwd` with its own process group, delivering `stdin_bytes`,
-/// enforcing [`BRIEF_TIMEOUT`], and terminating the whole process group on timeout.
+/// and terminating the whole process group when it isn't done within `limit` ([`BRIEF_TIMEOUT`]):
+/// reading its input, writing its output and exiting all count against that one deadline.
 async fn run_clean_room_child(
     argv: &[String],
     cwd: &Path,
     env: &[(std::ffi::OsString, std::ffi::OsString)],
     stdin_bytes: &[u8],
+    limit: Duration,
 ) -> Result<String, String> {
     let Some(program) = argv.first() else {
         return Err("empty brief command".into());
@@ -845,29 +848,33 @@ async fn run_clean_room_child(
     let mut child = cmd.spawn().map_err(|e| format!("spawn brief runner {program}: {e}"))?;
     let pid = child.id();
 
-    if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.write_all(stdin_bytes).await;
-        let _ = stdin.shutdown().await;
-    }
-
-    let mut stdout_pipe = child.stdout.take();
-    let stdout_task = tokio::spawn(async move {
-        let mut buf = Vec::new();
-        if let Some(mut r) = stdout_pipe.take() {
-            let _ = tokio::io::AsyncReadExt::read_to_end(&mut r, &mut buf).await;
-        }
-        buf
-    });
-    let mut stderr_pipe = child.stderr.take();
-    let stderr_task = tokio::spawn(async move {
-        let mut buf = Vec::new();
-        if let Some(mut r) = stderr_pipe.take() {
-            let _ = tokio::io::AsyncReadExt::read_to_end(&mut r, &mut buf).await;
-        }
-        buf
-    });
-
-    let status = match tokio::time::timeout(BRIEF_TIMEOUT, child.wait()).await {
+    let (stdin, stdout_pipe, stderr_pipe) =
+        (child.stdin.take(), child.stdout.take(), child.stderr.take());
+    let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+    // All at once: a child that writes before it reads, or never reads, can't block the rest.
+    let run = async {
+        let (_, _, _, status) = tokio::join!(
+            async {
+                if let Some(mut w) = stdin {
+                    let _ = w.write_all(stdin_bytes).await;
+                    let _ = w.shutdown().await;
+                }
+            },
+            async {
+                if let Some(mut r) = stdout_pipe {
+                    let _ = r.read_to_end(&mut stdout).await;
+                }
+            },
+            async {
+                if let Some(mut r) = stderr_pipe {
+                    let _ = r.read_to_end(&mut stderr).await;
+                }
+            },
+            child.wait(),
+        );
+        status
+    };
+    let status = match tokio::time::timeout(limit, run).await {
         Ok(Ok(status)) => status,
         Ok(Err(e)) => return Err(format!("wait brief runner: {e}")),
         Err(_) => {
@@ -878,11 +885,9 @@ async fn run_clean_room_child(
                 let _ = ptyro_pty::signal_group(pid, ptyro_pty::Signal::KILL);
             }
             let _ = child.kill().await;
-            return Err("brief runner timed out after 30s".into());
+            return Err(format!("brief runner timed out after {}s", limit.as_secs()));
         }
     };
-    let stdout = stdout_task.await.unwrap_or_default();
-    let stderr = stderr_task.await.unwrap_or_default();
     if !status.success() {
         let err = String::from_utf8_lossy(&stderr);
         return Err(format!("brief runner exited with {status}: {}", clean(&err, 200)));
@@ -944,6 +949,53 @@ mod tests {
         let s = Session::spawn(id, sp, d.hub()).unwrap();
         d.insert_session_for_test(Arc::clone(&s));
         s
+    }
+
+    /// [`run_clean_room_child`] on a shell script, failing the test if its own deadline doesn't hold.
+    async fn child(dir: &Path, script: &str, input: &[u8], secs: u64) -> Result<String, String> {
+        let argv = ["/bin/sh", "-c", script].map(String::from);
+        let env = [("PATH".into(), "/usr/bin:/bin".into())];
+        let run = run_clean_room_child(&argv, dir, &env, input, Duration::from_secs(secs));
+        tokio::time::timeout(Duration::from_secs(secs + 10), run).await.expect("it hung")
+    }
+
+    #[tokio::test]
+    async fn a_child_that_never_reads_its_input_is_stopped_at_the_deadline() {
+        let dir = tempfile::tempdir().unwrap();
+        // More than any pipe holds, so the write itself blocks.
+        let input = vec![b'x'; 1 << 20];
+        let r = child(dir.path(), "sleep 60 & echo $! > pid; wait", &input, 1).await;
+        assert_eq!(r.unwrap_err(), "brief runner timed out after 1s");
+        // Its whole process group went with it.
+        let pid = std::fs::read_to_string(dir.path().join("pid")).unwrap();
+        let alive = || {
+            let mut kill = std::process::Command::new("kill");
+            kill.args(["-0", pid.trim()]).stderr(Stdio::null()).status().unwrap().success()
+        };
+        for _ in 0..50 {
+            if !alive() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!("its own child {} still runs", pid.trim());
+    }
+
+    #[tokio::test]
+    async fn a_child_that_leaves_its_output_open_is_stopped_at_the_deadline() {
+        let dir = tempfile::tempdir().unwrap();
+        let r = child(dir.path(), "sleep 60 & echo done", b"in", 1).await;
+        assert_eq!(r.unwrap_err(), "brief runner timed out after 1s");
+    }
+
+    #[tokio::test]
+    async fn a_child_that_writes_a_lot_before_it_reads_is_answered() {
+        let dir = tempfile::tempdir().unwrap();
+        let input = vec![b'x'; 1 << 20];
+        let script = "head -c 1048576 /dev/zero | tr '\\0' y; wc -c";
+        let out = child(dir.path(), script, &input, 20).await.unwrap();
+        assert_eq!(out.bytes().filter(|b| *b == b'y').count(), 1 << 20);
+        assert_eq!(out.trim_start_matches('y').trim(), "1048576", "it read all its input");
     }
 
     #[test]
