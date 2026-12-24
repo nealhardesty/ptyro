@@ -6517,15 +6517,14 @@ learn something the hard way.
   https://code.claude.com/docs/en/hooks
 - **[verified 2026-10-22: 2.1.308 binary schema; live in 2.1.309 by `make verify-claude`]** `Stop`
   (and `StopFailure`, `SubagentStop`) carry an optional `last_assistant_message`: the text of the
-  turn's last reply (session event `reply`). In the live run `Stop` came ~10 ms *before* 7501 `done`. ptyro maps it to
-  `Signal::Reply` and the session's row.
+  turn's last reply. In the live run `Stop` came ~10 ms *before* 7501 `done`. ptyro maps it to
+  `Signal::Reply` (session event `reply`) and the session's row.
 - **[verified 2026-10-23, 2.1.309; `make verify-claude`]** `claude -p --model haiku
   --output-format json --strict-mcp-config --tools ""`, with a ~400-character prompt on stdin,
   prints one JSON object with `is_error`, `result` (the text) and `total_cost_usd`. The alias
   resolved to `claude-haiku-5-5`. One summary cost $0.00065 (3.1k cache-creation tokens, most of
   them Claude Code's own system prompt) and took 1.1 s (`duration_ms`), or 2.4 s wall clock with
-  startup. It was the default `[chat] title_command` (chats' titles, removed with chats 2026-12-08;
-  before that the summaries' command, removed 2026-11-17).
+  startup.
 - **[verified in binary]** `idle_prompt` notifications are delayed by `messageIdleNotifThresholdMs`
   (default 60 000 ms) ⇒ use `Stop` for "turn ended", not `idle_prompt`.
 - **[docs]** `--resume` does not restore `--settings`, `--mcp-config`, `--plugin-dir`, `--add-dir`.
@@ -6632,11 +6631,12 @@ learn something the hard way.
   the **next** launch fall back to the classic renderer ("fullscreen renderer didn't finish
   starting last time…"; it retries on the launch after that). That is one more reason ptyro's stop
   is graceful (`/exit` when idle, then HUP), never an immediate KILL.
-- **[unverified]** Whether `--settings` hooks merge with or replace user hooks → spike M0.3.
+- **[verified M0.3]** Hooks given with `--settings` or `--plugin-dir` add to the user's own (§8.2).
 - **[verified 2026-10-20, 2.1.304 binary strings]** Recognises `CLAUDE_CONFIG_DIR`,
   `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `apiKeyHelper`; stores `.credentials.json`
   (Linux). **[unverified]** On macOS credentials go to the Keychain; whether the entry is
-  distinct per `CLAUDE_CONFIG_DIR`, and whether `.claude.json` moves into the dir → spike M0.10.
+  distinct per `CLAUDE_CONFIG_DIR`, and whether `.claude.json` moves into the dir, wasn't checked
+  (M0.10, closed 2026-12-18).
 
 - **[verified 2026-10-20, 2.1.304, M4]** In a folder it hasn't seen, Claude first shows "Is this a
   project you created or one you trust?" with **"❯ No, exit" preselected**, *before* any hook
@@ -6648,9 +6648,6 @@ learn something the hard way.
   one's first start shows it (unlike Codex, Claude has no flag to pre-trust a
   path). The `--add-dir` directories don't need their own trust.
 - **[verified 2026-10-21, 2.1.306, M11.0]** An agent blocking in `ptyro wait … --for idle --timeout
-| 23 | **Knowledge text lives in its own `kb.db`** (KB, 2026-11-19) | sensitive and large; FTS churn and long writes must not touch the metadata store's thread (ADR 20's reasons); until chats were removed (2026-12-08) they stayed in `chat.db` and search read both | new tables in `ptyro.db` (contention, every `VACUUM INTO` copies them) |
-| 24 | **Every source enters through one ingest function** (KB) | redaction, identity (the URI), provenance and the profile stamp can't be skipped by a new source; ingest is idempotent, so a crash, a re-read and a backfill are all safe | each source writing its own rows |
-| 25 | **The knowledge base is a record with an index: no model call at ingest, vectors in SQLite, no graph** (KB) | deterministic, free, works offline and with any agent; an agent's last message and Claude's own compaction summary already give a summary; RESEARCH I6 found no independent evidence that a graph or a vector database retrieves better | LLM-extracted facts (Codex, mem0: cost, a silent model call, §1.2); a vector database (Qdrant, as orch: a second server to run); a wiki a model maintains (later, R-KB-12) |
   15m` inside one Bash tool call works (the call ran for minutes); Claude backgrounds nothing.
 - **[verified 2026-10-20, 2.1.304, M4]** The permission dialog's options are `1` Yes, `2` Yes
   and don't ask again for this (in this directory), `3` switch to auto mode, `4` No, Esc cancels.
@@ -6671,9 +6668,9 @@ learn something the hard way.
   `context_window.used_percentage`.
 - **[unverified, M4.18 spike]** Claude sets `CLAUDE_CODE_MESSAGING_SOCKET`/`_TOKEN` in its
   children's environment (ptyro scrubs both from sessions, §5.1); the socket might deliver prompts
-  without typing. Its protocol is
-  undocumented, and ptyro does not reverse-engineer credentials handling, so delivery stays on
-  the PTY. Adopting it needs a documented interface or the owner's decision.
+  without typing: it takes one NDJSON line `{"type":"user","message":{"role":"user","content":…}}`
+  (RESEARCH §II.4), not tried against a real session. It is undocumented, so prompts stay on the PTY;
+  adopting it needs a documented interface or the owner's decision.
 
 - **[verified 2026-10-20, 2.1.304, M5]** `claude auth status --json` (with `CLAUDE_CONFIG_DIR`
   for a non-default account) prints `loggedIn`, `email`, `orgId`, `orgName`,
@@ -6683,13 +6680,12 @@ learn something the hard way.
 - **[verified 2026-10-20, 0.143.0, M5]** `codex login status` prints one line ("Logged in using
   ChatGPT") and exits non-zero when logged out.
 
-- **[docs; M7]** Hook output ptyro relies on: a **Stop** hook printing
+- **[docs; M7; not run against a real 2.1.x]** A **Stop** hook printing
   `{"decision":"block","reason":"…"}` keeps Claude working with the reason as its next
-  instruction (`stop_hook_active` is true on the next Stop, so a loop is the hook's job to cap:
-  `max_bounces`). **PreToolUse** printing
+  instruction (`stop_hook_active` is true on the next Stop, so a loop is the hook's job to cap).
+  **PreToolUse** printing
   `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"…"}}`
-  denies the call and shows the reason to the model. Both were exercised against the fake agent
-  only, not a real 2.1.x session yet.
+  denies the call and shows the reason to the model. ptyro prints neither since 2026-11-17.
 - **[docs; M7]** `--mcp-config '<json>'` takes `{"mcpServers":{name:{type:"stdio",command,args,env}}}`
   inline; a stdio server's `env` is merged into its environment.
 - **[verified 2026-10-21, 2.1.305]** A `PermissionRequest` hook runs *alongside* the permission
@@ -6698,27 +6694,9 @@ learn something the hard way.
   closes the dialog and the tool runs. Answering "No" in the dialog first wins: a later hook
   "allow" is ignored. This is the basis of M9.5. (`permissions.ask: ["Bash(touch:*)"]` in
   `--settings` forces a prompt even where the user's settings would allow.)
-- **[verified 2026-10-21, 2.1.305; its fixture went with `ptyro-drive` on 2026-12-08]**
-  Structured mode (structured sessions drove it until they were removed on 2026-12-08, §7.1): `claude -p --input-format stream-json --output-format stream-json --verbose
-  --permission-prompt-tool stdio [--include-partial-messages]`. In: `{"type":"user","message":
-  {"role":"user","content":TEXT}}` lines. Out:
-  - `system/init` (`session_id`, `model`, `cwd`, `tools`…);
-  - `stream_event` (partial text, with `--include-partial-messages`);
-  - `assistant` (`text`, `thinking`, `tool_use`);
-  - `user` (`tool_result`);
-  - `result` (`subtype`, `is_error`, `result`, `total_cost_usd`, `duration_ms`, `usage`,
-    `stop_reason`);
-  - `control_request {request_id, request: {subtype: "can_use_tool", tool_name, display_name,
-    input, tool_use_id, description, permission_suggestions?}}`, answered `{"type":
-    "control_response","response":{"subtype":"success","request_id":…,"response":{"behavior":
-    "allow","updatedInput":…}}}` (or `{behavior: deny, message}`).
-
-  `control_request {subtype: interrupt}` ends a turn. `--resume <id>` works in both modes, so a
-  session started structured before that was removed (2026-11-17) resumes in the TUI. `--permission-prompts host|none` exists too.
-- **[spike; unverified]** The messaging socket (RESEARCH §II.4) takes one NDJSON line
-  `{"type":"user","message":{"role":"user","content":…}}`, without the optional auth line. ptyro
-  sent `interrupt` mail through it until mail was removed (2026-11-17). Not tried against a real
-  session.
+- **[verified 2026-10-21, 2.1.305]** `--resume <id>` works in `-p --input-format stream-json` mode and
+  in the TUI alike, so a conversation started in one goes on in the other. (Structured sessions,
+  which drove that mode, went on 2026-12-08, §7.1.)
 
 ### 20.2 Codex CLI
 
@@ -6743,32 +6721,19 @@ learn something the hard way.
   `config.toml` as `[projects."<path>"] trust_level`.
 - **[verified 2026-10-20, 0.143.0 binary strings]** Recognises `CODEX_HOME`, `CODEX_API_KEY`,
   `OPENAI_API_KEY`, `auth.json`, and the `cli_auth_credentials_store` setting (file vs keyring:
-  keyring entries may not be separated per `CODEX_HOME` → spike M0.10).
+  whether keyring entries are separate per `CODEX_HOME` wasn't checked; M0.10, closed 2026-12-18).
 
 - **[verified 2026-10-20, 0.143.0, M4.19 spike]** `codex app-server generate-json-schema --out
   DIR` works without auth and documents the JSON-RPC surface. It includes
   `account/rateLimits/read` → `{rateLimits: {primary, secondary}}` with `{usedPercent, resetsAt,
-  windowDurationMins}`, the `account/rateLimits/updated` notification, and the approval requests
-  `item/commandExecution/requestApproval` and `item/fileChange/requestApproval`.
+  windowDurationMins}` and the `account/rateLimits/updated` notification.
 - **[verified 2026-10-20, 0.143.0]** With a stale login, `account/rateLimits/read` returns 401
   "Could not parse your authentication token" even though `codex login status` says "Logged in".
-  Turns, approval routing through a side app-server, and the missing hook fixtures (§8.4) all
-  wait for a fresh `codex login`.
 
 - **[verified 2026-10-21, 0.143.0]** `codex app-server` speaks JSON-RPC lines *without* the
-  `jsonrpc` field. `initialize {clientInfo}` → `{userAgent, codexHome, platformFamily,
-  platformOs}`; then the `initialized` notification; `thread/start {cwd, approvalPolicy:
-  "on-request", sandbox: "workspace-write"}` → `{thread: {id, …}}` + `thread/started`. All were
-  run live. Turns, items and approvals follow the generated schema (`codex app-server
-  generate-json-schema --out DIR`: `item/started`/`completed`, `item/agentMessage/delta`,
-  `item/commandExecution/outputDelta`, `turn/completed {turn: {status}}`, server requests
-  `item/commandExecution/requestApproval` / `item/fileChange/requestApproval` answered
-  `{decision: accept|acceptForSession|decline|cancel}`). Logged out, a turn sends an `error`
-  notification and then `turn/completed` with status `failed` and the same message ("Your
-  access token could not be refreshed…"); ptyro shows it once, as `errored`/`auth`.
-- **[unverified; M7]** Codex's hooks are treated as Claude-compatible for output: ptyro answers a
-  PreToolUse with Claude's `permissionDecision: deny` JSON. MCP servers go in as
-  `-c mcp_servers.<name>.command=…`, `.args=[…]`, `.env={…}` (verified below).
+  `jsonrpc` field: `initialize {clientInfo}`, then the `initialized` notification. (Structured
+  sessions, which ran turns over it, went on 2026-12-08.)
+- MCP servers go in as `-c mcp_servers.<name>.command=…`, `.args=[…]`, `.env={…}` (verified below).
 - **[verified 2026-11-19, 0.167.1; `make verify-kb`] Hooks, `notify` and the rollout (KB0.2).** Fixtures:
   `crates/ptyro-agents/tests/fixtures/codex-0.167.1/hooks/` and `…/transcripts/`.
   - The `-c hooks.<Event>=[…]` flags with their `hooks.state` trust hashes (§8.4) still run our
@@ -6840,40 +6805,17 @@ learn something the hard way.
 
 ### 20.3 Gemini CLI
 
-History: ptyro no longer runs Gemini CLI as a built-in (removed 2026-11-17, §8.5). These facts
-are kept as they were found.
+ptyro no longer runs Gemini CLI as a built-in (removed 2026-11-17, §8.5). Kept as found:
 
-- **[verified 2026-10-19, 0.64.0 `--help`]** `--session-id <uuid>`, `-r/--resume`, `--list-sessions`,
-  `-o text|json|stream-json`, `--acp`, `--approval-mode default|auto_edit|yolo|plan`, `-w/--worktree`,
-  `gemini hooks migrate` (from Claude Code).
-- **[docs]** Hook events: `SessionStart`, `BeforeAgent`, `AfterAgent`, `BeforeTool`, `AfterTool`,
-  `Notification{notification_type: "ToolPermission"}`, `SessionEnd`, …; no `--settings` flag;
-  `GEMINI_CLI_SYSTEM_SETTINGS_PATH` and `GEMINI_CLI_HOME` exist. `ui.dynamicWindowTitle` shows
-  Ready/Action Required/Working in OSC 0. Honours `NO_COLOR`. Emits kitty keyboard push, `?2004h`,
-  `?1004h`, `?2026h`. https://geminicli.com/docs/hooks/
-- **[docs]** Free-tier users were moved to "Antigravity CLI" on 2026-06-18.
-- **[verified 2026-10-20, 0.64.0 bundle]** `getSystemSettingsPath()` honours
-  `GEMINI_CLI_SYSTEM_SETTINGS_PATH`, and `GEMINI_CLI_SYSTEM_DEFAULTS_PATH` overrides
-  `system-defaults.json`. Both are dropped unless the file and its parent are root-owned and not
-  group/world-writable. Settings merge order: schema defaults < system-defaults < user < workspace
-  (only if the folder is trusted) < system. `SessionEnd` fires 3× on `/quit`. Hook payloads carry
-  `timestamp`. Sensitive files in the Gemini home: `oauth_creds.json`, `google_accounts.json`,
-  `gemini-credentials.json`, `mcp-oauth-tokens.json`, `trusted_hooks.json`, `trustedFolders.json`.
-
-- **[docs; unverified M7]** A `BeforeTool` hook printing `{"decision":"deny","reason":"…"}`
-  denies the tool call. ptyro used it for leases and guards (removed 2026-11-17); verified-done
-  uses a follow-up prompt.
-
-- **[verified 2026-10-21, 0.64.0]** `gemini --acp` (ACP, JSON-RPC 2.0 lines):
-  - `initialize {protocolVersion: 1, clientCapabilities: {fs: {readTextFile: false,
-    writeTextFile: false}, terminal: false}}` → `{protocolVersion: 1, authMethods: [oauth-personal,
-    gemini-api-key, vertex-ai, gateway], agentInfo, agentCapabilities: {loadSession: true, …}}`;
-  - `session/new {cwd, mcpServers: []}` → `{sessionId, modes, models}`, then a `session/update`
-    `available_commands_update`.
-
-  Run live, also through ptyro (`make verify-structured`, removed 2026-12-08 with structured
-  sessions). Prompts, updates and
-  `session/request_permission` follow the ACP spec; not yet run against a real Gemini turn.
+- **[verified 2026-10-19, 0.64.0 `--help`]** Flags `--session-id <uuid>`, `-r/--resume`,
+  `--list-sessions`, `-o text|json|stream-json`, `--approval-mode default|auto_edit|yolo|plan`.
+- **[docs]** Hooks (`BeforeAgent`, `AfterAgent`, `BeforeTool`, `AfterTool`, `Notification`…) come
+  from settings, with no `--settings` flag. https://geminicli.com/docs/hooks/
+- **[verified 2026-10-20, 0.64.0 bundle]** `GEMINI_CLI_SYSTEM_SETTINGS_PATH` is dropped unless the
+  file and its parent are root-owned and not group/world-writable.
+- **[verified 2026-10-21, 0.64.0]** `gemini --acp` speaks ACP (JSON-RPC 2.0 lines, protocol version 1).
+- **[docs]** Free-tier users were moved to Antigravity CLI (§20.3b) on 2026-06-18.
+- Its history files are in §20.8.
 
 ### 20.3b Antigravity CLI (`agy`) **[verified 2026-12-08: 1.5.26 on macOS arm64, signed in with a Google AI Pro account]**
 
@@ -6965,21 +6907,16 @@ are kept as they were found.
   `permission.asked`/`permission.updated`, `permission.replied`, `session.error`. Not yet run
   against a real OpenCode.
 
-- **[docs, unverified: not installed]** `opencode serve` structured mode (M10.5, removed 2026-12-08): `POST /session`,
-  `POST /session/:id/prompt_async {parts}`, `message.part.updated` (text, reasoning, tool parts
-  with `state {status, input, output, title}`), `message.updated {info {cost, tokens}}`,
-  `session.idle`, `POST /session/:id/abort`. Tested only against the fake.
-
 - **[docs, not run; read 2026-11-19 from opencode.ai/docs (`mcp-servers`, `config`, `server`), as
   KB0.3 asked; OpenCode is not installed here]** What the knowledge base would need, and how it
-  differs from what §8.6 holds from 1.19.5 (and the CHAT0 spike did, until 2026-12-08):
+  differs from what §8.6 holds from 1.19.5:
   - **MCP servers are configuration, not a launch flag.** `{"mcp": {"servers": {"<name>": {"type":
     "local", "command": ["…", "…"], "environment": {…}, "disabled": false}}}}` in
     `~/.config/opencode/opencode.json(c)` or a project's `opencode.json(c)` or
     `.opencode/opencode.json(c)`; configs are merged, the project's over the global one. Tools are
     named `<server>_<tool>`. The pages read name no environment variable or flag that supplies a
     config for one launch, so handing OpenCode the tools means writing a file in the user's
-    project or home: **not in KB1** (§25.9).
+    project or home, which ptyro doesn't do (§25.9).
   - **A session's messages can be read from its server**: `GET /api/session/{sessionID}/message`
     (`limit`, `order`, `cursor`, `type` of `user` | `assistant` | `shell` | `compaction`), `GET
     /api/session` to list, `GET /api/experimental/session/{sessionID}/log` as a durable event log
@@ -7016,8 +6953,7 @@ are kept as they were found.
 - **[verified 2026-10-22, Claude Code 2.1.309]** Claude keeps each conversation's transcript at
   `<config dir>/projects/<cwd with every non-alphanumeric character a dash>/<conversation
   id>.jsonl` (`/Users/me/dev/easy_llm_wrapper` → `-Users-me-dev-easy-llm-wrapper`); the newest one
-  there is the conversation a Claude started in that directory is in. (Adopting one, UX1.4,
-  resumed it; removed 2026-11-17.)
+  there is the conversation a Claude started in that directory is in.
 - **[verified 2026-10-22, macOS 25.6, Claude Code 2.1.291–2.1.309]** Claude Code's native
   installer puts each release at `~/.local/share/claude/versions/<version>` and points
   `~/.local/bin/claude` at it, so the kernel names the process after the version (`ps` `ucomm`
@@ -7150,10 +7086,14 @@ are kept as they were found.
 
 ### 20.6b GitHub CLI (`gh`), as ptyro uses it **[docs; tested against `fake-gh`, not the real `gh`]**
 
-- **What ptyro still runs** (pull requests and checks were removed on 2026-11-17):
-  `gh issue view <n> --json number,title,body,url` for `--issue`, and `gh pr view <n> --json
-  title` for a `--pr` worktree's title (best effort; without a PR it exits non-zero with "no
-  pull requests found").
+- **What ptyro runs** (pull requests and checks were removed on 2026-11-17):
+  - `gh issue view <n> --json number,title,body,url` for `--issue`;
+  - `gh pr view <n> --json title` for a `--pr` worktree's title (best effort; without a PR it exits
+    non-zero with "no pull requests found");
+  - `gh api graphql --paginate` for a GitHub account's repositories and `gh repo clone <owner>/<name>
+    … -- --depth 1 --single-branch` to read one, both for the knowledge base (KB6, §25);
+  - `gh auth status` for whether you are logged in (§24.4), and `gh attestation verify` on a
+    downloaded release, when `gh` is there (§24.8).
 - `GH_PROMPT_DISABLED=1` keeps gh from asking anything; `GH_CONFIG_DIR`/`GH_TOKEN` pick the
   account (§10.10).
 
@@ -7224,13 +7164,10 @@ Checked against each tool's documentation on 2026-10-20. Marks: [V] official doc
   - Image fields: `build {dockerfile, context}`, `snapshot`, `image`.
   - `ports[] {port, name?}` is declarative; no environment map.
 
-### 20.8 The agents' own histories, and SQLite's FTS5 **[verified 2026-10-29 to 2026-11-19; the CHAT0 spike's chat-engine facts removed 2026-12-08]**
+### 20.8 The agents' own histories, and SQLite's FTS5 **[verified 2026-10-29 to 2026-11-19]**
 
-This was "Chat engines: the CHAT0 spike". Its facts about running Claude (stream-json), Codex
-(`app-server` threads), Gemini CLI and OpenCode as chat engines, and the size of `chat.db`, went
-with chats and structured sessions on 2026-12-08 (§22, §7.1; git history keeps them). What it and
-the knowledge base's checks learned about the agents' history files stays, because the knowledge
-base reads them (§25.6), and so do the tokenizer facts `kb.db` relies on.
+What the knowledge base's reader (§25.6) and `kb.db` rest on. The structured protocols this section
+also held went with chats and structured sessions on 2026-12-08 (§22, §7.1).
 
 **SQLite's FTS5** (SQLite 3.53.2, rusqlite 0.40.2 `bundled`, verified 2026-10-29):
 
@@ -7243,10 +7180,8 @@ base reads them (§25.6), and so do the tokenizer facts `kb.db` relies on.
   itself and `日本` is not. The `trigram` tokenizer does substrings (at about three times the
   index) and could be a second index, added when someone asks.
 
-**The agents' own histories** (first read by CHAT5's import, removed 2026-11-17; the formats
-stay as facts. 2026-10-30; Claude Code and Codex
-read from this Mac's files, read-only **[V]**; Gemini from 0.66.0's bundle **[S]**: it isn't used
-here):
+**The agents' own histories** (2026-10-30; Claude Code and Codex read from this Mac's files,
+read-only **[V]**; Gemini from 0.66.0's bundle **[S]**: it isn't used here):
 - **Claude Code** (2.1.x): `<config dir>/projects/<cwd with every non-alphanumeric as ->/<session
   id>.jsonl`, one JSON object a line. `type` `user` / `assistant` lines carry `uuid`,
   `parentUuid`, `sessionId`, `cwd`, `timestamp` (RFC 3339, ms), `isSidechain`, and `message.content`:
@@ -7339,8 +7274,7 @@ here):
   displayName, args, status, result, resultDisplay}]`, `thoughts`, `tokens`, `model`), a later record
   with the same id replacing the earlier; `{"$rewindTo": id}` drops that message and what follows;
   `{"$patch": {id, content?, toolCalls?, updates?, removeIds?, orderIds?}}`; `{"$set": {…}}`
-  (metadata, or every message). Sub-agents' files are in `chats/<parent id>/`. CHAT5's import
-  applied all but `orderIds`.
+  (metadata, or every message). Sub-agents' files are in `chats/<parent id>/`.
 - **OpenCode:** not installed here; its storage is not read.
 
 ### 20.10 WSL2 **[verified 2026-11-02: WSL 2.6.2.0, kernel 6.6.87.2, Ubuntu 24.04.3, Windows 11 build 26200]**
@@ -7361,9 +7295,7 @@ here):
   toast from WSL with no module installed. The title and body go as environment variables listed
   in `WSLENV` and become XML text nodes, so agent text never becomes script. Both test toasts
   appear in Windows' notification log (owner, 2026-11-02), the second with a 漢字 title [V].
-  (From WIN10 to 2026-11-18 a toast came from ptyro's own AppUserModelID and opened its session
-  when clicked, once `ptyro.exe` had registered them; that went with the native Windows build,
-  §20.12. The toast now comes from PowerShell, with Approve and Deny buttons.)
+  The toast comes from PowerShell, with Approve and Deny buttons (§20.12).
 - **Survival after the last terminal (WIN0.1).** WSL 2.6.2.0, Windows 11 build 26200
   (2026-11-03), measured with throwaway distros (`wsl --import` of an Alpine and an Ubuntu base
   rootfs) beside the owner's Ubuntu, so no terminal had to close. "Stops" is `wsl -l --running`
@@ -7380,7 +7312,7 @@ here):
   | …after its inner command exited, its Linux-side proxy left over | **held** until the proxy is killed (then 17 s) |
 
   So systemd and linger don't keep a distro running (as microsoft/WSL#13416 reports for 2.6.1
-  and 2.7.3). The 9 h 26 min overnight `make spike-wsl` run (2026-11-02/03, systemd and linger
+  and 2.7.3). The 9 h 26 min overnight WIN0.1 spike run (2026-11-02/03, systemd and linger
   on) survived because its heartbeats were started from a terminal: that terminal's `wslhost.exe`
   (started 22:46:22, its `wsl.exe` long gone) was still alive in the morning. A daemon started
   by a systemd unit at boot would have had nothing holding it. [V]
@@ -7419,7 +7351,7 @@ here):
   `doctor`'s interop check tells this case from interop turned off in `/etc/wsl.conf`. [V]
 - **`ps -o lstart` drifts on WSL.** For one PID 1 in one boot (same boot id) it printed 12:22:48,
   12:26:40 and 12:27:03 over the evening, so comparing it says "the distro restarted" when it
-  didn't. Field 22 of `/proc/1/stat` (clock ticks since boot) doesn't move; `spike-wsl` uses it. [V]
+  didn't. Field 22 of `/proc/1/stat` (clock ticks since boot) doesn't move; the WIN0.1 spike (since removed) used it. [V]
 - **Networking:** `wslinfo --networking-mode` prints `nat` by default. Under NAT, a web app bound to
   every interface (`access = open`) reaches Windows' localhost but not the Wi-Fi, so a phone can't
   reach it. `networkingMode=mirrored` under `[wsl2]` in `%USERPROFILE%\.wslconfig` (or Tailscale)
