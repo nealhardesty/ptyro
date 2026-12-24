@@ -12,7 +12,7 @@ Conventions:
 - Task IDs (`M1.4`) are stable; reference them in commits and PRs (`M1.4: query responder`).
 - Every milestone has a **Done when** — a demo-able acceptance test. A milestone is not done until
   that demo works on Linux *and* macOS.
-- `[ ]` todo · `[~]` in progress · `[x]` done · `(spike)` = experiment whose result is written back
+- `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` dropped · `(spike)` = experiment whose result is written back
   into SPEC §20 / §21 before dependent work starts.
 - **The CLI, the TUI and the web are all first class** (SPEC §1.3): a task is done when it
   works completely in all three, and its **Done when** demo runs in the TUI. The CLI and the TUI
@@ -43,18 +43,18 @@ Conventions:
 | **UX2** | Found in use | Small things the owner's own scratchpad caught while using ptyro: an About screen, a sidebar that shows a pushed worktree as done (done) |
 | **UX3** | Daily flow | Full-sized panels and splits only on request (you choose what fills one: a clone, a shell, any session; the split something new covers is kept), quick new (`C-n`, the worktree's agent; removed 2026-11-17 by mistake, back 2026-11-18), created means shown, `!` a new shell and the quick terminal a worktree's, usage limits in About, and what the pare-down cut by accident back (squash-merged and kept worktrees in clean-up, push after pairing again, the palette's themes; done) |
 | **H2** | Second hardening review | A review of the whole codebase by nine independent readers: ~150 findings verified and fixed; locks, the release pipeline and uninstall done; the rest listed here |
-| **MM1** | Many machines | Every laptop's agents from one place: other machines' workspaces beside yours in one sidebar, one CLI and one phone app (done) |
+| **MM1** | Many machines | Every laptop's agents from one place: other machines' workspaces beside yours in one sidebar, one CLI and one phone app (done 2026-12-18; MM1.D's machine scope is the owner's to decide) |
 | **CHAT** | Chat | A quick, general chat on your registered agents: many chats, forks and threads, recent chats in the sidebar and a full searchable history (keyword, then smart), web search out of the box, in every workspace including linked machines' (built 2026-10-29 to 2026-10-30; removed 2026-12-08 by the owner, rarely used: CHAT8) |
 | **AGY** | Antigravity, first class | Google's `agy` built in again beside Claude Code and Codex: setup, install, sign-in, updates, launch and resume, status, answers, the knowledge base's tools, transcripts, usage meters and doctor, from a live 1.5.26 (done 2026-12-08) |
 | **WIN** | Windows and PowerShell | pwsh sessions as good as bash everywhere; WSL2 checked, bridged and doctored (done). `ptyro.exe` in Windows Terminal and the native daemon on ConPTY were built, then removed 2026-11-18 (owner): on Windows, ptyro runs inside WSL2 (RESEARCH DD3) |
 | **SH** | Shells | tmux's windows in ptyro: every workspace gets a SHELLS section of numbered terminals for any command, made with `C-q C-c` and reached with `Alt-1…9`, the numbers stay put, and long commands say when they end (built 2026-11-04) |
 | **WEB2** | Real typing on the web | Letters as you type them (also mid-composition), dictation as one paste, the terminal takes the keys, every key exactly once across reconnects, predicted echo on a slow link (done 2026-11-19) |
 | **KB** | Knowledge base | One memory for you and your agents: agent sessions, projects' documents, comments, file names and commits, notes and shell commands (what they print only where you ask for it), searched by words and meaning from the CLI, the TUI's Library and the web, and by agents through three tools; `ptyro ingest folder/`; no model call at ingest; pointers offered at a prompt where you switch that on (decided 2026-11-19; the code of every task KB0 to KB5 is built, 2026-11-20, and reviewed, PR #121; open: three things were not run, and the box of KB1 stays unticked for them: a real agent inside the TUI (step 1 of the "Done when" with the real Claude and Codex; KB0.3's flags in an interactive Claude session were run 2026-12-18), the golden set with the real embedding model (KB1.6's `make kb-eval-real`: the model was not on the machine), and anything on Linux by hand (CI runs the tests there); SPEC §25) |
-| **HOME** | Home | One look at everything, ranked: what needs you, what was left hanging, what is being worked on and what is quiet, a row a project, with where each was left off (from the knowledge base) and every profile's usage; where a bare `ptyro` and the web app open (done 2026-11-23; the owner's hand check open) |
-| **HOME2** | Home Mission Control | Solve multi-agent context switching: Hybrid Home (active agent Mission Cards with project, workspace, worktree/branch, agent/model, summary on top; quiet projects below), Adaptive Master-Detail Mission Dossier, zero-token X-Ray (native checklists, subagent trees, honest Activity X-Ray, file-collision radar, spin warnings, "since you last looked"), Smart Automatic Clean-Room Living Mission Briefs (Wave 1), and Read-Only Fleet Chief-of-Staff Overwatch (Return-from-Away Standup, "Ask Your Fleet", 1-key Cross-Vendor Second Opinion; Wave 2) (decided 2026-12-10; SPEC §26.11–§26.17) |
+| **HOME** | Home | One look at everything, ranked: what needs you, what was left hanging, what is being worked on and what is quiet, a row a project, with where each was left off (from the knowledge base) and every profile's usage; where a bare `ptyro` and the web app open (done 2026-11-23; the owner's hand check closed 2026-12-18) |
+| **HOME2** | Home Mission Control | Solve multi-agent context switching: Hybrid Home (active agent Mission Cards with project, workspace, worktree/branch, agent/model, summary on top; quiet projects below), Adaptive Master-Detail Mission Dossier, zero-token X-Ray (native checklists, subagent trees, honest Activity X-Ray, file-collision radar, spin warnings, "since you last looked"), Smart Automatic Clean-Room Living Mission Briefs (Wave 1), and Read-Only Fleet Chief-of-Staff Overwatch (Return-from-Away Standup, "Ask Your Fleet", 1-key Cross-Vendor Second Opinion; Wave 2) (decided and built 2026-12-10; SPEC §26.11–§26.17) |
 | **TABS** | Machine and profile tabs | A strip of tabs over the sidebar, one per machine and profile in use (and `all`), each with what needs you; the sidebar lists the chosen tab's workspaces and the sessions running as its profile; in the TUI, the web and `ptyro ls` (done 2026-11-25) |
 | **ASB** | An agent's scrollback | `C-q [` on a full-screen agent (Claude Code, Codex, agy) scrolls back through its conversation, read from its transcript with each tool's output, above the live screen; the same in the web's scrollback and `ptyro read --scrollback` (done 2026-12-11) |
-| **KB6** | Repositories, placement and the Library's lens | The Library opens on the profile you are in and switches with one key; a GitHub account's repositories are read, and one is cloned as a project in a step; a checkout is read on its default branch only; an unplaced project is held; files dated by their last commit; a large removal waits (decided 2026-12-14) |
+| **KB6** | Repositories, placement and the Library's lens | The Library opens on the profile you are in and switches with one key; a GitHub account's repositories are read, and one is cloned as a project in a step; a checkout is read on its default branch only; an unplaced project is held; files dated by their last commit; a large removal waits (decided and built 2026-12-14) |
 | **Backlog** | Later / maybe | Editor, tasks, jj, libghostty, relay, … |
 
 Critical path: **M0 → M1 → M2 → M3 → M4** gives a daily-driver. M5 can interleave with M3/M4.
@@ -114,7 +114,6 @@ promoted into the M1 crates (the `pty-pane` spike became `ptyro-term`, `ptyro-pt
       `docs/fixtures.md` (how to record `.ptylog` fixtures). **S**
 - [x] **M0.9** Decide §21.1 (license: MIT) and §21.2 (prefix: `Ctrl-Space`, configurable; changed to `Ctrl-Q` plus `Ctrl-Space` on 2026-10-22) with the owner. **S**
 - [x] **M0.10 (spike, deferred to M3 by the owner)** Multi-account isolation (SPEC §10.10), for each installed agent with two
-  **Closed 2026-12-18 (owner):** the profiles it led to are built and checked on Claude (M4.3); the two-real-logins check on each OS is left to everyday use.
       real logins side by side on Linux *and* macOS:
       - does the isolation variable (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GEMINI_CLI_HOME`) fully
         separate auth, settings and conversation storage?
@@ -123,6 +122,7 @@ promoted into the M1 crates (the `pty-pane` spike became `ptyro-term`, `ptyro-pt
       - does ptyro's hook injection (M0.3/M0.4) still work in a non-default dir?
       - which command reports the logged-in account?
       Record the results in SPEC §20. **S**
+  **Closed 2026-12-18 (owner):** the profiles it led to are built and checked on Claude (M4.3); the two-real-logins check on each OS is left to everyday use.
 
 **Done when:** the M0.2 spike runs Claude Code interactively inside a ratatui pane well enough to
 complete a real task, and spike results for M0.3–M0.6 and M0.10 are written into SPEC §20 with "verified" tags.
@@ -2469,20 +2469,21 @@ a better way: the tailnet can issue a real Let's Encrypt certificate for the mac
   Codex's hook payloads. Shown as `opus 5.5` (`model_label`/`modelLabel`) in the TUI pane header,
   `ptyro ls` (MODEL column; `--json` has the raw id), and the web's cards, session pill and
   search. No new command, so no parity row. Not stored: a dormant session shows none.
-- [ ] **UX4.2 Spike: Gemini's and OpenCode's model** — S. *Needs a real Gemini session and an
-  OpenCode install; none is on the owner's machine today.* Find out, from a real run, and write
+- [ ] **UX4.2 Spike: Gemini's and OpenCode's model** — S. *Only OpenCode is left (2026-12-23): it
+  needs an OpenCode install, and none is on the owner's machine today.* Find out, from a real run, and write
   the answers into SPEC §8.5, §8.6 and §8.6c:
-  1. Gemini: does a `session-*.jsonl` chat file (or any hook, or `/stats`' title) record the
+  1. *Moot: Gemini CLI is no longer built in (2026-11-17).* Gemini: does a `session-*.jsonl` chat file (or any hook, or `/stats`' title) record the
      model, per message or per session? Does a `/model` switch change it? Else the fallbacks:
      `-m`/`--model`, `model.name` in `settings.json` (under the profile's `GEMINI_CLI_HOME`).
   2. OpenCode: is the model in `GET /session/:id/message` (`info.providerID`/`modelID`) and in
      the `message.updated` events ptyro already follows on `GET /event`? Does it change with
      the TUI's model picker? Does `opencode.db` hold it too (older `storage/` JSON layout)?
-  3. Antigravity (`agy`): the same questions, if it is installed by then.
+  3. *Done with AGY1 (2026-12-08): `crates/ptyro-agents/src/agy.rs` sends `Signal::Model`.*
+     Antigravity (`agy`): the same questions, if it is installed by then.
   Wrap it as `make spike-model` (a script under `scripts/`, like `spike-chat`); keep the fixtures
   under `crates/ptyro-agents/tests/fixtures/`. *Done when:* each agent has a verified source or
   a recorded "none", and `Signal::Model` comes from it with a fixture test (then UX4.3).
-- [ ] **UX4.3 Gemini's and OpenCode's model in the header** — S. After UX4.2: their adapters
+- [ ] **UX4.3 Gemini's and OpenCode's model in the header** — S. *(OpenCode's only: see UX4.2.)* After UX4.2: their adapters
   return `Signal::Model` from the verified source (OpenCode's from the SSE it already follows).
   The display code is done.
 - [ ] **UX4.4 Remember the model across a daemon restart** — S. Dormant sessions show none
@@ -2535,8 +2536,8 @@ into another repository, deep links to Settings load, dialogs keep their size, O
   uninstall` (plan, confirm, stop, remove; keeps repositories, branches and snapshots refs;
   `--backup`, `--purge-refs`, `--dry-run`, `--json`), `ptyro backup`, `scripts/install.sh`, and
   `make reset` as a wrapper; TUI actions and web (More → Daemon). SPEC §14.5, `docs/uninstall.md`.
-  *Still open here:* `ptyro update` (download, verify, replace, `daemon upgrade`; the installer
-  is the manual version), `ptyro restore`, a Homebrew tap, and a "newer version exists" notice.
+  *Since:* `ptyro update` (BOOT6), the "newer version exists" notice (BOOT5) and the Homebrew tap
+  are built; `ptyro backup` was removed 2026-11-17 (pare-down batch 8), so there is no `restore`.
 - [x] **H2.4 Tests that didn't exist.** *Done 2026-10-25.* Scope: an exhaustive `match` in
   `devices::needed` and `tests/scopes.rs` (a table of every request's scope, checked against the
   protocol enum, and 300+ requests from devices of each scope). Storage: a database from every
@@ -2558,11 +2559,11 @@ into another repository, deep links to Settings load, dialogs keep their size, O
   20 s; the `Push*` requests are `read` scope (a read-only phone may register push endpoints),
   deliberate but a write.
 - [ ] **H2.5 Profile isolation is not a boundary.** `HOME` is shared, so a profile with no
-  **Parked 2026-12-18 (owner).**
   `git.ssh_key` still reaches the default Keychain credential helper, `~/.ssh` keys, `~/.aws` and
   the client's `SSH_AUTH_SOCK`. Isolation removes credential-shaped *variables* (many more now),
   not files. Decide (a managed `HOME`? an empty `GIT_CONFIG_GLOBAL` and no agent socket by
   default?) or say so loudly in the profile docs. Related: finish M0.10.
+  **Parked 2026-12-18 (owner).**
 - [ ] **H2.6 The local CA is trusted for every site.** It has no name constraints, because adding
   them would break phones that already trust it. Documented, with a rotation recipe
   (docs/remote.md); a constrained CA with an explicit migration is the fix.
@@ -2597,17 +2598,17 @@ into another repository, deep links to Settings load, dialogs keep their size, O
     when the config loads. A certificate without its key is reported by `serve`, not by the
     file check: the settings panel sets the two one at a time.
 - [ ] **H2.8 Accessibility.** The web terminal is a canvas with no text view for a screen reader
-  **Parked 2026-12-18 (owner).**
   (a "text view" mode, like the chat view, would do); the TUI has `NO_COLOR` and a
   high-contrast theme and nothing else. SPEC doesn't say whether this is a goal.
+  **Parked 2026-12-18 (owner).**
 - [x] **H2.9 Unverified on hardware:** Android Gboard backspace in the web terminal and its
-  **Closed 2026-12-18 (owner):** tested in everyday use, no separate hand check.
   composition, iOS `visualViewport` panning, push on a real phone, Tailscale mode, a real
   Claude/Codex/Gemini turn per adapter (see "Left for the owner" above).
+  **Closed 2026-12-18 (owner):** tested in everyday use, no separate hand check.
 
 ---
 
-## MM1 — Many machines (proposed 2026-10-27; open)
+## MM1 — Many machines (proposed 2026-10-27; built 2026-10-27 to 2026-12-18)
 
 *Why:* the owner runs agents on two laptops and wants both from the phone, easily. Today each
 laptop serves its own web app at its own address, paired and installed separately (SPEC §16.4a
@@ -3464,7 +3465,7 @@ done.
   - ~~`NUL` for `/dev/null` (`ptyro-git`). Case-insensitive path comparison for projects and worktrees. Long-path-aware file calls.~~ [built] `os::DEV_NULL` for `core.hooksPath`; `os::canonicalize` drops `\\?\` (WIN6's find: roots were stored and shown so; stored ones are cleaned when loaded) and `os::path_starts_with` / `same_path` compare without case on Windows, for projects, worktrees and change sets. Long paths: the standard library's file calls add the long-path prefix themselves; git's `core.longpaths` is WIN8's.
   - Seen on Windows 11 with a release `ptyro.exe` and a native daemon: a shell running `ping` shows `ping` as its foreground program with its directory, a PowerShell listening on 48123 shows that port, and a project's root reads `C:\Users\…` (no `\\?\`). Natively, ptyro-core (147) and ptyro-store (23) pass; ptyro-pty's binary (28 tests, among them the foreground, session, port, Restart Manager and access-list ones) passed once and was refused by Smart App Control on a later build, so CI's `windows` job runs it.
   - **For WIN8:** npm's Claude Code runs as `node …\claude-code\cli.js`, so it is named `claude-code`, which no adapter knew. [done WIN8: it names Claude]
-- [x] **WIN8 Agents and worktrees on Windows** (R-WIN-17, R-WIN-18) **M** **Closed 2026-12-18; dropped 2026-11-18 (owner: native Windows removed; WSL2 stays).** What was built of it went too, but for the prompt-delivery checks every platform uses (`ready_needs_screen`, `pending_input`).
+- [-] **WIN8 Agents and worktrees on Windows** (R-WIN-17, R-WIN-18) **M** **Closed 2026-12-18; dropped 2026-11-18 (owner: native Windows removed; WSL2 stays).** What was built of it went too, but for the prompt-delivery checks every platform uses (`ready_needs_screen`, `pending_input`).
   - ~~`locate.rs` finds `claude.exe` (native installer), npm's `.cmd` shims, `codex.exe`, `opencode`, `agy`.~~ [built] by `PATHEXT`, with `%USERPROFILE%` as the home, in npm's prefix and `%APPDATA%\npm`, `~\.local\bin`, WinGet's links, Scoop's shims, nvm-windows and npx's cache; an npm `.cmd` shim runs what it starts (`node` + script, or the package's `.exe`), so no `cmd.exe` stands in between (SPEC §22 "Finding agents"). WIN7's `claude-code` (npm's `cli.js`) names Claude, and Windows names match without case or `.exe` (§8.7).
   - ~~Hooks written into agent settings run under Git Bash and PowerShell alike: `ptyro.exe` by full path, quoted for spaces. Tested against Claude's `"shell"` field.~~ [built] by full path with forward slashes, unquoted, which Git Bash, PowerShell and cmd all run (each tried); a path needing quotes becomes its 8.3 short name, and failing that Claude's hooks name `"shell": "powershell"` with `& '…'` (SPEC §20.12). Claude's `shell` field is from its docs: no Claude on the Windows machine to try it against yet.
   - ~~`ptyro statusline` runs the user's own status line with `sh -c` (`relay.rs`): Claude Code runs one through bash on Windows too (Git Bash), so it needs Git Bash's `sh` found there (WIN4 left it).~~ [built] where Claude would: Git Bash (`CLAUDE_CODE_GIT_BASH_PATH`, else Git for Windows' own), else Windows PowerShell (SPEC §8.3).
@@ -3498,7 +3499,7 @@ done.
   - ~~`--remote` to a Windows ssh host builds a command that pwsh and cmd both run (no `sh -c`, `remote.rs`).~~ [built] `ptyro proxy` as it is; the client finds a Windows host by asking it `%OS%` when the POSIX command fails, and remembers it. `ptyro proxy` on a Windows computer whose daemon is WSL's bridges into that distro.
   - ~~`ptyro serve` on Windows: TLS, pairing, Tailscale certificate (TS1).~~ [built] Keys written private (an access list, not a mode), the certificate names the computer, `tailscale.exe` found where its installer puts it, `pair --open` trusts the CA in Windows' store natively, and a server the daemon started leaves with it (`PTYRO_DAEMON_PID`).
   - **Not verified live:** Smart App Control refused the debug build that runs `tests/win11.rs` here (2026-11-05); CI's `windows` job runs it. No real Windows OpenSSH server or Tailscale was tried: the ssh path is tested with a stand-in that behaves as cmd.exe does (`tests/m9.rs`).
-- [x] **WIN12 Packaging and release** (R-WIN-15) **M** **Closed 2026-12-18; dropped 2026-11-18 (owner: native Windows removed; WSL2 stays): no Windows zips, signing, `install.ps1`, winget or scoop.**
+- [-] **WIN12 Packaging and release** (R-WIN-15) **M** **Closed 2026-12-18; dropped 2026-11-18 (owner: native Windows removed; WSL2 stays): no Windows zips, signing, `install.ps1`, winget or scoop.**
   - ~~`make release` builds~~ [built WIN3: the release workflow's Windows zips] and signs `x86_64`
     and `aarch64` Windows zips. Signing matters beyond trust: Smart App Control refuses some
     unsigned programs outright, with no per-file exception (SPEC §20.12). Options to weigh:
@@ -3521,7 +3522,7 @@ done.
     - Leaks: `e2e cli_autospawns_…` stops the daemon it starts even when it fails; a full `make test` leaves no process behind (checked by process list before and after).
     - Review round 1: setup-lock probes open the file for reading too (NFS's emulated `flock` makes a shared lock a read lock); a `SessionStart` idle is also held off by a guessed working that began after a prompt was typed (the agent at work on it); a server isn't started during an upgrade's handover either; on Windows a managed server tells its daemon by id and start time; the new fake knobs (`PTYRO_FAKE_HOOK_DELAY_MS`, `PTYRO_FAKE_LAGGY_BOX`) are test knobs. Review round 2: the second Enter only for Codex (above); a prompt that wraps in the box is matched by its start, so it is retried (Codex) or reported (the others); every exit that presses nothing reports; the slow-start test holds the first hook back with `PTYRO_FAKE_START_GATE` instead of timing it.
     - **Open:** `boot2 the_checklist_comes_back_…` (macOS, once: `C-q U` sent on `▾ main` opened no checklist, no screen evidence of why), and `shells long_commands_and_watches_say_so` (WSL, once) were not reproduced in loops here.
-- [x] **WIN14 Documentation** **S** **Closed 2026-12-18; dropped 2026-11-18 (owner: native Windows removed; WSL2 stays): README's Windows section says to install inside WSL2.**
+- [-] **WIN14 Documentation** **S** **Closed 2026-12-18; dropped 2026-11-18 (owner: native Windows removed; WSL2 stays): README's Windows section says to install inside WSL2.**
   - README: requirements (Windows 11, WSL2 or native), install, a Windows section, PowerShell.
   - SPEC: §3.4 (the tiers decided in WIN0.5), §4.5 (upgrade on Windows), §8.7 (shells), §14 (paths), §20 (a Windows section with WIN0's facts).
   - `docs/parity.md` rows for anything new.
@@ -3876,7 +3877,7 @@ ptyro installed from its release (`install.sh`), signed in to real accounts:
   live output, then Claude Code's, Codex's and gh's sign-ins run one after another (finish each in
   the browser). The last line names `ptyro profile login`. Then `ptyro new -a claude` and `ptyro
   new -a codex` each start, answer a prompt, and show working/idle in the sidebar.
-- **H2, Ubuntu, Gemini CLI:** `C-q U`, tick Gemini CLI: Node.js ticks itself ("ticked because
+- **H2, Ubuntu, Gemini CLI** [moot: Gemini CLI is no longer built in, 2026-11-17]**:** `C-q U`, tick Gemini CLI: Node.js ticks itself ("ticked because
   Gemini CLI needs it"); ⏎ installs nodejs.org's build into `~/.local/share/ptyro-tools` (24.04's
   apt Node.js is too old), offers the rc line, and a new terminal finds `gemini`.
 - ~~**H3, Windows 11 without WSL**~~ [dropped 2026-11-18: native Windows removed; WSL2 stays]: run `ptyro.exe`. The checklist
@@ -3900,7 +3901,7 @@ ptyro installed from its release (`install.sh`), signed in to real accounts:
 - **H9, offline:** with the network off, `ptyro` starts at once, `ptyro doctor` says it couldn't
   look for newer versions (a note, not an error); with `updates.check = "off"` (Settings →
   Updates), nothing is fetched (watch with `tcpdump` or the firewall log).
-- **H10, no agent:** on a machine with no agent, `ptyro chat new hi`, `ptyro new -a codex` and the
+- **H10, no agent:** on a machine with no agent, `ptyro new -a codex` and the
   web's new task each say what is missing and offer setup (the TUI's `C-q u`, the web's Set up
   button), naming Antigravity for a Google account.
 
@@ -3977,9 +3978,9 @@ strip is small and complete. No model writes any of it.
   (ranked under Needs you, unfolds, fits a phone, leaves by itself once answered, the bare
   address lands on it).
 - [x] **HOME.7 By hand** — S. The owner's own look, on real agents: the question heuristic
-  **Closed 2026-12-18 (owner):** tested in everyday use, no separate hand check.
   (§26.3) over a week of real replies, the thresholds (10 minutes, 2 hours, 30 days), and the
   strip with several profiles. Not run here: every test uses the fake agent.
+  **Closed 2026-12-18 (owner):** tested in everyday use, no separate hand check.
 
 **Later (SPEC §26.10):** tokens a project; an end-of-day sweep and ranking by risk of loss
 (R-UX-49); linked machines' trails; chats on home; Allow and Deny on the web's rows (now promoted to HOME2).
