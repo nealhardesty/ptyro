@@ -185,7 +185,8 @@ impl Recorder {
     }
 
     /// Bytes on disk (both segments).
-    pub fn bytes(&self) -> u64 {
+    #[cfg(test)]
+    fn bytes(&self) -> u64 {
         self.len + std::fs::metadata(self.dir.join("pty.log.1")).map_or(0, |m| m.len())
     }
 }

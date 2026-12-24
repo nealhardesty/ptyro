@@ -394,7 +394,7 @@ The exact versions are in the root `Cargo.toml`; this is what each is for.
 | Process info | none: `/proc` and `libproc` directly | cwd, foreground process |
 | Git | none: the git CLI | |
 | Files | `notify` 8 + `notify-debouncer-mini` | copy-on-write copies go through `cp` |
-| Diffs, imports | `similar` 3, `yaml-rust2` | |
+| Imports | `yaml-rust2` | |
 | Web server | `hyper` 1, `tokio-tungstenite`, `rustls` (ring), `rcgen`, `x509-parser` | `ptyro serve` (§16) |
 | Web Push | `p256`, `hkdf`, `aes-gcm` | |
 | Tests | `insta`, `proptest`, `criterion` | |
