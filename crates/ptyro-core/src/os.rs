@@ -12,27 +12,14 @@ pub const CLIENT_ENV: &[&str] =
 
 /// Open options for a file only its owner reads (create it with this).
 pub fn private(opts: &mut OpenOptions) -> &mut OpenOptions {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600)
-    }
-    #[cfg(not(unix))]
-    opts
+    use std::os::unix::fs::OpenOptionsExt;
+    opts.mode(0o600)
 }
 
 /// Open options that create the file with Unix mode `mode` (an rc file keeps its own).
 pub fn with_mode(opts: &mut OpenOptions, mode: u32) -> &mut OpenOptions {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(mode)
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = mode;
-        opts
-    }
+    use std::os::unix::fs::OpenOptionsExt;
+    opts.mode(mode)
 }
 
 /// Create `path` and any missing parents, each new one only its owner can enter (0700 on Unix).
@@ -71,32 +58,16 @@ pub fn detach(cmd: &mut std::process::Command) -> &mut std::process::Command {
 
 /// Whether process `pid` is running (and ours to signal).
 pub fn alive(pid: u32) -> bool {
-    #[cfg(unix)]
-    {
-        i32::try_from(pid)
-            .ok()
-            .and_then(rustix::process::Pid::from_raw)
-            .is_some_and(|p| rustix::process::test_kill_process(p).is_ok())
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = pid;
-        false
-    }
+    i32::try_from(pid)
+        .ok()
+        .and_then(rustix::process::Pid::from_raw)
+        .is_some_and(|p| rustix::process::test_kill_process(p).is_ok())
 }
 
 /// Make an existing file readable by its owner only (`chmod 600`).
 pub fn make_private(path: &Path) -> std::io::Result<()> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = path;
-        Ok(())
-    }
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
 }
 
 /// A directory only its owner can enter (`0700` on Unix), made if missing.
@@ -137,45 +108,25 @@ pub fn same_path(a: &Path, b: &Path) -> bool {
 
 /// The disk a file takes: its allocated blocks on Unix (a sparse file counts what it uses).
 pub fn allocated(meta: &std::fs::Metadata) -> u64 {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        meta.blocks() * 512
-    }
-    #[cfg(not(unix))]
-    {
-        meta.len()
-    }
+    use std::os::unix::fs::MetadataExt;
+    meta.blocks() * 512
 }
 
 /// The permission bits as Unix writes them (`0o644`), for messages like "is 644: others can read
 /// it".
 pub fn mode(meta: &std::fs::Metadata) -> Option<u32> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        Some(meta.permissions().mode() & 0o7777)
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = meta;
-        None
-    }
+    use std::os::unix::fs::PermissionsExt;
+    Some(meta.permissions().mode() & 0o7777)
 }
 
 /// Whether `p` is a file this user can run.
 pub fn is_executable(p: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
     let Ok(meta) = p.metadata() else { return false };
     if !meta.is_file() {
         return false;
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        meta.permissions().mode() & 0o111 != 0
-    }
-    #[cfg(not(unix))]
-    false
+    meta.permissions().mode() & 0o111 != 0
 }
 
 /// The names a program `prog` may have on disk: itself.
@@ -185,12 +136,7 @@ pub fn program_names(prog: &str) -> Vec<String> {
 
 /// This process's uid.
 pub fn uid() -> Option<u32> {
-    #[cfg(unix)]
-    {
-        Some(rustix::process::getuid().as_raw())
-    }
-    #[cfg(not(unix))]
-    None
+    Some(rustix::process::getuid().as_raw())
 }
 
 #[cfg(test)]
