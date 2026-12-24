@@ -1049,7 +1049,7 @@ happened, in words) or `Done`.
 | `SetupPlan{picks?}`, `SetupRun{picks, moves}` | §24 → `SetupPlan`, `SetupStarted` |
 | `Updates{note}`, `SelfUpdate`, `MachineUpdate{name}` | §24.7, §24.8a |
 | `MachineList`, `MachineAdd{name?, transport, token?, force, device?}`, `MachineRemove{name}`, `MachineHide{name, workspace, hidden}`, `MachineRetry{name}` | §16.4b |
-| `DevicePair{name, scope, machine}`, `DeviceClaim{code, via?, name?}`, `DeviceList`, `DeviceRevoke{id}` | `DevicePair` → `Pairing`, a single-use code; `DeviceClaim` trades it for `Paired`, once, and only `ptyro serve` sends it |
+| `DevicePair{name, scope, machine}`, `DeviceClaim{code, via?, name?}`, `DeviceList`, `DeviceRevoke{id}` | `DevicePair` → `Pairing`, a single-use code; `DeviceClaim` trades it for `Paired`, once, and only `ptyro serve` sends it. A device may send `DevicePair` and `DeviceRevoke` only with `full` scope |
 | `PushKey`, `PushSubscribe{sub}`, `PushUnsubscribe{endpoint}`, `PushTest` | |
 
 | Knowledge base (§25.14) and Home (§26.7, §26.14) | |
@@ -1113,7 +1113,7 @@ a new request doesn't compile until someone decides (§16.4).
 - **Retired requests say what went.** `RETIRED_REQUESTS` lists every request an older ptyro had and
   this one doesn't, with what it was and when it was removed: "this ptyro no longer has runs (removed
   2026-11-17); the client that asked is older than the daemon: update it (`ptyro update`)". `ptyro
-  serve`'s POST answers `410 Gone` with the same words. A removed request goes on that list in the
+  serve`'s POST answers `410 Gone`, saying what went and telling the page to reload. A removed request goes on that list in the
   same change; one that comes back leaves it (`last_launch`, 1.50).
 - **Linked machines need the same version** (§16.4b: another is `mismatch`), so between daemons only
   the user's own clients can be older or newer.
@@ -1184,7 +1184,7 @@ a new request doesn't compile until someone decides (§16.4).
 | 68 | `ReadScrollback.view`, `ScrollbackDoc.source` |
 | 69 | the Library's lens (`profile`, `by_profile`), GitHub accounts, `ProjectClone`, `KbPlace`, `KbSync.confirm_removal` |
 | 70 | `MachineAdd.device`: the device a claim made on the other machine, so `MachineRemove` can revoke it over the link. An older client sends none, and `machine rm` says how to revoke it by hand |
-| 71 | `SpawnSpec.draft`, `WorktreeSpec.draft`, `Agents.draft`: the first prompt typed without Enter (§8.2) |
+| 71 | `SpawnSpec.draft`, `WorktreeSpec.draft`, `Agents.draft`: the first prompt typed without Enter (§8.2). `PROTO` still says 70: the bump is owed |
 
 ### 6.5 Screen frames
 
@@ -4280,7 +4280,9 @@ CREATE TABLE session (id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NUL
 CREATE INDEX session_by_created ON session(created_at);
 CREATE TABLE session_event (id INTEGER PRIMARY KEY,
                             session_id TEXT NOT NULL REFERENCES session(id) ON DELETE CASCADE,
-                            at INTEGER NOT NULL, kind TEXT NOT NULL,   -- process|status|rename|restart
+                            at INTEGER NOT NULL, kind TEXT NOT NULL,
+                            -- process, status, rename, restart, hook, osc7501, prompt,
+                            -- reply, answer, resume, remote, kb_offer, …
                             detail JSON);
 CREATE INDEX session_event_by_session ON session_event(session_id, at);
 CREATE TABLE kv (key TEXT PRIMARY KEY, value JSON NOT NULL, updated_at INTEGER NOT NULL);  -- views, mutes, …
@@ -4297,8 +4299,8 @@ CREATE TABLE kv (key TEXT PRIMARY KEY, value JSON NOT NULL, updated_at INTEGER N
 - **A session's upsert rewrites its `worktree_id` and `project_id`**: a session can move into a
   project registered after it started (§10.1).
 - **Migrations are never edited once released**, only added (11 so far), and `ptyro.db` is copied
-  aside first (`ptyro.db.bak-v<N>`, two kept). Migrations 4, 6 to 9 and part of 3 and 10 made and
-  then dropped what the pare-down removed (runs, mail, leases, the inbox, ports, pull requests'
+  aside first (`ptyro.db.bak-v<N>`, two kept). Migration 4 and parts of 2 and 3 made
+  what 6 to 10 dropped in the pare-down (runs, mail, leases, the inbox, ports, pull requests'
   `kv` rows), so a fresh database passes through them too. What isn't ptyro's database was left as it
   was: branches, worktrees, `refs/ptyro/runs/*`, the archive refs and `archive-extras/`. The
   `kv` rows `archive:list` and `pairs` stay, for `ptyro doctor` to say what was left behind (§10.8,
@@ -4554,7 +4556,8 @@ is "the web is up when the daemon is".
   over a local connection; a refused code counts as a failed login); `POST /api/host` (the host
   operations, §16.4); `/ca.crt`; `/healthz`.
 - **Headers:** a strict CSP (`default-src 'none'`, `script-src 'self'`…), `X-Frame-Options:
-  DENY`, `nosniff`, `no-referrer`, a `Permissions-Policy`, `Cache-Control: no-store`.
+  DENY`, `nosniff`, `no-referrer`, a `Permissions-Policy`, `Cache-Control: no-store` (the
+  app's own files: `no-cache`, its icons a day).
 - **The WebSocket:** one WebSocket message per protocol frame (JSON text or MessagePack binary).
   The first message must be a Hello. `serve` rewrites it to `kind: web`, `via: ws:<peer>`,
   `pid: 0`, no `outer`, and drops a requested zstd. A `Reject` counts as a failed login: 10 from one
@@ -5373,9 +5376,9 @@ confine that.
 | Secrets in recordings/logs | files `0600`; recorder opt-out; logs never include PTY content above `trace` |
 | Secrets in the config file (literal tokens, webhooks) | everything ptyro writes there (`config edit`, `setup`, profile and pin commands) is 0600 in directories it creates 0700, replaced atomically; `ptyro doctor` warns when group or others can read or write it |
 | Data loss in worktrees | §10.8 rules; locks while running; marker files |
-| Remote access | off by default; the daemon's clients use a local socket only (its one TCP port is the opt-in approve/deny link listener, loopback/Tailscale unless `insecure`). `ptyro serve` is always HTTPS and listens where `[remote] access` says (this computer, plus your Tailscale network, or every interface). Devices: 256-bit tokens stored hashed, compared in constant time, scopes enforced per request and keystroke, a browser's Hello rewritten to `web`, a lockout after 10 failures, revocation closes live connections, pairing only locally and through a one-time code (single use, 10 minutes, so the printed link is worthless afterwards; the token itself is never printed), `full` by default with a warning (`--scope` for less), remote actions in the event log. The app ships a strict CSP and no third-party code. Web Push is end-to-end encrypted. Over ssh: the ssh login. E2E relay later (docs/remote.md has the threat model). |
+| Remote access | off by default; the daemon's clients use a local socket only (its one TCP port is the opt-in approve/deny link listener, loopback/Tailscale unless `insecure`). `ptyro serve` is always HTTPS and listens where `[remote] access` says (this computer, plus your Tailscale network, or every interface). Devices: 256-bit tokens stored hashed, compared in constant time, scopes enforced per request and keystroke, a browser's Hello rewritten to `web`, a lockout after 10 failures, revocation closes live connections, pairing and revoking only from this computer or a device with `full` scope, through a one-time code (single use, 10 minutes, so the printed link is worthless afterwards; the token itself is never printed), `full` by default with a warning (`--scope` for less), remote actions in the event log. The app ships a strict CSP and no third-party code. Web Push is end-to-end encrypted. Over ssh: the ssh login. E2E relay later (docs/remote.md has the threat model). |
 | Credentials | ptyro stores none for agents; uses the agents' own auth; remote tokens hashed; profile `secrets` resolved per spawn, memory-only, redacted everywhere |
-| An agent answering for a person, or widening what it may do (security review M1) | refused to any agent, whichever client it uses: `answer`; typing (`send`, `send --raw`, a client's keystrokes) into a session that is blocked on a person (Claude's dialog preselects "Yes", so one Enter approves); pairing or revoking devices and push subscriptions; trusting scripts (`project trust`, the `trust` fingerprint on new worktrees); upgrading or updating ptyro. Typing into an *idle* agent, reading and spawning configured agents stay allowed: a script driving other agents needs them (§15.1) |
+| An agent answering for a person, or widening what it may do (security review M1) | refused to any agent, whichever client it uses: `answer`; typing (`send`, `send --raw`, a client's keystrokes) into a session that is blocked on a person (Claude's dialog preselects "Yes", so one Enter approves); pairing or revoking devices and push subscriptions; trusting scripts (`project trust`, the `trust` fingerprint on new worktrees); upgrading the daemon to a binary it names, or updating ptyro. Typing into an *idle* agent, reading and spawning configured agents stay allowed: a script driving other agents needs them (§15.1) |
 | Telling an agent's request from yours | the connecting process (its pid from the kernel, never from the Hello) is placed in a session by: (1) its ancestry, the nearest ancestor that is a session's process; (2) its POSIX session (`getsid`): every session's child leads its own, so a double-forked, `nohup`ed or `disown`ed process is still placed; (3) on Linux, the `PTYRO_SESSION_ID` it was exec'd with (`/proc/<pid>/environ`), which `setsid` keeps. A client's keystrokes are placed once per connection. The daemon carries no session id (the client that starts it strips it), so neither do the checks it runs. Paired devices are people and held to their scope instead. **It fails open:** a process that leaves all three (`setsid env -u PTYRO_SESSION_ID`, `systemd-run`, `ssh localhost`; on macOS, any `setsid`) looks exactly like you at a plain shell, and is treated like you. Failing closed would refuse the CLI from every terminal that isn't a ptyro session; given the boundary above, ptyro accepts the gap |
 | Wrong account / identity (work ↔ personal) | profiles (§10.10): managed vars always scrubbed, credentials scrubbed for isolated profiles, resolution order shown, `match` guard, pins, resume bound to profile, labels everywhere; *not* an OS-level boundary |
 
