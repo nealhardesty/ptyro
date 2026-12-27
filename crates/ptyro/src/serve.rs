@@ -233,16 +233,8 @@ impl Peers {
     }
 
     fn save(&self, paths: &ptyro_core::paths::Paths) {
-        use std::io::Write;
         let Ok(text) = serde_json::to_string_pretty(self) else { return };
-        let path = peers_path(paths);
-        if let Ok(mut f) = ptyro_core::os::private(
-            std::fs::OpenOptions::new().write(true).create(true).truncate(true),
-        )
-        .open(&path)
-        {
-            let _ = f.write_all(text.as_bytes());
-        }
+        let _ = ptyro_core::config::write_private(&peers_path(paths), &text);
     }
 }
 
