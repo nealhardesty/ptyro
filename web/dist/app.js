@@ -15,7 +15,7 @@ import "./panel.js";
 import "./library.js";
 import { landOnHome } from "./home.js";
 import { machineChip, stateWords } from "./machines.js";
-import { activePeer, bootPeers, elsewhere, homeName, learnName, machineSwitch, merged, takeNotice } from "./peers.js";
+import { activePeer, bootPeers, elsewhere, homeName, learnName, machineSwitch, merged, removeMachine, switchTo, takeNotice } from "./peers.js";
 import { broadcast, currentTab, followSession, marked, newTask, sessionMenu, setTab, stripTabs, switchScroll, useSessions } from "./sessions.js";
 import { offerSetup, setupBanner, setupConnected, setupEvent } from "./settings.js";
 import { altDigitsOn, goShell, listWorkspace, readAltDigits, shellStrip, shellsGroup, shellsWorkspace } from "./shells.js";
@@ -274,10 +274,15 @@ function listView() {
     const tabLabel = tab ? tabs.find((t) => sameScope(t.scope, tab))?.label : undefined;
     // SHELLS have their group (SPEC §23.14), so they aren't among the cards twice.
     // Other machines paired with this app (MM1.A) join the list: who needs you first, whichever machine.
-    const others = elsewhere(KEEPS[show], statusOf, (st) => GLYPH[st] ?? "·", matches, statusWord);
-    const withOthers = (own) => merged(own.map((s) => ({ status: statusOf(s), name: s.name, node: sessionCard(s) })), others.map((o) => ({ row: o.row, node: o.node })));
-    listCards = () => { const f = everything.filter((s) => !s.loose && matches(s)); return f.length || others.length ? withOthers(f) : query ? [h("p", { class: "empty" }, `Nothing matches “${query}”.`)] : []; };
-    const body = everything.length || others.length ? listCards() : all.length ? [h("div", { class: "empty" }, h("p", {}, `Nothing is ${show} right now.`), h("button", { class: "small", title: tipOf("sidebar.filter"), onclick: () => setShow("all") }, "Show every session"))] : tabLabel ? [h("div", { class: "empty" }, h("p", {}, `Nothing runs as ${tabLabel} yet.`), h("button", { class: "small", title: tipOf("sidebar.tab"), onclick: () => setTab(null) }, "Show every machine and profile"), h("button", { class: "primary", title: tipOf("session.new"), onclick: () => newTask() }, "Start a task"))] : [h("div", { class: "empty" }, h("p", {}, "Nothing is running."), h("button", { class: "primary", title: tipOf("session.new"), onclick: () => newTask() }, "Start a task"), data.projects.size ? null : h("p", {}, h("a", { href: "#/setup", title: tipOf("first.run") }, "Set up ptyro first: your agents, accounts and repositories")))];
+    const allOthers = elsewhere(KEEPS[show], statusOf, (st) => GLYPH[st] ?? "·", () => true, statusWord);
+    listCards = () => {
+        const f = everything.filter((s) => !s.loose && matches(s));
+        const others = elsewhere(KEEPS[show], statusOf, (st) => GLYPH[st] ?? "·", matches, statusWord);
+        return f.length || others.length
+            ? merged(f.map((s) => ({ status: statusOf(s), name: s.name, node: sessionCard(s) })), others.map((o) => ({ row: o.row, node: o.node })))
+            : query ? [h("p", { class: "empty" }, `Nothing matches “${query}”.`)] : [];
+    };
+    const body = everything.length || allOthers.length ? listCards() : all.length ? [h("div", { class: "empty" }, h("p", {}, `Nothing is ${show} right now.`), h("button", { class: "small", title: tipOf("sidebar.filter"), onclick: () => setShow("all") }, "Show every session"))] : tabLabel ? [h("div", { class: "empty" }, h("p", {}, `Nothing runs as ${tabLabel} yet.`), h("button", { class: "small", title: tipOf("sidebar.tab"), onclick: () => setTab(null) }, "Show every machine and profile"), h("button", { class: "primary", title: tipOf("session.new"), onclick: () => newTask() }, "Start a task"))] : [h("div", { class: "empty" }, h("p", {}, "Nothing is running."), h("button", { class: "primary", title: tipOf("session.new"), onclick: () => newTask() }, "Start a task"), data.projects.size ? null : h("p", {}, h("a", { href: "#/setup", title: tipOf("first.run") }, "Set up ptyro first: your agents, accounts and repositories")))];
     const picked = [...marked].filter((id) => app.sessions.has(id));
     const tools = selecting
         ? h("div", { class: "select-bar" }, h("span", {}, `${picked.length} selected`), h("button", { class: "small primary", disabled: !picked.length, title: tipOf("session.broadcast"), onclick: () => { broadcast(picked); selecting = false; render(); } }, "Type to them"), h("button", { class: "small", onclick: () => { selecting = false; marked.clear(); render(); } }, "Cancel"))
@@ -577,7 +582,10 @@ function render() {
         return;
     }
     if (conn.state === "rejected") {
-        root.replaceChildren(h("div", {}, header("ptyro", false), h("main", { class: "center" }, h("p", {}, conn.reason), h("button", { title: tip("unpair"), onclick: () => void forget() }, "Forget this pairing"))));
+        const peer = activePeer();
+        root.replaceChildren(h("div", {}, header("ptyro", false), h("main", { class: "center" }, h("p", {}, peer ? `${peer.name}: ${conn.reason}` : conn.reason), peer
+            ? h("div", { class: "bar" }, h("button", { class: "primary", onclick: () => switchTo("") }, `Back to ${homeName()}`), h("button", { onclick: () => void removeMachine(peer.id) }, `Forget ${peer.name}`))
+            : h("button", { title: tip("unpair"), onclick: () => void forget() }, "Forget this pairing"))));
         return;
     }
     const r = route();

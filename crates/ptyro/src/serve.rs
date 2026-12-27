@@ -159,11 +159,18 @@ const WS_SILENCE: Duration = Duration::from_secs(70);
 struct State {
     ctx_paths: ptyro_core::paths::Paths,
     failures: Mutex<HashMap<IpAddr, (u32, Instant)>>,
+    /// Failed cross-origin `/api/pair` claims, keyed per `(ip, origin)` so another site can't
+    /// burn the user's own login lockout (SPEC §16.4b).
+    claim_failures: Mutex<HashMap<(IpAddr, String), (u32, Instant)>>,
     pending: Mutex<HashMap<IpAddr, u32>>,
     /// Open connections per peer address.
     open: Mutex<HashMap<IpAddr, u32>>,
     /// Host names (lowercase, no port) requests may carry besides IP addresses and localhost.
     hosts: Vec<String>,
+    /// Normalised `scheme://host[:port]` origins allowed when a reverse proxy rewrites `Host`.
+    proxy_origins: Vec<String>,
+    /// True when this server speaks HTTPS directly (rejects `http://` same-host origins).
+    tls: bool,
     /// The CA phones trust once (`/ca.crt`), when serving HTTPS.
     ca_pem: Option<String>,
     /// The certificates being served, when serving HTTPS: their stamp goes into `/sw.js`.
@@ -264,12 +271,20 @@ fn norm_origin(s: &str) -> Option<String> {
     let v6 = authority.starts_with('[');
     if host.is_empty()
         || host.starts_with(['.', '-'])
+        || (v6 && host.parse::<std::net::Ipv6Addr>().is_err())
         || (!v6 && host.contains([':', '[', ']']))
-        || port
-            .is_some_and(|p| p.is_empty() || p.len() > 5 || !p.bytes().all(|b| b.is_ascii_digit()))
     {
         return None;
     }
+    let port_num = match port {
+        Some(p) => {
+            if p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            Some(p.parse::<u16>().ok().filter(|&n| n > 0)?)
+        }
+        None => None,
+    };
     match scheme {
         "https" => {}
         "http" => {
@@ -280,17 +295,12 @@ fn norm_origin(s: &str) -> Option<String> {
         }
         _ => return None,
     }
-    // As a browser writes an Origin: no default port.
-    let default = if scheme == "https" { "443" } else { "80" };
-    let authority = match port {
-        Some(p) if p.trim_start_matches('0') == default => {
-            if v6 {
-                format!("[{host}]")
-            } else {
-                host.to_owned()
-            }
-        }
-        _ => authority.to_owned(),
+    // As a browser writes an Origin: no default port, canonical port digits.
+    let default = if scheme == "https" { 443 } else { 80 };
+    let host_part = if v6 { format!("[{host}]") } else { host.to_owned() };
+    let authority = match port_num {
+        Some(n) if n != default => format!("{host_part}:{n}"),
+        _ => host_part,
     };
     Some(format!("{scheme}://{authority}"))
 }
@@ -432,6 +442,26 @@ impl State {
             tracing::warn!(%ip, "locked out for {}m after {MAX_FAILURES} failed device logins", FAILURE_WINDOW.as_secs() / 60);
         }
     }
+
+    fn claim_locked_out(&self, ip: IpAddr, origin: &str) -> bool {
+        let key = (lockout_key(ip), origin.to_owned());
+        let f = self.claim_failures.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        f.get(&key).is_some_and(|(n, t)| *n >= MAX_FAILURES && t.elapsed() < FAILURE_WINDOW)
+    }
+
+    fn claim_failed(&self, ip: IpAddr, origin: &str) {
+        let key = (lockout_key(ip), origin.to_owned());
+        let mut f = self.claim_failures.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        f.retain(|_, (_, t)| t.elapsed() < FAILURE_WINDOW);
+        if f.len() >= 1024 && !f.contains_key(&key) {
+            return;
+        }
+        let e = f.entry(key).or_insert((0, Instant::now()));
+        e.0 += 1;
+        if e.0 == MAX_FAILURES {
+            tracing::warn!(%ip, %origin, "cross-origin pairing locked out for {}m after {MAX_FAILURES} failures", FAILURE_WINDOW.as_secs() / 60);
+        }
+    }
 }
 
 /// Where each `access` listens: the loopback address; plus this machine's Tailscale addresses
@@ -550,6 +580,21 @@ pub async fn run(
     // not be remade) doesn't stay allowed after it is no longer configured.
     let mut hosts: Vec<String> =
         config.remote.public_url.iter().chain([&base]).filter_map(|u| url_host(u)).collect();
+    let mut proxy_origins: Vec<String> =
+        config.remote.public_url.iter().filter_map(|u| norm_origin(u)).collect();
+    for name in &tailnet {
+        if let Some(o) = norm_origin(&format!("https://{name}"))
+            && !proxy_origins.contains(&o)
+        {
+            proxy_origins.push(o);
+        }
+        if tls.is_some()
+            && let Some(o) = norm_origin(&format!("https://{name}:{port}"))
+            && !proxy_origins.contains(&o)
+        {
+            proxy_origins.push(o);
+        }
+    }
     hosts.extend(tailnet);
     hosts.extend(crate::tls::names_for(&cert_names));
     let ca = tls.as_ref().filter(|_| !own_cert).map(|t| t.ca_fingerprint.as_str());
@@ -639,9 +684,12 @@ pub async fn run(
     let state = Arc::new(State {
         ctx_paths: ctx.paths.clone(),
         failures: Mutex::new(HashMap::new()),
+        claim_failures: Mutex::new(HashMap::new()),
         pending: Mutex::new(HashMap::new()),
         open: Mutex::new(HashMap::new()),
         hosts,
+        proxy_origins,
+        tls: tls.is_some(),
         ca_pem: tls.as_ref().filter(|_| !own_cert).map(|t| t.ca_pem.clone()),
         served: acceptor.clone(),
         remote: ctx.remote.is_some(),
@@ -935,19 +983,54 @@ fn forwarded_for(headers: &hyper::HeaderMap) -> Option<IpAddr> {
     Some(ip)
 }
 
+fn norm_authority(authority: &str, scheme: &str) -> String {
+    let a = authority.trim_end_matches('/').trim_end_matches('.').to_ascii_lowercase();
+    let default = if scheme == "https" { ":443" } else { ":80" };
+    if let Some(rest) = a.strip_suffix(default)
+        && (!rest.contains(':') || rest.ends_with(']'))
+    {
+        return rest.to_owned();
+    }
+    a
+}
+
+fn is_json_content_type(headers: &hyper::HeaderMap) -> bool {
+    headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(';').next())
+        .is_some_and(|m| m.trim().eq_ignore_ascii_case("application/json"))
+}
+
 /// The CSRF defence for what changes state or opens a session: a request that says which page it
 /// came from (`Origin`, always sent by a browser for a WebSocket and a POST) must come from this
 /// server's own page, or a page the visitor happens to have open could use it. Requests with no
 /// `Origin` are not browsers' (a script, `curl`, the notification actions).
-fn origin_ok(origin: Option<&str>, host: Option<&str>, names: &[String]) -> bool {
+fn origin_ok(
+    origin: Option<&str>,
+    host: Option<&str>,
+    tls: bool,
+    proxy_origins: &[String],
+) -> bool {
     let Some(origin) = origin else { return true };
-    let Some((_, authority)) = origin.split_once("://") else { return false };
-    let authority = authority.trim_end_matches('/').to_ascii_lowercase();
-    if host.is_some_and(|h| authority == h.trim_end_matches('.').to_ascii_lowercase()) {
+    let Some((scheme, raw_authority)) = origin.split_once("://") else { return false };
+    let scheme = scheme.to_ascii_lowercase();
+    if !matches!(scheme.as_str(), "http" | "https") {
+        return false;
+    }
+    if tls && scheme != "https" {
+        return false;
+    }
+    let authority = norm_authority(raw_authority, &scheme);
+    if authority.is_empty() {
+        return false;
+    }
+    if host.is_some_and(|h| authority == norm_authority(h, &scheme)) {
         return true;
     }
-    // Behind a proxy the Host may be rewritten: the names this server is configured for count.
-    names.contains(&strip_port(&authority).to_owned())
+    // Behind a reverse proxy the Host may be rewritten: explicit configured external origins count.
+    let full = format!("{scheme}://{authority}");
+    proxy_origins.contains(&full)
 }
 
 async fn handle(
@@ -964,16 +1047,18 @@ async fn handle(
     let path = req.uri().path().to_owned();
     let origin = req.headers().get(header::ORIGIN).and_then(|v| v.to_str().ok());
     // Cross-site: refused before it can count as anyone's failed login. Except a page of
-    // another machine's web app that paired with this server (MM1.A: `known`), and the claim of
-    // a code from any page (the code is the secret, once, rate-limited like any login): those
-    // are answered with CORS headers, naming that one origin.
+    // another machine's web app that paired with this server (MM1.A: `known`), and a JSON claim
+    // of a pairing code (which browsers preflight, rate-limited per origin): those are answered
+    // with CORS headers, naming that one origin.
     let mut cors = None;
-    if !origin_ok(origin, host, &st.hosts) {
+    if !origin_ok(origin, host, st.tls, &st.proxy_origins) {
         let page = origin.and_then(norm_origin);
         if page.is_some() {
             st.prune_pages().await;
         }
-        let claim = path == "/api/pair" && matches!(*req.method(), Method::POST | Method::OPTIONS);
+        let claim = path == "/api/pair"
+            && (*req.method() == Method::OPTIONS
+                || (*req.method() == Method::POST && is_json_content_type(req.headers())));
         match page {
             Some(o) if claim || st.page_allowed(&o) => cors = Some(o),
             _ if path == "/ws" || matches!(*req.method(), Method::POST | Method::OPTIONS) => {
@@ -1048,10 +1133,16 @@ async fn route(
             Some(login) if !st.locked_out(ip) => api_host(req, &st, via, ip, login).await,
             _ => busy(),
         },
-        (&Method::POST, "/api/pair") => match st.begin(ip) {
-            Some(login) if !st.locked_out(ip) => api_pair(req, &st, via, ip, login, page).await,
-            _ => busy(),
-        },
+        (&Method::POST, "/api/pair") => {
+            let blocked = match &page {
+                Some(origin) => st.claim_locked_out(ip, origin),
+                None => st.locked_out(ip),
+            };
+            match st.begin(ip) {
+                Some(login) if !blocked => api_pair(req, &st, via, ip, login, page).await,
+                _ => busy(),
+            }
+        }
         (&Method::GET, "/healthz") => respond(StatusCode::OK, "text/plain", "ok"),
         // The CA this machine's certificate comes from, for a phone to trust once.
         (&Method::GET, "/ca.crt") => match &st.ca_pem {
@@ -1354,7 +1445,9 @@ async fn peer_op(
         other => Err(format!("no such operation: {other}")),
     };
     Some(out.map(|()| {
-        peers.save(&st.ctx_paths);
+        if op != "web.peers" {
+            peers.save(&st.ctx_paths);
+        }
         serde_json::json!({ "machines": peers.machines, "pages": peers.pages })
     }))
 }
@@ -1582,7 +1675,11 @@ async fn api_pair(
             )
         }
         Ok(Err(e)) if e.code == ptyro_core::ErrorCode::PermissionDenied => {
-            st.failed(ip);
+            if let Some(origin) = &page {
+                st.claim_failed(ip, origin);
+            } else {
+                st.failed(ip);
+            }
             respond(StatusCode::UNAUTHORIZED, "text/plain", e.message)
         }
         Ok(Err(e)) => {
@@ -1753,9 +1850,12 @@ mod tests {
             })
             .unwrap(),
             failures: Mutex::new(HashMap::new()),
+            claim_failures: Mutex::new(HashMap::new()),
             pending: Mutex::new(HashMap::new()),
             open: Mutex::new(HashMap::new()),
             hosts: Vec::new(),
+            proxy_origins: Vec::new(),
+            tls: false,
             ca_pem: None,
             served: None,
             remote: false,
@@ -1779,28 +1879,51 @@ mod tests {
 
     #[test]
     fn a_page_from_elsewhere_cannot_use_the_server() {
-        let names = vec!["box.tail1234.ts.net".to_owned()];
+        let proxy = vec!["https://box.tail1234.ts.net".to_owned()];
         // Not from a browser (no Origin), or from this server's own page.
-        assert!(origin_ok(None, Some("127.0.0.1:7091"), &names));
-        assert!(origin_ok(Some("http://127.0.0.1:7091"), Some("127.0.0.1:7091"), &names));
+        assert!(origin_ok(None, Some("127.0.0.1:7091"), false, &proxy));
+        assert!(origin_ok(Some("http://127.0.0.1:7091"), Some("127.0.0.1:7091"), false, &proxy));
         assert!(origin_ok(
             Some("https://BOX.tail1234.ts.net"),
             Some("box.tail1234.ts.net"),
-            &names
+            true,
+            &proxy
         ));
-        // A proxy that rewrote Host: the configured name still counts.
-        assert!(origin_ok(Some("https://box.tail1234.ts.net"), Some("127.0.0.1:7091"), &names));
-        // Another site, another port of this machine, `null`, junk.
+        // A proxy that rewrote Host: the configured external origin still counts.
+        assert!(origin_ok(
+            Some("https://box.tail1234.ts.net"),
+            Some("127.0.0.1:7091"),
+            false,
+            &proxy
+        ));
+        // Another site, another port of this machine, scheme downgrade, `null`, junk.
         for bad in [
             "https://evil.example",
             "http://127.0.0.1:9999",
             "http://localhost:7091",
+            "http://box.tail1234.ts.net:9999",
             "null",
             "file://",
             "evil",
         ] {
-            assert!(!origin_ok(Some(bad), Some("127.0.0.1:7091"), &names), "{bad}");
+            assert!(!origin_ok(Some(bad), Some("127.0.0.1:7091"), false, &proxy), "{bad}");
         }
+        assert!(!origin_ok(
+            Some("http://box.tail1234.ts.net"),
+            Some("box.tail1234.ts.net"),
+            true,
+            &proxy
+        ));
+        // norm_origin validates ports and IPv6 brackets cleanly.
+        assert_eq!(
+            norm_origin("https://box.example:08443").as_deref(),
+            Some("https://box.example:8443")
+        );
+        assert_eq!(norm_origin("https://box.example:443").as_deref(), Some("https://box.example"));
+        assert_eq!(norm_origin("http://[::1]:7091").as_deref(), Some("http://[::1]:7091"));
+        assert!(norm_origin("https://box.example:0").is_none());
+        assert!(norm_origin("https://box.example:70000").is_none());
+        assert!(norm_origin("http://[not-v6]:7091").is_none());
     }
 
     #[test]
@@ -1826,9 +1949,12 @@ mod tests {
             })
             .unwrap(),
             failures: Mutex::new(HashMap::new()),
+            claim_failures: Mutex::new(HashMap::new()),
             pending: Mutex::new(HashMap::new()),
             open: Mutex::new(HashMap::new()),
             hosts: Vec::new(),
+            proxy_origins: Vec::new(),
+            tls: false,
             ca_pem: None,
             served: None,
             remote: false,

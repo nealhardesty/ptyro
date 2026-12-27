@@ -6,7 +6,7 @@
 import { conn, host } from "./conn.js";
 import { data, splitMachine } from "./data.js";
 import { accent } from "./machine.js";
-import { peersSection } from "./peers.js";
+import { canManagePeers, peersSection } from "./peers.js";
 import { actions, NAME_HINT, ago, ask, badge, bar, confirm, errText, form, h, menu, row, section, sheet, ui, views } from "./kit.js";
 const ACTIONS = {
     "machine.list": "Other machines whose workspaces show here: how each link stands, and its workspaces",
@@ -50,7 +50,7 @@ function machinesView() {
     const full = conn.scope === "full";
     const body = list.length ? h("div", { class: "rows" }, ...list.map((m) => row(h("span", {}, machineChip(`${m.name}:`) ?? m.name, " ", badge(m.state === "online" ? "online" : stateWords(m), m.state === "online" ? "ok" : "bad")), [transportWords(m), m.version ? `ptyro ${m.version}` : "", `${m.workspaces.length - m.hidden.length} workspace(s)${m.hidden.length ? `, ${m.hidden.length} hidden` : ""}`, m.state !== "online" && m.fix ? `→ ${m.fix}` : ""].filter(Boolean).join(" · "), "⋯", { onclick: () => machineMenu(m) })))
         : h("div", { class: "empty" }, h("p", {}, "No other machines. Add one, and its workspaces show here beside this machine's, named like laptop2 / work."), full ? h("button", { class: "primary", title: tip("machine.add"), onclick: addMachine }, "Add a machine") : null);
-    return h("div", {}, ui.header("Machines", "#/more", full ? h("button", { class: "icon plus", title: tip("machine.add"), "aria-label": "Add a machine", onclick: addMachine }, "＋") : null), h("main", { class: "stack", title: tip("machine.list") }, conn.machine ? h("p", { class: "intro" }, "Connected to ", machineChip(`${conn.machine}:`) ?? conn.machine, ` (${conn.machine}). Its daemon reaches the others.`) : null, body, full ? section("This machine on another", h("div", {}, h("p", { class: "sub" }, "Make a code here, then add it on the other machine. Or add this one there over ssh."), bar(h("button", { title: tip("machine.pair"), onclick: pairMachine }, "Make a code")))) : null, peersSection(full), !full ? h("p", { class: "sub" }, "Adding and removing machines needs a device paired with ", h("code", {}, "ptyro pair --scope full"), ".") : null));
+    return h("div", {}, ui.header("Machines", "#/more", full ? h("button", { class: "icon plus", title: tip("machine.add"), "aria-label": "Add a machine", onclick: addMachine }, "＋") : null), h("main", { class: "stack", title: tip("machine.list") }, conn.machine ? h("p", { class: "intro" }, "Connected to ", machineChip(`${conn.machine}:`) ?? conn.machine, ` (${conn.machine}). Its daemon reaches the others.`) : null, body, full ? section("This machine on another", h("div", {}, h("p", { class: "sub" }, "Make a code here, then add it on the other machine. Or add this one there over ssh."), bar(h("button", { title: tip("machine.pair"), onclick: pairMachine }, "Make a code")))) : null, peersSection(canManagePeers(conn.scope)), !full ? h("p", { class: "sub" }, "Adding and removing machines needs a device paired with ", h("code", {}, "ptyro pair --scope full"), ".") : null));
 }
 function machineMenu(m) {
     menu(m.name, [

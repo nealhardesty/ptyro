@@ -71,7 +71,7 @@ const AUTO_PROFILE = "automatic (worktree → project pin → workspace)";
 /// default), the worktree in context and its others, a new worktree of it; then every other
 /// project the same way.
 export function placeOptions(projects: Project[], wts: Worktree[], where?: string): [string, string][] {
-  const ctx = where?.startsWith("p:") ? where.slice(2) : where?.startsWith("w:") ? data.worktrees.get(where.slice(2))?.project : undefined;
+  const ctx = where?.startsWith("p:") ? where.slice(2) : where?.startsWith("w:") ? wts.find((w) => w.id === where.slice(2))?.project : undefined;
   const ordered = [...projects].sort((a, b) => Number(b.id === ctx) - Number(a.id === ctx));
   return ordered.flatMap((p) => {
     const mine = wts.filter((w) => w.project === p.id).sort((a, b) =>

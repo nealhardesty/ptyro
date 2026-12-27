@@ -1134,11 +1134,11 @@ const scenarios = {
       await tab.waitFor("its pairing button", `[...document.querySelectorAll("button")].some((b) => b.textContent === "Pair with another machine's app")`);
       await tab.eval(`[...document.querySelectorAll("button")].find((b) => b.textContent === "Pair with another machine's app").click()`);
       await tab.waitFor("the form", `!!document.querySelector(".sheet input")`);
-      await tab.eval(`(() => { const i = document.querySelector(".sheet input"); i.value = ${JSON.stringify(link("e2e-page"))}; i.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+      await tab.eval(`(() => { window.__beforeReload = true; const i = document.querySelector(".sheet input"); i.value = ${JSON.stringify(link("e2e-page"))}; i.dispatchEvent(new Event("input", { bubbles: true })); })()`);
       await tab.click(".sheet-foot .primary");
       // The page reloads once (its policy now names the machine), claims the code, and the list has
       // the other machine's session with its chip.
-      await tab.waitFor("the page back after its reload", `!!document.querySelector("header") && !document.querySelector(".sheet")`, 30_000);
+      await tab.waitFor("the page back after its reload", `!window.__beforeReload && !!document.querySelector("header") && !document.querySelector(".sheet")`, 30_000);
       await tab.eval(`location.hash = "#/"`);
       await tab.waitFor("the other machine's session, with its chip", `[...document.querySelectorAll("a.card")].some((c) => c.querySelector(".name")?.textContent.startsWith("bear-shell") && c.querySelector(".machine-chip")?.textContent.includes("bear"))`, 30_000);
       await tab.waitFor("the switcher", `[...document.querySelectorAll(".chips.machines button")].length === 2`);

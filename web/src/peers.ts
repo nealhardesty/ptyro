@@ -8,7 +8,7 @@
 // What this is not: MM1.B (the daemon links machines, and the web sees a linked machine's
 // workspaces through its one daemon). That stays; this adds a page that talks to machines itself.
 
-import { Conn, homeToken, host, setActive, store } from "./conn.js";
+import { Conn, conn, homeToken, host, setActive, store } from "./conn.js";
 import type { Target } from "./conn.js";
 import { accent } from "./machine.js";
 import { mergeOrder, nameFromUrl, parsePairLink, uniqueName, withPeer } from "./peerkit.js";
@@ -125,6 +125,7 @@ async function finishAdd(): Promise<void> {
     if (made.error) throw new Error(made.error);
     peers = made.peers;
     await save();
+    navigator.serviceWorker?.controller?.postMessage({ t: "refresh" });
     notice = `${name} is paired: its sessions show with this machine's`;
   } catch (e) {
     // Nothing was kept there: this page's policy forgets the address again.
@@ -138,15 +139,23 @@ export async function removeMachine(id: string): Promise<void> {
   const p = peers.find((x) => x.id === id);
   if (!p) return;
   if (p.device) {
-    try { await watches.get(id)?.conn.request({ t: "device_revoke", id: p.device }, 5000); } catch { /* it isn't reachable: revoke it there yourself */ }
+    const c = id === activeId ? conn : watches.get(id)?.conn;
+    try { await c?.request({ t: "device_revoke", id: p.device }, 5000); } catch { /* it isn't reachable: revoke it there yourself */ }
   }
   peers = peers.filter((x) => x.id !== id);
   await save();
   watches.get(id)?.stop();
   watches.delete(id);
-  void host("web.peer.remove", { url: p.url }, true).catch(() => {});
+  void host("web.peer.remove", { url: p.url }, true)
+    .then(() => navigator.serviceWorker?.controller?.postMessage({ t: "refresh" }))
+    .catch(() => {});
   if (activeId === id) { store.remove("ptyro.active"); location.hash = "#/"; location.reload(); return; }
   ui.render();
+}
+
+/// Whether this device has `full` scope on home (whose `web.peer.add` updates the page's CSP).
+export function canManagePeers(activeScope: string): boolean {
+  return activeId ? watches.get("")?.scope === "full" : activeScope === "full";
 }
 
 /// Show another machine: the page reloads onto it (`""` is this page's own).
@@ -179,6 +188,7 @@ class Watch {
       else if (this.conn.machine && !this.id) store.set("ptyro.home", this.conn.machine);
       this.conn.request({ t: "list" }).then((r) => { this.sessions = new Map((r.sessions as Session[]).map((s) => [s.id, s])); ui.render(); }, () => {});
     } else if (m.t === "disconnected") {
+      this.sessions.clear();
       ui.render();
     } else if (m.t === "event") {
       const e = m.event;
@@ -244,6 +254,7 @@ export function machineSwitch(): HTMLElement | null {
 export function elsewhere(keep: (s: Session) => boolean, statusOf: (s: Session) => string, glyph: (st: string) => string, matches: (s: Session) => boolean, word: (st: string) => string): { row: Elsewhere; node: HTMLElement }[] {
   const out: { row: Elsewhere; node: HTMLElement }[] = [];
   for (const w of watches.values()) {
+    if (w.conn.state !== "open") continue;
     const machine = labelOf(w);
     for (const s of w.sessions.values()) {
       if (s.quick || !keep(s) || s.loose || !matches(s)) continue;
@@ -274,9 +285,10 @@ export function elsewhere(keep: (s: Session) => boolean, statusOf: (s: Session) 
 /// Where the elsewhere rows fall among `own` (statuses in list order): the same order as
 /// everything else, this machine's first among equals.
 export function merged<T>(own: { status: string; name: string; node: T }[], other: { row: Elsewhere; node: T }[]): T[] {
-  const names = [homeName(), ...peers.map((p) => p.name)];
+  const activeName = activePeer()?.name ?? homeName();
+  const names = [activeName, homeName(), ...peers.map((p) => p.name)].filter((n, i, a) => a.indexOf(n) === i);
   const rows = mergeOrder<Elsewhere & { node: T }>([
-    ...own.map((o) => ({ machine: names[0], peer: "own", state: "open", status: o.status, blocked: false, id: "", name: o.name, since: 0, detail: "", node: o.node })),
+    ...own.map((o) => ({ machine: activeName, peer: "own", state: "open", status: o.status, blocked: false, id: "", name: o.name, since: 0, detail: "", node: o.node })),
     ...other.map((o) => ({ ...o.row, node: o.node })),
   ] as (Elsewhere & { node: T })[], names);
   return rows.map((r) => r.node);

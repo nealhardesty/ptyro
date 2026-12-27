@@ -8,7 +8,7 @@ import { conn, host } from "./conn.js";
 import { data, splitMachine } from "./data.js";
 import type { Machine } from "./data.js";
 import { accent } from "./machine.js";
-import { peersSection } from "./peers.js";
+import { canManagePeers, peersSection } from "./peers.js";
 import { actions, NAME_HINT, ago, ask, badge, bar, confirm, errText, form, h, menu, row, section, sheet, ui, views } from "./kit.js";
 
 const ACTIONS = {
@@ -69,7 +69,7 @@ function machinesView(): HTMLElement {
       full ? section("This machine on another", h("div", {},
         h("p", { class: "sub" }, "Make a code here, then add it on the other machine. Or add this one there over ssh."),
         bar(h("button", { title: tip("machine.pair"), onclick: pairMachine }, "Make a code")))) : null,
-      peersSection(full),
+      peersSection(canManagePeers(conn.scope)),
       !full ? h("p", { class: "sub" }, "Adding and removing machines needs a device paired with ", h("code", {}, "ptyro pair --scope full"), ".") : null));
 }
 

@@ -179,7 +179,7 @@ fn another_machines_page_uses_this_server_only_after_claiming_a_code_of_it() {
     assert!(file.contains(PAGE) && file.contains(&device) && !file.contains("ptd_"), "{file}");
 
     // Revoked: its page is refused again.
-    let out = b.d.cmd().args(["devices", "revoke", &device]).output().unwrap();
+    let out = b.d.cmd().args(["devices", "revoke", "--yes", &device]).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let deadline = Instant::now() + WAIT;
     while b.ws(PAGE) != 403 {
