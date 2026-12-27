@@ -301,14 +301,6 @@ impl Daemon {
         self.kb.wake.notify_one();
     }
 
-    /// Wait until the queue is empty and nothing is being written or waiting to be tried
-    /// again.
-    #[cfg(test)]
-    pub(crate) async fn kb_idle(&self) {
-        let mut rx = self.kb.pending.subscribe();
-        let _ = rx.wait_for(|n| *n == 0).await;
-    }
-
     /// Sources that were not kept, newest last, with why.
     pub(crate) fn kb_skipped(&self) -> Vec<Skipped> {
         self.kb.skipped.locked().iter().cloned().collect()
@@ -630,6 +622,16 @@ pub(crate) fn store_err(e: ptyro_store::StoreError) -> Error {
 // stops counting at the first `#[cfg(test)]`, so nothing that ships may come after one.)
 #[cfg(test)]
 mod golden;
+
+#[cfg(test)]
+impl Daemon {
+    /// Wait until the queue is empty and nothing is being written or waiting to be tried
+    /// again.
+    pub(crate) async fn kb_idle(&self) {
+        let mut rx = self.kb.pending.subscribe();
+        let _ = rx.wait_for(|n| *n == 0).await;
+    }
+}
 
 #[cfg(test)]
 mod tests {

@@ -183,12 +183,6 @@ impl Recorder {
         self.start(size)?;
         self.write(2, keyframe)
     }
-
-    /// Bytes on disk (both segments).
-    #[cfg(test)]
-    fn bytes(&self) -> u64 {
-        self.len + std::fs::metadata(self.dir.join("pty.log.1")).map_or(0, |m| m.len())
-    }
 }
 
 fn parse(bytes: &[u8], out: &mut Vec<Timed>, base: &mut (u64, u64)) {
@@ -288,6 +282,14 @@ pub fn raw_output(records: &[Timed]) -> Vec<u8> {
         }
     }
     v
+}
+
+#[cfg(test)]
+impl Recorder {
+    /// Bytes on disk (both segments).
+    fn bytes(&self) -> u64 {
+        self.len + std::fs::metadata(self.dir.join("pty.log.1")).map_or(0, |m| m.len())
+    }
 }
 
 #[cfg(test)]
