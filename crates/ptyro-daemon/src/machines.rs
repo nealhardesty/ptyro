@@ -50,6 +50,10 @@ pub(crate) struct MachineRecord {
     pub added_ms: u64,
     #[serde(default)]
     pub hidden: Vec<String>,
+    /// The device this machine's claim made on the other side (MM1.D): `machine rm` revokes it
+    /// there while the link is up.
+    #[serde(default)]
+    pub device: Option<String>,
 }
 
 /// What a link last heard from its machine, with the machine in every name.
@@ -983,13 +987,22 @@ impl Daemon {
     pub(crate) async fn handle_machines(self: &Arc<Self>, req: Request) -> Result<Reply, Error> {
         match req {
             Request::MachineList => Ok(Reply::Machines { machines: self.machine_infos() }),
-            Request::MachineAdd { name, transport, token, force } => {
-                self.add_machine(name, transport, token, force).await
+            Request::MachineAdd { name, transport, token, force, device } => {
+                self.add_machine(name, transport, token, force, device).await
             }
             Request::MachineRemove { name } => {
                 let name = self.machine_named(&name)?;
                 let gone = self.links.locked().remove(&name);
                 let Some(link) = gone else { return Err(Error::missing("machine", &name)) };
+                // The device its claim made there goes too, while the link is up to say so
+                // (else it stays listed there, never used again).
+                if let (Some(id), Some(client)) = (&link.record.device, &link.client) {
+                    let revoke = client.request(Request::DeviceRevoke { id: id.clone() });
+                    match tokio::time::timeout(Duration::from_secs(5), revoke).await {
+                        Ok(Ok(_)) => {}
+                        _ => tracing::info!(machine = %name, "its device there was not revoked"),
+                    }
+                }
                 let _ = std::fs::remove_file(self.token_path(&name));
                 self.save_machines().await;
                 // Its things leave every list.
@@ -1103,6 +1116,7 @@ impl Daemon {
         transport: MachineTransport,
         token: Option<String>,
         force: bool,
+        device: Option<String>,
     ) -> Result<Reply, Error> {
         if let MachineTransport::Ssh { target } = &transport
             && (target.trim().is_empty() || ptyro_client::remote::parse(target).0.starts_with('-'))
@@ -1166,8 +1180,13 @@ impl Daemon {
                 Error::internal(format!("token: {e}"))
             })?;
         }
-        let record =
-            MachineRecord { name: name.clone(), transport, added_ms: now_ms(), hidden: Vec::new() };
+        let record = MachineRecord {
+            name: name.clone(),
+            transport,
+            added_ms: now_ms(),
+            hidden: Vec::new(),
+            device: device.filter(|_| token.is_some()),
+        };
         self.open_link(record);
         if let Some(l) = self.links.locked().get_mut(&name) {
             l.info.version = version.clone();

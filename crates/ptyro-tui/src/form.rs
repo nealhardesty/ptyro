@@ -1411,6 +1411,7 @@ pub fn session_wizard(
     let wizard = crate::app::Wizard {
         agent: Some(agent),
         prompt,
+        draft: form.get("delivery") == "draft",
         name,
         pr,
         issue,
@@ -1440,29 +1441,49 @@ impl App {
         agents.push(("@command".into(), "a command…".into()));
         let agent_sel =
             w.agent.as_ref().and_then(|a| agents.iter().position(|o| o.0 == *a)).unwrap_or(0);
-        // Where: a new worktree of each project (this one first), its worktrees, here.
-        let here_project = w.project.clone();
+        // Where, fewest keystrokes first: the project in context, its main checkout (the
+        // default), the worktree in context and its others, a new worktree of it; then every
+        // other project the same way; here last.
+        let here_project = w.project.clone().or_else(|| {
+            let id = w.worktree.as_ref()?;
+            self.worktrees.iter().find(|x| x.id == *id).map(|x| x.project.clone())
+        });
         let mut places: Vec<(String, String)> = Vec::new();
         let mut projects: Vec<&ptyro_core::model::ProjectInfo> =
             self.projects.iter().filter(|p| p.machine.is_none()).collect();
         projects.sort_by_key(|p| Some(&p.id) != here_project.as_ref());
         for p in &projects {
+            let mut wts: Vec<&ptyro_core::model::WorktreeInfo> = self
+                .worktrees
+                .iter()
+                .filter(|x| {
+                    x.project == p.id
+                        && x.state == ptyro_core::model::WorktreeState::Ready
+                        && x.machine.is_none()
+                })
+                .collect();
+            wts.sort_by_key(|x| (!x.is_root, Some(&x.id) != w.worktree.as_ref(), x.qualified()));
+            // The root first, then the worktree in context, then the rest.
+            for x in wts {
+                let what = if x.is_root { " (main checkout)" } else { "" };
+                places.push((format!("{IN_WT}{}", x.id), format!("in {}{what}", x.qualified())));
+            }
             places.push((format!("{NEW_IN}{}", p.id), format!("a new worktree of {}", p.slug)));
         }
-        let mut wts: Vec<&ptyro_core::model::WorktreeInfo> = self
-            .worktrees
-            .iter()
-            .filter(|x| x.state == ptyro_core::model::WorktreeState::Ready && x.machine.is_none())
-            .collect();
-        wts.sort_by_key(|x| (Some(&x.project) != here_project.as_ref(), !x.is_root, x.qualified()));
-        for x in wts {
-            let what = if x.is_root { " (main checkout)" } else { "" };
-            places.push((format!("{IN_WT}{}", x.id), format!("in {}{what}", x.qualified())));
-        }
         places.push((String::new(), format!("here, in {}", self.here().display())));
-        // As the task box does: a project in context means a new worktree of it.
-        let place_sel = match (&w.project, &w.worktree) {
-            (Some(p), _) => places.iter().position(|x| x.0 == format!("{NEW_IN}{p}")),
+        // The default: the project in context's main checkout, else its first place; with no
+        // project, the worktree in context, else here. (The task box's ⏎ still makes a new
+        // worktree named after the task.)
+        // `N` (a name already in it) is a new worktree.
+        let place_sel = match (&here_project, &w.worktree) {
+            (Some(p), _) if w.name.is_some() && w.prompt.is_none() => {
+                places.iter().position(|x| x.0 == format!("{NEW_IN}{p}"))
+            }
+            (Some(p), _) => {
+                let root = self.worktrees.iter().find(|x| x.project == *p && x.is_root);
+                root.and_then(|r| places.iter().position(|x| x.0 == format!("{IN_WT}{}", r.id)))
+                    .or_else(|| places.iter().position(|x| x.0 == format!("{NEW_IN}{p}")))
+            }
             (None, Some(id)) => places.iter().position(|p| p.0 == format!("{IN_WT}{id}")),
             _ => None,
         }
@@ -1497,6 +1518,16 @@ impl App {
                 "Its first prompt; also its title and, for a new worktree, its name",
             )
             .with(w.prompt.clone().unwrap_or_default()),
+            Field::choice(
+                "delivery",
+                "Prompt",
+                opts([
+                    ("draft".into(), "typed in its input box, not sent: you add detail".into()),
+                    ("send".into(), "typed and sent as soon as it is ready".into()),
+                ]),
+                usize::from(self.config.ui.first_prompt == ptyro_core::config::FirstPrompt::Send),
+                "What the task does once the agent is ready (the default is [ui] first_prompt)",
+            ),
             Field::choice(
                 "agent",
                 "Run",

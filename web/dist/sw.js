@@ -10,7 +10,7 @@ const sw = self;
 const SHELL = "ptyro-shell-";
 const FILES = [
     "/", "/style.css", "/manifest.webmanifest", "/icon.svg", "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png", "/apple-touch-icon.png",
-    ...["app", "color", "conn", "data", "flow", "kit", "projects", "qr", "screen", "sessions", "settings", "grid", "keys", "outbox", "predict", "term", "panel", "cfgkit", "machine", "machines", "library", "libkit", "home", "homekit", "shells", "shellkit", "setupkit"].map((m) => `/${m}.js`),
+    ...["app", "color", "conn", "data", "flow", "kit", "projects", "qr", "screen", "sessions", "settings", "grid", "keys", "outbox", "predict", "term", "panel", "cfgkit", "machine", "machines", "library", "libkit", "home", "homekit", "shells", "shellkit", "setupkit", "peers", "peerkit"].map((m) => `/${m}.js`),
 ];
 const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
 /// Fetch every file fresh; when all of them came, keep them as a generation of their own and
@@ -23,12 +23,15 @@ async function snapshot() {
         return [f, r];
     }));
     const bodies = await Promise.all(got.map(([, r]) => r.clone().arrayBuffer()));
-    const all = new Uint8Array(bodies.reduce((n, b) => n + b.byteLength, 0));
+    // Include `/`’s Content-Security-Policy header so adding/removing a paired peer rotates the shell cache.
+    const csp = new TextEncoder().encode(got[0][1].headers.get("content-security-policy") ?? "");
+    const all = new Uint8Array(bodies.reduce((n, b) => n + b.byteLength, 0) + csp.byteLength);
     let at = 0;
     for (const b of bodies) {
         all.set(new Uint8Array(b), at);
         at += b.byteLength;
     }
+    all.set(csp, at);
     const name = SHELL + hex(await crypto.subtle.digest("SHA-256", all)).slice(0, 16);
     if (!(await caches.keys()).includes(name)) {
         const c = await caches.open(name);
@@ -64,6 +67,12 @@ sw.addEventListener("activate", (e) => {
                 await caches.delete(k);
         await sw.clients.claim();
     })());
+});
+sw.addEventListener("message", (e) => {
+    if (e.data?.t === "refresh") {
+        refreshed = Date.now();
+        e.waitUntil(snapshot().catch(() => { refreshed = 0; }));
+    }
 });
 // Network first (the app updates with ptyro), the cached generation when offline. Never the API.
 sw.addEventListener("fetch", (e) => {

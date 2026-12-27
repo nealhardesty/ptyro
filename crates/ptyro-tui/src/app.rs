@@ -170,6 +170,9 @@ pub struct Wizard {
     pub name: Option<String>,
     /// The first prompt, from the task box (UX1.9); also the title and, slugged, the name.
     pub prompt: Option<String>,
+    /// Type the prompt into the agent's input box without sending it (`ui.first_prompt`, the
+    /// form's Prompt field).
+    pub draft: bool,
     /// Where the work comes from (UX1.10): a PR, an issue, or an existing branch.
     pub pr: Option<u32>,
     pub issue: Option<String>,
@@ -4240,6 +4243,11 @@ impl App {
     /// here, with no project). Nothing typed: today's fast path, a random name.
     pub(crate) fn start_task(&mut self, text: String, name: Option<String>, w: Wizard) {
         let text = text.trim().to_owned();
+        // The task is left in the agent's input box unless `ui.first_prompt` says send.
+        let w = Wizard {
+            draft: self.config.ui.first_prompt == ptyro_core::config::FirstPrompt::Draft,
+            ..w
+        };
         let (slug, agent, _) = self.task_plan(&text, name.as_deref(), &w);
         if let (Some((pr, issue)), Some(p)) = (work_source(&text), w.project.clone()) {
             // The issue's text becomes the prompt (the daemon's); a PR's agent starts on its branch.
@@ -4326,19 +4334,12 @@ impl App {
         self.overlay = Some(Overlay::Task { text, name, naming, wizard: w });
     }
 
-    /// Step two: where. A new worktree of the current project first; with no project, after
-    /// "here", adding one (then a new worktree in it).
+    /// Step two: where, fewest keystrokes first: the current project's main checkout, the
+    /// worktree in context, its others, then a new worktree of it; then the other projects'
+    /// worktrees. With no project, after "here", adding one (then a new worktree in it).
     fn open_targets(&mut self, w: Wizard) {
         let mut items = Vec::new();
         let project = w.project.as_ref().and_then(|p| self.project(p)).cloned();
-        if let Some(p) = &project {
-            items.push(Item {
-                label: format!("+ new worktree in {}", p.slug),
-                detail: "an isolated checkout on a new branch, random name".into(),
-                key: None,
-                target: Target::NewWorktree(p.id.clone()),
-            });
-        }
         let mut wts: Vec<&WorktreeInfo> = self
             .worktrees
             .iter()
@@ -4346,11 +4347,21 @@ impl App {
                 x.state == WorktreeState::Ready && self.tree().project_ids().contains(&x.project)
             })
             .collect();
-        // The context worktree first, then its project's, then the rest.
         wts.sort_by_key(|x| {
-            (Some(&x.id) != w.worktree.as_ref(), Some(&x.project) != w.project.as_ref(), !x.is_root)
+            (Some(&x.project) != w.project.as_ref(), !x.is_root, Some(&x.id) != w.worktree.as_ref())
         });
+        let mut new_wt = project.map(|p| Item {
+            label: format!("+ new worktree in {}", p.slug),
+            detail: "an isolated checkout on a new branch, random name".into(),
+            key: None,
+            target: Target::NewWorktree(p.id.clone()),
+        });
+        let has_project = new_wt.is_some();
         for x in wts {
+            // The new worktree sits after the project's own worktrees.
+            if Some(&x.project) != w.project.as_ref() {
+                items.extend(new_wt.take());
+            }
             let branch = x.branch.clone().unwrap_or_default();
             items.push(Item {
                 label: x.qualified(),
@@ -4359,8 +4370,9 @@ impl App {
                 target: Target::Worktree(x.id.clone()),
             });
         }
+        items.extend(new_wt.take());
         // Where else the work can come from (UX1.10).
-        if project.is_some() {
+        if has_project {
             items.push(Item {
                 label: "+ from a PR or an issue…".into(),
                 detail: "paste its URL, or its number".into(),
@@ -4376,7 +4388,7 @@ impl App {
         }
         let here = self.here().display().to_string();
         items.push(Item { label: "here".into(), detail: here, key: None, target: Target::Here });
-        if project.is_none() {
+        if !has_project {
             items.push(Item {
                 label: "+ add a project…".into(),
                 detail: "pick a repository, then start in a new worktree of it".into(),
@@ -4458,6 +4470,7 @@ impl App {
                         cwd,
                         worktree,
                         prompt: w.prompt.clone(),
+                        draft: w.draft,
                         title: w.title.clone().or_else(|| w.prompt.clone()),
                         name: w.name.clone().filter(|n| !n.is_empty()),
                         profile: w.profile.clone(),
@@ -6594,6 +6607,7 @@ pub(crate) fn worktree_spec(w: &Wizard, project: &str) -> WorktreeSpec {
         profile: w.profile.clone(),
         // The prompt goes to the agent; with no agent it's still the title.
         prompt: w.prompt.clone().filter(|_| agent.is_some()),
+        draft: w.draft,
         title: w.title.clone().or_else(|| w.prompt.clone()),
         agent,
         // Where the work comes from (UX1.10).
@@ -7667,13 +7681,15 @@ mod tests {
         assert_eq!(f.get("prompt"), "Fix the flaky test in tests/api.rs now");
         assert_eq!(f.get("name"), "fix-flaky-test-x-y.");
         assert_eq!(f.get("agent"), "claude");
-        assert_eq!(f.get("where"), "new:p1", "a new worktree of the project in context");
+        assert_eq!(f.get("where"), "wt:p1-root", "the project in context's main checkout");
+        assert_eq!(f.get("delivery"), "draft", "the task is left in the agent's box by default");
         assert_eq!(f.get("private"), "", "Private is on the form, off unless `kb.private`");
         // The bad name is said on ⏎; fixed, ⏎ creates the worktree with every option.
         key(&mut app, KeyCode::Enter, Mods::NONE);
         assert!(matches!(&app.overlay, Some(Overlay::Form(f)) if f.error.is_some()));
         typed(&mut app, "\x08");
         let Some(Overlay::Form(f)) = &mut app.overlay else { panic!() };
+        f.choose("where", "new:p1");
         f.choose("setup", "");
         f.choose("private", "yes");
         if let Some(crate::form::Field { kind: crate::form::Kind::Text { value, .. }, .. }) =
@@ -7695,6 +7711,88 @@ mod tests {
         assert!(!spec.setup, "setup unticked");
         assert_eq!(spec.agent.as_deref(), Some("claude"));
         assert_eq!(spec.private, Some(true), "the form's Private switch (SPEC §25.7a)");
+        assert!(spec.draft, "typed in the agent's box, not sent");
+    }
+
+    #[test]
+    fn the_form_offers_the_checkout_first_then_worktrees_then_a_new_one() {
+        let mut app = app();
+        with_project(&mut app);
+        app.projects.push(project("p2", "other"));
+        let mut other = root("p2");
+        other.project_slug = "other".into();
+        app.worktrees.push(other);
+        let mut side = root("p1");
+        side.id = "w-side".into();
+        side.name = "side".into();
+        side.is_root = false;
+        let mut aaa = side.clone();
+        aaa.id = "w-aaa".into();
+        aaa.name = "aaa".into();
+        app.worktrees.push(side);
+        app.worktrees.push(aaa);
+        let places = |app: &App| -> Vec<String> {
+            let Some(Overlay::Form(f)) = &app.overlay else { panic!("the form") };
+            let crate::form::Kind::Choice { options, .. } =
+                &f.fields.iter().find(|x| x.key == "where").unwrap().kind
+            else {
+                panic!()
+            };
+            options.iter().map(|o| o.0.clone()).collect()
+        };
+        // From a worktree: its project's checkout first (and chosen), the worktree in context
+        // next, the project's others, a new one; then the other project; here last.
+        app.open_session_form(Wizard {
+            project: Some("p1".into()),
+            worktree: Some("w-side".into()),
+            ..Wizard::default()
+        });
+        assert_eq!(
+            places(&app),
+            ["wt:p1-root", "wt:w-side", "wt:w-aaa", "new:p1", "wt:p2-root", "new:p2", ""]
+        );
+        let Some(Overlay::Form(f)) = &app.overlay else { panic!() };
+        assert_eq!(f.get("where"), "wt:p1-root");
+        // The other project in context puts it first.
+        app.open_session_form(Wizard { project: Some("p2".into()), ..Wizard::default() });
+        assert_eq!(places(&app)[..2], ["wt:p2-root", "new:p2"]);
+        let Some(Overlay::Form(f)) = &app.overlay else { panic!() };
+        assert_eq!(f.get("where"), "wt:p2-root");
+        // Nothing in context: here is chosen, as before.
+        app.open_session_form(Wizard::default());
+        let Some(Overlay::Form(f)) = &app.overlay else { panic!() };
+        assert_eq!(f.get("where"), "");
+        // The wizard's own step lists the same way: checkout, worktrees, then "+ new".
+        app.open_targets(Wizard { project: Some("p1".into()), ..Wizard::default() });
+        let Some(Overlay::Picker { palette, .. }) = &app.overlay else { panic!() };
+        let labels: Vec<&str> =
+            (0..palette.filtered.len()).map(|i| palette.item(i).label.as_str()).collect();
+        assert_eq!(labels[0], "p1/@root");
+        let new = labels.iter().position(|l| l.starts_with("+ new worktree")).unwrap();
+        assert!(new >= 3 && new < labels.iter().position(|l| l.starts_with("p2")).unwrap_or(99));
+    }
+
+    #[test]
+    fn the_task_box_types_a_draft_unless_first_prompt_says_send() {
+        let mut app = app();
+        with_project(&mut app);
+        let started = |app: &mut App| {
+            while app.rx.try_recv().is_ok() {}
+            let w = Wizard { project: Some("p1".into()), ..Wizard::default() };
+            app.start_task("fix it".into(), None, w);
+            let mut got = None;
+            while let Ok(m) = app.rx.try_recv() {
+                if let AppMsg::Reply(Pending::PreCreate(s, _), _) = m {
+                    got = Some(s);
+                }
+            }
+            got.expect("the worktree, asked for")
+        };
+        let spec = started(&mut app);
+        assert_eq!(spec.prompt.as_deref(), Some("fix it"));
+        assert!(spec.draft, "the default is a draft");
+        app.config.ui.first_prompt = ptyro_core::config::FirstPrompt::Send;
+        assert!(!started(&mut app).draft, "send: as before");
     }
 
     fn profile_info(name: &str) -> ProfileInfo {
