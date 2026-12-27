@@ -851,9 +851,11 @@ async fn run_clean_room_child(
     let (stdin, stdout_pipe, stderr_pipe) =
         (child.stdin.take(), child.stdout.take(), child.stderr.take());
     let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
-    // All at once: a child that writes before it reads, or never reads, can't block the rest.
+    // Drain all pipes concurrently so a child that writes before reading (or never reads) can't
+    // deadlock; wait on the child only once the pipes close so its PID/PGID stays pinned while
+    // any grandchild still holds output open.
     let run = async {
-        let (_, _, _, status) = tokio::join!(
+        tokio::join!(
             async {
                 if let Some(mut w) = stdin {
                     let _ = w.write_all(stdin_bytes).await;
@@ -870,9 +872,8 @@ async fn run_clean_room_child(
                     let _ = r.read_to_end(&mut stderr).await;
                 }
             },
-            child.wait(),
         );
-        status
+        child.wait().await
     };
     let status = match tokio::time::timeout(limit, run).await {
         Ok(Ok(status)) => status,

@@ -1052,11 +1052,12 @@ pub(crate) fn tailscale_running() -> bool {
 /// Write the config (or any file that may hold secrets) atomically: the file 0600, directories
 /// created for it 0700. Replacing a file also tightens an older, looser one.
 pub fn write_private(path: &Path, text: &str) -> Result<(), crate::Error> {
-    if let Some(dir) = link_target(path).parent().filter(|d| !d.as_os_str().is_empty()) {
+    let target = link_target(path)?;
+    if let Some(dir) = target.parent().filter(|d| !d.as_os_str().is_empty()) {
         crate::os::create_private_dirs(dir)
             .map_err(|e| crate::Error::internal(format!("{}: {e}", dir.display())))?;
     }
-    write_atomic(path, text, 0o600)
+    write_atomic_target(&target, text, 0o600)
 }
 
 /// Replace `path` with `text` whole: written to a uniquely named file beside it (so two writers
@@ -1064,8 +1065,12 @@ pub fn write_private(path: &Path, text: &str) -> Result<(), crate::Error> {
 /// the new one and never an empty one. A symlink is followed: the file it points at is what
 /// changes, so a config kept in a dotfiles repository stays a link.
 pub fn write_atomic(path: &Path, text: &str, mode: u32) -> Result<(), crate::Error> {
+    let target = link_target(path)?;
+    write_atomic_target(&target, text, mode)
+}
+
+fn write_atomic_target(target: &Path, text: &str, mode: u32) -> Result<(), crate::Error> {
     use std::io::Write;
-    let target = link_target(path);
     static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let name =
         target.file_name().map_or_else(|| "file".into(), |n| n.to_string_lossy().into_owned());
@@ -1082,33 +1087,33 @@ pub fn write_atomic(path: &Path, text: &str, mode: u32) -> Result<(), crate::Err
         f.write_all(text.as_bytes())?;
         f.sync_all()?;
         drop(f);
-        std::fs::rename(&tmp, &target)
+        std::fs::rename(&tmp, target)
     })();
     if let Err(e) = written {
         let _ = std::fs::remove_file(&tmp);
         return Err(crate::Error::internal(format!("{}: {e}", target.display())));
     }
     // (The new name is only durable once its directory is.)
-    if let Some(dir) = target.parent()
-        && let Ok(d) = std::fs::File::open(dir)
-    {
+    let dir =
+        target.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."));
+    if let Ok(d) = std::fs::File::open(dir) {
         let _ = d.sync_all();
     }
     Ok(())
 }
 
 /// Where the file at `path` really is (a dangling link is replaced where it points, through
-/// every link on the way).
-fn link_target(path: &Path) -> PathBuf {
+/// every link on the way). Fails on a symlink cycle instead of replacing the link itself.
+fn link_target(path: &Path) -> Result<PathBuf, crate::Error> {
     let mut at = path.to_path_buf();
     for _ in 0..40 {
         if let Ok(real) = std::fs::canonicalize(&at) {
-            return real;
+            return Ok(real);
         }
-        let Ok(to) = std::fs::read_link(&at) else { return at };
+        let Ok(to) = std::fs::read_link(&at) else { return Ok(at) };
         at = at.parent().map_or(to.clone(), |d| d.join(&to));
     }
-    path.to_path_buf()
+    Err(crate::Error::internal(format!("{}: too many levels of symbolic links", path.display())))
 }
 
 /// OSC 52 from programs in sessions (SPEC §5.7, §17).
@@ -3222,6 +3227,12 @@ mod hardening {
         write_private(&first, "[ui]\n").unwrap();
         assert!(std::fs::symlink_metadata(&second).unwrap().file_type().is_symlink());
         assert_eq!(std::fs::read_to_string(d.path().join("later/ptyro.toml")).unwrap(), "[ui]\n");
+        // A symlink cycle fails instead of replacing the link with a plain file.
+        let (loop_a, loop_b) = (d.path().join("loop_a"), d.path().join("loop_b"));
+        std::os::unix::fs::symlink("loop_b", &loop_a).unwrap();
+        std::os::unix::fs::symlink("loop_a", &loop_b).unwrap();
+        assert!(write_private(&loop_a, "[ui]\n").is_err());
+        assert!(std::fs::symlink_metadata(&loop_a).unwrap().file_type().is_symlink());
     }
 
     #[cfg(unix)] // Unix modes

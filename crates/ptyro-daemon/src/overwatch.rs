@@ -415,6 +415,9 @@ fn read_bounded_git_diff(cwd: &Path) -> Result<(Option<String>, String, bool), S
         let o = std::process::Command::new("git")
             .arg("-C")
             .arg(cwd)
+            .env("GIT_OPTIONAL_LOCKS", "0")
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .stdin(std::process::Stdio::null())
             .args([
                 "-c",
                 "core.fsmonitor=false",
@@ -422,6 +425,8 @@ fn read_bounded_git_diff(cwd: &Path) -> Result<(Option<String>, String, bool), S
                 "core.hooksPath=/dev/null",
                 "-c",
                 "diff.mnemonicPrefix=false",
+                "-c",
+                "log.showSignature=false",
             ])
             .args(args)
             .output()
@@ -445,7 +450,7 @@ fn read_bounded_git_diff(cwd: &Path) -> Result<(Option<String>, String, bool), S
         dirty = !raw_diff.trim().is_empty();
     }
     if raw_diff.trim().is_empty()
-        && let Some(o) = patch(&["show", "--stat", "-p"], &["HEAD"])
+        && let Some(o) = patch(&["show", "--stat", "-p", "--no-show-signature"], &["HEAD"])
     {
         raw_diff = o;
     }
@@ -976,12 +981,36 @@ mod tests {
         git(&["config", "diff.external", &evil]);
         git(&["config", "diff.conv.textconv", &evil]);
         git(&["config", "diff.cmd.command", &evil]);
+        git(&["config", "log.showSignature", "true"]);
+        git(&["config", "gpg.program", &evil]);
         std::fs::write(p.join("a.txt"), "one\n").unwrap();
         std::fs::write(p.join("b.txt"), "two\n").unwrap();
         let (_, diff, dirty) = read_bounded_git_diff(p).unwrap();
         assert!(dirty && diff.contains("+one") && diff.contains("+two"), "{diff}");
-        // And the last commit's patch, once clean.
+        // And the last commit's patch, once clean — including one carrying a signature header.
         git(&["commit", "-q", "-a", "-m", "more"]);
+        let raw_commit = std::process::Command::new("git")
+            .args(["-C", p.to_str().unwrap(), "cat-file", "commit", "HEAD"])
+            .output()
+            .unwrap();
+        assert!(raw_commit.status.success());
+        let commit_text = String::from_utf8(raw_commit.stdout).unwrap();
+        let signed = commit_text.replacen(
+            "\n\n",
+            "\ngpgsig -----BEGIN PGP SIGNATURE-----\n fake\n -----END PGP SIGNATURE-----\n\n",
+            1,
+        );
+        let mut child = std::process::Command::new("git")
+            .args(["-C", p.to_str().unwrap(), "hash-object", "-t", "commit", "-w", "--stdin"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        std::io::Write::write_all(child.stdin.as_mut().unwrap(), signed.as_bytes()).unwrap();
+        let hashed = child.wait_with_output().unwrap();
+        assert!(hashed.status.success());
+        let signed_sha = String::from_utf8(hashed.stdout).unwrap();
+        git(&["reset", "--quiet", "--hard", signed_sha.trim()]);
         let (_, diff, dirty) = read_bounded_git_diff(p).unwrap();
         assert!(!dirty && diff.contains("+one") && diff.contains("+two"), "{diff}");
         assert!(!marker.exists(), "a program the repository's config names ran");
