@@ -1184,7 +1184,7 @@ a new request doesn't compile until someone decides (§16.4).
 | 68 | `ReadScrollback.view`, `ScrollbackDoc.source` |
 | 69 | the Library's lens (`profile`, `by_profile`), GitHub accounts, `ProjectClone`, `KbPlace`, `KbSync.confirm_removal` |
 | 70 | `MachineAdd.device`: the device a claim made on the other machine, so `MachineRemove` can revoke it over the link. An older client sends none, and `machine rm` says how to revoke it by hand |
-| 71 | `SpawnSpec.draft`, `WorktreeSpec.draft`, `Agents.draft`: the first prompt typed without Enter (§8.2). `PROTO` still says 70: the bump is owed |
+| 71 | `SpawnSpec.draft`, `WorktreeSpec.draft`, `Agents.draft`: the first prompt typed without Enter (§8.2) |
 
 ### 6.5 Screen frames
 
