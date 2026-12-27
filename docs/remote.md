@@ -96,8 +96,10 @@ ptyro machine rm laptop2
   (`machine add`) to have the other's alerts pushed through it. Removing a machine revokes the
   device it made there.
 - **Behind a reverse proxy on this computer** (Caddy, nginx): the login lockout counts each client
-  by the last `X-Forwarded-For` entry the proxy appended, believed only from loopback. Make the
-  proxy append it (their default).
+  by the last `X-Forwarded-For` entry the proxy appended, believed only from loopback. There is
+  nothing to set in ptyro, but the proxy must append the header (their default). A plain TCP forwarder
+  on this computer (`ssh -L`, `tailscale serve --tcp`, `socat`) passes on whatever the client
+  wrote there, so a client behind one can choose the address it is counted and logged as.
 
 ## From your phone: `ptyro web on`
 
@@ -240,8 +242,8 @@ and reverse-proxy modes are not offered. To put your own TLS proxy in front, poi
 HTTPS port, set `public_url` to the proxy's address, and use your own certificate for it.
 
 **Host names.** The server answers only requests addressed to an IP address, `localhost`, the
-`public_url` host, or this machine's Tailscale name (`box.tailnet.ts.net`, `box`); anything else
-gets `421`. That stops DNS rebinding: a web page whose own name is made to resolve to
+`public_url` host, this computer's own name (`box`, `box.local`), or its Tailscale name
+(`box.tailnet.ts.net`); anything else gets `421`. That stops DNS rebinding: a web page whose own name is made to resolve to
 127.0.0.1 can't talk to ptyro under that name. A proxy that rewrites `Host` to its upstream
 (nginx's default, `127.0.0.1:7091`) works too.
 
@@ -271,7 +273,7 @@ wasn't your phone, revoke it. Until then, `ptyro devices` lists the device as `u
 Tokens are 256 random bits; the daemon keeps only their SHA-256 (and the code's, until it is
 used).
 
-**The link always has its port** (`https://192.168.1.9:7091/#pair=…`, `http://[::1]:7091/…`,
+**The link always has its port** (`https://192.168.1.9:7091/#pair=…`, `https://[::1]:7091/…`,
 `https://box.tail1234.ts.net:443/…`), never `0.0.0.0`. If `--url` names a port ptyro isn't
 listening on, `ptyro pair` says so and prints the `--url` that works.
 
@@ -390,6 +392,8 @@ Everything the CLI does, the web app does, in tabs along the bottom (the list of
 where each lives is [`parity.md`](parity.md)). `ptyro pair --scope full` gives a device all of it;
 a device with less sees the pages and is told what it lacks.
 
+- **Home**: every project ranked, as in the TUI's home: what needs you, what was left hanging,
+  what is being worked on, what is quiet.
 - **Sessions**: ＋ starts a task (the task, the agent, and where: a new worktree, from a PR, an
   issue or a branch; an existing one; a shell). A session's **⋯**: stop,
   restart, rename (its name and title), hibernate, scrollback, events. ☑ types one
@@ -418,10 +422,10 @@ hook (verified on Claude Code 2.1.305). Other agents are answered with their dia
 
 | Threat | Mitigation |
 |---|---|
-| Someone on the network reaches the web app's server | Nothing gets past the first message without a valid device token; static files only otherwise. Listening is loopback/Tailscale-only unless `--insecure`. |
+| Someone on the network reaches the web app's server | Nothing gets past the first message without a valid device token; static files only otherwise. It listens on loopback, or loopback and Tailscale, unless you set `remote.access = "open"`. |
 | Token theft from logs or proxies | Tokens travel only in the WebSocket's first message or a request header, never a URL. The link `ptyro pair` prints holds a pairing code instead, in the fragment (never sent). Stored hashed. |
 | The pairing link read off a screen, scrollback or recording | It is a code, not the token: claimed once, within 10 minutes, then worthless. `ptyro pair` reports who claimed it and from where; failed claims count toward the lockout. During those minutes it *is* a credential, so prefer a plain terminal. |
-| Token guessing | 256-bit tokens and codes; 10 failed logins or pairing claims from one address lock it out for 10 minutes, at most 4 logins from one address are in flight at once, and the server takes at most 256 connections. |
+| Token guessing | 256-bit tokens and codes; 10 failed logins or pairing claims from one address lock it out for 10 minutes, at most 4 logins from one address are in flight at once, and the server takes at most 256 connections, 32 from one address (192 through a proxy on this computer). IPv6 addresses count by their /64. |
 | A stale notification or link approving a newer prompt | Every answer names the prompt it was shown (its `since`); if the agent asks something else by then, the answer is refused ("that prompt changed") instead of approving it. Approve/deny links carry it too. |
 | Keys typed while offline answering a prompt that appeared meanwhile, or typed twice | Keys are numbered: the daemon types each number at most once. Each key carries what the session was waiting for on the screen its page had drawn, and when it was typed; keys sent again after a reconnect, or arriving late, are typed only within 5 seconds and if that is still so (never more than 10 seconds late), else none of them, and the page says so. Numbering changes nothing about who may type: every message is checked against the device's scope. |
 | A paired phone changing the machine | The config file, profiles, the login service, and the daemon's restart need a `full` device (`POST /api/host` checks that with the daemon, which is the authority on scopes). A `control` device can type, answer and stop what it started; it can't start any command, write the config or pair a device. |
@@ -429,8 +433,8 @@ hook (verified on Claude Code 2.1.305). Other agents are answered with their dia
 | A browser posing as a local client | The server rewrites every Hello to `kind: web` with its real origin; the daemon holds web clients to their device's scope. |
 | A device doing more than intended | Scopes, enforced in the daemon for every request and keystroke. Unknown requests need `full`. Remote actions on a session go to its event log (`ptyro events --session S`) with the device's name. |
 | Cross-site WebSocket hijacking | No cookies: authentication is in-band, so a hostile page has nothing to ride on. |
-| DNS rebinding (a page whose name resolves to your machine) | Requests must be addressed to an IP, `localhost`, `public_url`'s host or the tailnet name; others get 421. |
-| Forged `X-Forwarded-For` to dodge the lockout, or to lock out another client | Only believed from a loopback address (a reverse proxy on this computer), and only its last entry, the one the proxy appended; from any other address it is ignored. Behind such a proxy each client has its own lockout. |
+| DNS rebinding (a page whose name resolves to your machine) | Requests must be addressed to an IP, `localhost`, `public_url`'s host, this computer's name or its tailnet name; others get 421. |
+| Forged `X-Forwarded-For` to dodge the lockout, or to lock out another client | Only believed from a loopback address (a reverse proxy on this computer), and only its last entry, the one the proxy appended; from any other address it is ignored. Behind such a proxy each client has its own lockout. Not covered: a TCP forwarder on this computer, or any program running on it, can pass on a forged header; what then stands against guessing is the 256-bit token. |
 | Another machine's web app (several machines in one app) reaching this server | A page of another origin is refused unless it claimed a one-time code of this server (its origin is then kept as long as that device lives); it still needs that device's token. Which machines a page may reach is its own server's choice (`full` scope), written into its policy. |
 | Clickjacking, injected scripts | A strict CSP (`default-src 'none'`, scripts only from the app itself), `X-Frame-Options: DENY`, no third-party requests. |
 | Push payload snooping | Web Push is end-to-end encrypted (RFC 8291) for the device; push services see ciphertext. VAPID (RFC 8292) identifies your daemon. Subscriptions are accepted only for the browsers' push services (and the hosts in `[remote] push_hosts`), so a device can't make the daemon post elsewhere. |

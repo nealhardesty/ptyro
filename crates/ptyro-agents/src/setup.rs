@@ -321,7 +321,7 @@ pub fn offer(
     // npm's removal acts on the prefix the old copy is in (another nvm Node.js's, ptyro's own),
     // never npm's prefix of the moment; one npm didn't install (Bun's) isn't offered.
     let plain = if *via == Via::Npm {
-        let at = quote(prefix.as_deref()?, platform)?;
+        let at = quote(prefix.as_deref()?)?;
         let rest = plain.strip_prefix("npm uninstall -g ")?;
         format!("npm uninstall -g --prefix {at} {rest}")
     } else {
@@ -358,9 +358,7 @@ pub fn not_offered(
         format!(
             "it is in {tool}'s store, not an npm prefix: remove it with `{cmd}`, then `ptyro install {program}`"
         )
-    } else if let Some(p) =
-        prefix.as_deref().filter(|p| *via == Via::Npm && quote(p, platform).is_none())
-    {
+    } else if let Some(p) = prefix.as_deref().filter(|p| *via == Via::Npm && quote(p).is_none()) {
         format!(
             "its npm prefix ({p}) has a character ptyro won't put in a shell command: remove it yourself with `npm uninstall -g {pkg}` from a terminal using that prefix, then `ptyro install {program}`"
         )
@@ -428,7 +426,7 @@ pub fn expand_place_with(place: &str, var: &dyn Fn(&str) -> Option<String>) -> O
 
 /// A path as one word for `sh`: single quotes, inside which it takes every other character as it
 /// is; `None` for one that can't be (a quote in it).
-fn quote(path: &str, _platform: Platform) -> Option<String> {
+fn quote(path: &str) -> Option<String> {
     if path.contains('\'') {
         return None;
     }

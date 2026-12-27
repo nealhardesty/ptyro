@@ -12,7 +12,9 @@ use ptyro_core::session::{SessionInfo, SpawnSpec};
 use ptyro_protocol::{ClientMsg, DomainEvent, Reply, Request, ServerMsg};
 use ptyro_testkit::TempDaemon;
 
-const BIN: &str = env!("CARGO_BIN_EXE_ptyro");
+mod common;
+use common::{BIN, fake_ssh, listed, spawn, write_env};
+
 const WAIT: Duration = Duration::from_secs(30);
 
 struct Two {
@@ -22,22 +24,6 @@ struct Two {
     there: TempDaemon,
     _dir: tempfile::TempDir,
     work: PathBuf,
-}
-
-/// A script standing in for ssh: whatever it's asked, it bridges to the daemon whose variables
-/// are in `env` (written once that daemon runs).
-fn fake_ssh(dir: &Path, name: &str, env: &Path) -> PathBuf {
-    ptyro_testkit::program::program(
-        dir,
-        name,
-        &format!("exec env $(cat '{}') PTYRO_NO_AUTOSPAWN=1 '{BIN}' proxy", env.display()),
-    )
-}
-
-/// The daemon `d`'s variables, for the "ssh" to it (`laptopN.env` is `ssh-to-laptopN`'s).
-fn write_env(path: &Path, d: &TempDaemon) {
-    let line: Vec<String> = d.env().into_iter().map(|(k, v)| format!("{k}={v}")).collect();
-    std::fs::write(path, line.join(" ")).unwrap();
 }
 
 impl Two {
@@ -65,13 +51,6 @@ impl Two {
         write_env(&env1, &here);
         write_env(&env2, &there);
         Self { here, there, _dir: dir, work }
-    }
-}
-
-async fn spawn(c: &Client, spec: SpawnSpec) -> SessionInfo {
-    match c.request(Request::Spawn { spec }).await.expect("spawn") {
-        Reply::Session { info } => info,
-        other => panic!("{other:?}"),
     }
 }
 
@@ -121,13 +100,6 @@ async fn typed(
             }
             _ => assert!(Instant::now() < deadline, "no Typed {upto} for {id}"),
         }
-    }
-}
-
-async fn listed(c: &Client) -> Vec<SessionInfo> {
-    match c.request(Request::List).await.unwrap() {
-        Reply::Sessions { sessions } => sessions,
-        other => panic!("{other:?}"),
     }
 }
 

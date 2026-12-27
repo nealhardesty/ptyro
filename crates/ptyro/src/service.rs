@@ -225,10 +225,7 @@ fn link_wanted(dry_run: bool) -> Result<(), Error> {
         std::fs::create_dir_all(d).map_err(fail)?;
     }
     let _ = std::fs::remove_file(&link);
-    #[cfg(unix)]
-    return std::os::unix::fs::symlink(systemd_path(), &link).map_err(fail);
-    #[cfg(not(unix))]
-    Err(Error::new(ErrorCode::Unsupported, "systemd's links are Linux's"))
+    std::os::unix::fs::symlink(systemd_path(), &link).map_err(fail)
 }
 
 pub fn uninstall(ctx: &Ctx, dry_run: bool) -> Result<i32, Error> {

@@ -1,6 +1,6 @@
 //! The knowledge base across linked machines (SPEC §25.11, ROADMAP KB1.12). Each machine has
 //! its own `kb.db`; nothing is copied. A search asks every linked machine that is up as well
-//! and interleaves the answers (each machine's own ranking, as chat search does, §22.10); an
+//! and interleaves the answers (each machine's own ranking); an
 //! address under a machine's name (`laptop2:k:7f3k/12`) is read, listed or forgotten there.
 //! What a machine reads (its roots) is listed, added to, looked at again and removed there too,
 //! when a request names it (`machine`, 1.60).

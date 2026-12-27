@@ -158,17 +158,8 @@ pub(crate) struct RealDisk;
 
 impl Disk for RealDisk {
     fn device(&self, path: &Path) -> Option<u64> {
-        let meta = std::fs::metadata(path).ok()?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::MetadataExt;
-            Some(meta.dev())
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = meta;
-            Some(0)
-        }
+        use std::os::unix::fs::MetadataExt;
+        Some(std::fs::metadata(path).ok()?.dev())
     }
     fn empty(&self, path: &Path) -> bool {
         std::fs::read_dir(path).is_ok_and(|mut d| d.next().is_none())

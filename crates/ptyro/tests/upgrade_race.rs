@@ -2,20 +2,16 @@
 //! take seconds): the upgrade waits for the launch, the new session is in the new daemon, and no
 //! second daemon is left behind. And a rolled-back upgrade does not stop the next one.
 
-use std::path::PathBuf;
-use std::process::{Output, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use ptyro_testkit::TempDaemon;
 use serde_json::Value;
 
-const BIN: &str = env!("CARGO_BIN_EXE_ptyro");
-const WAIT: Duration = Duration::from_secs(30);
+mod common;
+use common::{BIN, World};
 
-struct World {
-    home: tempfile::TempDir,
-    d: TempDaemon,
-}
+const WAIT: Duration = Duration::from_secs(30);
 
 impl World {
     fn new(extra: &str, daemon_env: &[(&str, &str)]) -> Self {
@@ -25,14 +21,6 @@ impl World {
         env.extend_from_slice(daemon_env);
         let d = TempDaemon::start_with(BIN, &env, Some(extra)).unwrap();
         Self { home, d }
-    }
-
-    fn home(&self) -> PathBuf {
-        ptyro_core::os::canonicalize(self.home.path()).unwrap()
-    }
-
-    fn cli(&self, args: &[&str]) -> Output {
-        self.d.cmd().args(args).env("HOME", self.home()).current_dir(self.home()).output().unwrap()
     }
 
     fn json(&self, args: &[&str]) -> Value {
@@ -62,7 +50,6 @@ impl World {
     }
 }
 
-/// (Windows asked directly: Git Bash's `kill` knows MSYS pids, not Windows'.)
 fn alive(pid: u32) -> bool {
     ptyro_pty::alive(pid)
 }
@@ -112,12 +99,8 @@ fn an_upgrade_during_a_slow_launch_waits_and_loses_nothing() {
     if upgraded {
         let up: Value = serde_json::from_slice(&up.stdout).unwrap();
         assert_eq!(up["rolled_back"], false, "{up}");
-        // Unix upgrades in place (exec); Windows hands over to a new process (SPEC §4.5).
-        if cfg!(windows) {
-            assert_ne!(up["pid"], before["pid"]);
-        } else {
-            assert_eq!(up["pid"], before["pid"]);
-        }
+        // It upgrades in place (exec, SPEC §4.5).
+        assert_eq!(up["pid"], before["pid"]);
     } else {
         let msg = String::from_utf8_lossy(&up.stderr).into_owned();
         assert!(msg.contains("still starting"), "an unexplained failure: {msg}");
@@ -164,9 +147,6 @@ fn an_upgrade_during_a_slow_launch_waits_and_loses_nothing() {
 
 /// A refused handoff rolls back to `daemon.prev`; the daemon then runs from that very file, so
 /// the next upgrade must not copy it onto itself, and goes through.
-// Unix: the next binary is a sh wrapper, and rolling back to `daemon.prev` is Unix's upgrade
-// (Windows hands over to a new process: tests/win9.rs, its refused handover included).
-#[cfg(unix)]
 #[test]
 fn an_upgrade_after_a_rollback_works() {
     use std::os::unix::fs::PermissionsExt;

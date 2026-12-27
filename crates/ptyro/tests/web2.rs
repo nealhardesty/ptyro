@@ -7,24 +7,19 @@
 //! connection held them) are judged; keys a session doesn't read are refused, not said typed;
 //! only typing takes control.
 
-use std::path::PathBuf;
-use std::process::{Child, Output, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
-use futures::{SinkExt, StreamExt};
+use futures::SinkExt;
 use ptyro_testkit::TempDaemon;
 use serde_json::{Value, json};
 use tokio::net::TcpStream;
-use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
 
-const BIN: &str = env!("CARGO_BIN_EXE_ptyro");
-const WAIT: Duration = Duration::from_secs(30);
+mod common;
+use common::{BIN, Drive, Serve, World, Ws, next_json, session};
 
-struct World {
-    home: tempfile::TempDir,
-    d: TempDaemon,
-}
+const WAIT: Duration = Duration::from_secs(30);
 
 impl World {
     fn new() -> Self {
@@ -40,30 +35,6 @@ impl World {
         )
         .unwrap();
         Self { home, d }
-    }
-
-    fn home(&self) -> PathBuf {
-        ptyro_core::os::canonicalize(self.home.path()).unwrap()
-    }
-
-    fn cli(&self, args: &[&str]) -> Output {
-        self.d.cmd().args(args).env("HOME", self.home()).current_dir(self.home()).output().unwrap()
-    }
-
-    fn ok(&self, args: &[&str]) -> String {
-        let out = self.cli(args);
-        assert!(
-            out.status.success(),
-            "ptyro {args:?}: {}{}",
-            String::from_utf8_lossy(&out.stdout),
-            String::from_utf8_lossy(&out.stderr)
-        );
-        String::from_utf8_lossy(&out.stdout).into_owned()
-    }
-
-    fn json(&self, args: &[&str]) -> Value {
-        let out = self.ok(args);
-        serde_json::from_str(&out).unwrap_or_else(|e| panic!("ptyro {args:?}: {e}\n{out}"))
     }
 
     /// A paired device's token, traded for its one-time code as the web app does.
@@ -122,20 +93,6 @@ impl World {
         }
     }
 }
-
-struct Serve {
-    child: Child,
-    port: u16,
-}
-
-impl Drop for Serve {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
-type Ws = WebSocketStream<TcpStream>;
 
 /// The phone: a WebSocket to `ptyro serve`, speaking JSON like the web app.
 struct Phone {
@@ -225,26 +182,6 @@ impl Phone {
         let list = self.ok(json!({ "t": "list" })).await;
         session(&list, name)["state_token"].as_str().expect("a state token").to_owned()
     }
-}
-
-async fn next_json(ws: &mut Ws) -> Option<Value> {
-    loop {
-        match ws.next().await? {
-            Ok(Message::Text(t)) => return serde_json::from_str(t.as_str()).ok(),
-            Ok(Message::Binary(b)) => return serde_json::from_slice(&b).ok(),
-            Ok(Message::Close(_)) | Err(_) => return None,
-            Ok(_) => {}
-        }
-    }
-}
-
-fn session<'a>(list: &'a Value, name: &str) -> &'a Value {
-    list["sessions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|s| s["name"] == name)
-        .unwrap_or_else(|| panic!("no {name} in {list}"))
 }
 
 fn ch(c: char) -> Value {

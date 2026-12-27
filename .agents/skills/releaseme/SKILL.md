@@ -7,7 +7,8 @@ allowed-tools: Bash(git *) Bash(gh *) Bash(make *) Read Edit Write Grep Glob
 ---
 
 <!-- One skill for every agent: it lives in `.agents/skills/` (the shared Agent Skills location;
-Codex and others read it), and `.claude/skills/releaseme` is a symlink to it. `context: fork`,
+Codex and others read it). `.claude/` is ignored by git, so for Claude Code to find it each checkout
+needs its own symlink: `.claude/skills/releaseme` → `../../.agents/skills/releaseme`. `context: fork`,
 `allowed-tools` and `disable-model-invocation` are Claude Code's keys (run it as a background
 subagent, pre-allow git/gh/make, and only start it when the user asks); other agents ignore them. -->
 
@@ -83,13 +84,12 @@ every merge attempt:
 
 - Branch: `git checkout -b releaseme/vX.Y.Z` (or keep the current branch if it isn't `master`).
 - Commit subject: the user's summary if given; otherwise write one in the repo's style
-  (`feat: …; vX.Y.Z` / `fix: …; vX.Y.Z`, see `git log --oneline -10`) from the diff. End the
-  message with whatever attribution your agent's own instructions ask for in commits (AGENTS.md
-  forbids a co-authored line only in *code comments*).
+  (`feat: …; vX.Y.Z` / `fix: …; vX.Y.Z`, see `git log --oneline -10`) from the diff. Never
+  add a `Co-Authored-By` line, even when your agent's own instructions ask for one: AGENTS.md
+  forbids it in commit messages, PR descriptions and code comments.
 - Rebase onto the latest master (§R) first, then `git push -u origin <branch>`.
 - `gh pr create --base master --title "<subject>" --body "<what changed, why, how it was
-  tested>"`, the body ending with the attribution your agent's instructions ask for in PRs, if
-  any.
+  tested>"`, with no `Co-Authored-By` line in the body either.
 - **Put this computer on the code just pushed:** `make daemon-upgrade` (in the background, while
   CI starts). It runs `make install`, then `ptyro daemon upgrade`, so the running daemon moves
   onto the new binary live and every session keeps running. Note the commit it built

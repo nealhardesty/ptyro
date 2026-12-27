@@ -516,17 +516,9 @@ pub(super) fn npm_prefix(real: &Path) -> Option<String> {
 /// `dir` is an administrator's (BOOT7: a system npm prefix), by its owner and mode, without
 /// writing in it: neither this user's nor writable by everyone.
 fn admins_folder(dir: &Path) -> bool {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        let Ok(m) = std::fs::metadata(dir) else { return false };
-        Some(m.uid()) != ptyro_core::os::uid() && m.mode() & 0o002 == 0
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = dir;
-        false
-    }
+    use std::os::unix::fs::MetadataExt;
+    let Ok(m) = std::fs::metadata(dir) else { return false };
+    Some(m.uid()) != ptyro_core::os::uid() && m.mode() & 0o002 == 0
 }
 
 /// The user can write in `dir`.
@@ -540,11 +532,7 @@ pub(crate) fn writable(dir: &Path) -> bool {
 }
 
 pub(crate) fn sha256_file(p: &Path) -> Result<String, String> {
-    use sha2::{Digest, Sha256};
-    let mut f = std::fs::File::open(p).map_err(|e| format!("{}: {e}", p.display()))?;
-    let mut h = Sha256::new();
-    std::io::copy(&mut f, &mut h).map_err(|e| format!("{}: {e}", p.display()))?;
-    Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
+    ptyro_core::os::sha256_file(p).map_err(|e| format!("{}: {e}", p.display()))
 }
 
 fn spawn(argv: &[String], env: &[(OsString, OsString)]) -> Result<std::process::Child, String> {

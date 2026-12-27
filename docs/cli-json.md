@@ -4,9 +4,10 @@
 # `--json` output
 
 Every listing and query command takes `--json`. Its output is an interface: field names and types
-change only with a note in the release, and `crates/ptyro/tests/m5.rs` pins the shape of each
-one with a snapshot (`crates/ptyro/tests/snapshots/m5__cli-json.snap`). `make snapshots`
-accepts an intended change.
+change only with a note in the release. `crates/ptyro/tests/m5.rs` pins the main shapes with a
+snapshot (`crates/ptyro/tests/snapshots/m5__cli-json.snap`); `make snapshots` accepts an intended
+change. The others are described here and not pinned, and `ptyro COMMAND --help` says whether a
+command takes `--json`.
 
 Conventions:
 
@@ -17,10 +18,10 @@ Conventions:
   - `id` is the full session id;
   - `handle` is the shortest unambiguous suffix at the time of the call;
   - `name` is what people type.
-- **Pretty-printed vs. streaming:** `--json` prints one pretty-printed document. The exceptions
-  are `events --json` and `events --follow`, which print one compact JSON value per line
-  (NDJSON).
-- **Exit codes** don't change with `--json` (see the table at the end).
+- **Pretty-printed vs. streaming:** `--json` prints one JSON document, usually pretty-printed. The exceptions
+  are `events --json`, `events --follow`, `setup`, `install`, `update` and `machine update`, which
+  print one compact JSON value per line (NDJSON).
+- **Exit codes** don't change with `--json` ([the table](commands.md#exit-codes)).
 
 ## Sessions
 
@@ -128,6 +129,31 @@ Conventions:
 
 - `ptyro usage --json` → `[{profile, agent, windows: [{name, used_percent, resets_at_ms?}], cost_millis?, context_percent?, limited_until_ms?, at_ms}]`
 
+## Home
+
+Not pinned by a snapshot; new fields may be added.
+
+- `ptyro home --json` → `{at_ms, rows, missions?, layout, briefs_mode, standup?, meters, away?, memory, trail?, at_start}`.
+  - `rows`: `[{key, project?, name, workspace?, machine?, section, things, live, working, last_ms, week?}]`.
+    `section` is `needs`, `hanging`, `working` or `quiet`; each of `things` is `{next, text, at_ms,
+    session?, session_name?, worktree?, worktree_name?, item?, left?, key, stamp}`, and `next` says
+    what to do (`answer`, `failed`, `review`, `look`, `asked`, `cut_off`, `planned`, `commit`,
+    `push`, `stale`, `working`, `limit`, `open`, `left_off`, `nothing`).
+  - `missions`: the Mission Cards. A card has `key`, `section`, `next`, `verb`, `text`, `at_ms`, where
+    it is (`project_name`, `workspace?`, `worktree_name?`, `branch?`, `machine?`, `profile`), its
+    session (`session_id?`, `session_name?`, `agent?`, `model?`, `context_percent?`, `turns`, `live`)
+    and its brief (`goal`, `summary`, `steps?`, `next_steps?`, `brief_source`: `native`,
+    `summarizer` or `raw`), `flags?`, `subagents?`, `since_seen?` and `second_opinion?`.
+  - `meters`: `[{label, profile, agent, machine?, parts: [{text, level}], level, limited_until_ms?}]`;
+    `away`: `{since_ms, back_ms, finished, failed, asked, commits}`; `memory`: `on`, `off` or `withheld`.
+- `ptyro home SESSION --json` → `{mission, activity?}`: its card, and `{session, available, reason?,
+  counts, entries: [{at_ms, kind, tool, title, detail, failed, risky, duration_ms?, output_tail?,
+  subagent?}]}` (`kind` is `command`, `edit`, `read` or `tool`).
+- `ptyro home --standup --json` → `{profile, at_ms, away_ms, headline, bullets, triage_order}`.
+- `ptyro home SESSION --second-opinion --json` → `{verdict, reviewer_agent, reviewer_model?, bullets, head_sha?, at_ms}`
+  (`verdict` is `ready`, `caution` or `issues`).
+- `ptyro ask … --json` → `{profile, question, answer, cited_sessions, at_ms}`.
+
 ## Projects, workspaces, worktrees, profiles
 
 - `ptyro project ls --json` → `[{id, slug, root, default_branch?, remote_url?, pin?, created_ms, last_used_ms?}]`
@@ -160,6 +186,15 @@ Conventions:
   last_via?, push, pending}`. `scope` is `read`, `approve`, `control` or `full`; `last_via` is
   the address it last connected from; `push` counts its Web Push subscriptions; `pending`: its
   pairing code hasn't been claimed yet.
+
+- `ptyro web --json` (also `web on`, `web off`) → `{web: {wanted, up, pid, url, listen, access, port, ca_fingerprint, cert, cert_note, since_ms, restarts, last_exit, by_hand, log}, notes}`.
+  `cert` is `tailscale`, `ptyro`, `own` or empty. `web on` exits 1 when the server isn't up.
+- `ptyro machine ls --json` → `[MachineInfo]`, `machine add … --json` → one: `{name, transport,
+  state, since_ms, version, calls_itself, workspaces, hidden, error, fix, added_ms}`. `transport` is
+  `{t: "ssh", target}` or `{t: "token", url, fingerprint?}`; `state` is `connecting`, `online`,
+  `offline` or `mismatch`.
+- `ptyro machine pair --json` → `{code, expires_ms, notes}`.
+- `ptyro machine update --json` → a line a machine: `{machine, session}` or `{machine, error}`.
 
 ## The knowledge base
 
@@ -205,6 +240,7 @@ Not pinned by the snapshot yet; new fields may be added.
   `{existing, git, files, documents, sources, comments, code, commits, over?}`.
 - `ptyro ingest --history --json` → `{found, known, old, new, places: [{agent, profile,
   dir, found, new}], reading}`.
+- `ptyro kb place NAME PROFILE --json` → KbRootInfo.
 - `ptyro kb rm ROOT --json` → `{name, items, chunks}`: what was dropped.
 - `ptyro kb forget … --json` → `{items, chunks}`: what was deleted (`{"items": 0, "chunks": 0}`
   when `--query` found nothing). With `--session`: `{items, chunks, private: true}`.
@@ -225,18 +261,32 @@ Not pinned by the snapshot yet; new fields may be added.
 - `ptyro config check --json` → `{path, exists, ok, notes, error?, retired: [{key, removed, why}]}`
   (`retired`: keys of a removed feature the file still sets; ignored, `config unset` removes one)
 - `ptyro config show --json` → the effective configuration, defaults filled in.
+- `ptyro config list --json` → `{problem, files: [{origin, path, exists}], settings: [Entry], maps:
+  [{path, items}], bindings: [Binding]}`. `Entry` is `{key, setting, value, default, shown,
+  default_shown, origin, changed, line, member}`; `Binding` is `{name, table, when, key, action,
+  default, standing, mine, help, fixed}` (`standing`: `default`, `yours`, `changed` or `unbound`).
+  Secrets show as `••••`.
+- `ptyro config get KEY --json` → that setting's `Entry` (a key's `Binding`, a prompt's text).
+- `ptyro config schema` → `{sections, settings, collections}`, always JSON: every setting with its
+  kind, default and help (`--project`: `.ptyro.toml`'s).
+
+## Agents and tools: setup, install, update, login
+
+- `ptyro setup --dry-run --json`, `ptyro install … --dry-run --json` → `{platform, entries: [{id, name,
+  kind, label, state, ticked, picked, needed_by, action?, moves?, blocked, doc}]}`. `state` is
+  `missing`, `installed`, `outdated`, `other` or `too_old`, and beside it, as the state has them, are
+  `version`, `path`, `latest`, `via`, `system`, `prefix`, `store` and `min`; `action` is `{via, command, admin, update,
+  after, moving?}`.
+- Without `--dry-run`, and for `ptyro update --json`: a line an event, tagged `event`: `elevating`
+  (`ids`), `started` (`id, name, command, admin`), `line` (`id, text`), `done` (`id, version`),
+  `failed` (`id, error, fix, in_use?`), `skipped` and `blocked` (`id, reason, fix`), `logins` (`ids`)
+  and last `finished` (`report: {done, failed, skipped, blocked, tools}`).
+- `ptyro update --check --json` → `{outdated: [{id, name, program, version, latest, command, via?, admin,
+  doc, path?, managed?, move_to?}], ignored: [id], failed: {id: why}, checked}`.
+- `ptyro login --json` (only checks) → `[{id, name, state, command, check, note}]`. `state` is
+  `logged_in`, `logged_out`, `unconfirmed` or `missing`; exit 1 when one is logged out.
+- `ptyro uninstall --dry-run --json` → the plan; without `--dry-run`, with each step's result.
 
 ## Exit codes
 
-| Code | Meaning |
-|---|---|
-| `0` | ok (for `wait`: the condition was met) |
-| `1` | error (for `doctor`: a problem was found) |
-| `2` | usage: bad arguments or values |
-| `3` | not found |
-| `4` | ambiguous: a name, handle or selector matched several (the message lists them) |
-| `5` | conflict: unsaved work, a profile question, or (`wait`) a session exited first |
-| `6` | untrusted scripts |
-| `7` | timeout (`wait`, `send --wait-ready`), or `wait --stall` saw no output |
-| `8` | no daemon |
-| `9` | protocol mismatch: the daemon speaks another major protocol version (`ptyro daemon restart --hibernate`); within a major version, `ptyro daemon upgrade` switches it over without stopping sessions |
+The same with and without `--json`: the table is in [`commands.md`](commands.md#exit-codes).

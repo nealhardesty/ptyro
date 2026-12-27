@@ -6,14 +6,15 @@
 //! is too low.
 
 use std::io::{Read, Write};
-use std::net::TcpListener;
-use std::process::{Child, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use ptyro_testkit::TempDaemon;
 use serde_json::{Value, json};
 
-const BIN: &str = env!("CARGO_BIN_EXE_ptyro");
+mod common;
+use common::{BIN, Serve, free_port};
+
 const WAIT: Duration = Duration::from_secs(30);
 
 /// Scope levels, lowest first. `NOBODY` is above `full`: not even a `full` device may ask.
@@ -294,10 +295,6 @@ fn every_request_has_a_sample_and_every_sample_is_a_request() {
 
 // ── a real daemon ──
 
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
-}
-
 /// A raw HTTP/1.1 request; returns (status, body).
 fn http(port: u16, req: &str) -> (u16, String) {
     let mut c = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
@@ -321,18 +318,6 @@ fn post(port: u16, path: &str, token: Option<&str>, body: &Value) -> (u16, Strin
             body.len()
         ),
     )
-}
-
-struct Serve {
-    child: Child,
-    port: u16,
-}
-
-impl Drop for Serve {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
 }
 
 #[test]

@@ -1,10 +1,9 @@
 //! One install at a time on a machine, whoever starts it (BOOT3 review, SPEC §24.6): `ptyro
 //! install`, `ptyro setup` (the CLI, and the TUI's splits that run it) and the daemon's
 //! `SetupRun` (the web) each hold `<state>/setup.lock` while they install, so two package
-//! managers never fight over their locks. The holder says who it is in `<state>/setup.who` (a
-//! file of its own: Windows' locks keep others from reading a locked file), so a second run says
-//! where the first came from. The lock is the operating system's (`File::try_lock`: `flock` on
-//! Unix, `LockFileEx` on Windows), so it is let go however the holder ends, a crash included.
+//! managers never fight over their locks. The holder says who it is in `<state>/setup.who` (a file
+//! of its own), so a second run says where the first came from. The lock is the operating system's
+//! (`File::try_lock`: `flock`), so it is let go however the holder ends, a crash included.
 
 use std::collections::BTreeSet;
 use std::fs::{File, OpenOptions, TryLockError};

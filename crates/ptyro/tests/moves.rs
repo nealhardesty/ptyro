@@ -6,7 +6,6 @@
 //! Real daemon, real git, a fake `$HOME`.
 
 use std::path::{Path, PathBuf};
-use std::process::Output;
 use std::time::{Duration, Instant};
 
 use ptyro_client::Client;
@@ -16,7 +15,9 @@ use ptyro_core::session::{SessionInfo, SpawnSpec};
 use ptyro_protocol::{Reply, Request};
 use ptyro_testkit::TempDaemon;
 
-const BIN: &str = env!("CARGO_BIN_EXE_ptyro");
+mod common;
+use common::{BIN, Drive, World};
+
 const WAIT: Duration = Duration::from_secs(15);
 
 const CONFIG: &str = r#"
@@ -29,11 +30,6 @@ label = "work"
 
 const SCRIPTS: &str = "[scripts]\nshell = \"bash\"\nsetup = \"echo set up\"\n";
 
-struct World {
-    home: tempfile::TempDir,
-    d: TempDaemon,
-}
-
 impl World {
     fn new() -> Self {
         let home = tempfile::Builder::new().prefix("ptyro-home-").tempdir().unwrap();
@@ -43,24 +39,6 @@ impl World {
         let env = [("HOME", hs.as_str()), ("GIT_CONFIG_NOSYSTEM", "1"), ("SHELL", "/bin/sh")];
         let d = TempDaemon::start_with(BIN, &env, Some(CONFIG)).unwrap();
         Self { home, d }
-    }
-
-    fn home(&self) -> PathBuf {
-        ptyro_core::os::canonicalize(self.home.path()).unwrap()
-    }
-
-    fn git(&self, dir: &Path, args: &[&str]) -> String {
-        let out = std::process::Command::new("git")
-            .arg("-C")
-            .arg(dir)
-            .args(args)
-            .env("HOME", self.home())
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env_remove("GIT_DIR")
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
-        String::from_utf8_lossy(&out.stdout).into_owned()
     }
 
     /// A repository cloned from a bare "remote" `<name>.git`, with one pushed commit.
@@ -76,10 +54,6 @@ impl World {
         self.git(&root, &["push", "-q", "origin", "main"]);
         self.git(&root, &["remote", "set-head", "origin", "main"]);
         root
-    }
-
-    fn cli(&self, args: &[&str]) -> Output {
-        self.d.cmd().args(args).env("HOME", self.home()).current_dir(self.home()).output().unwrap()
     }
 
     fn ok(&self, args: &[&str]) -> String {

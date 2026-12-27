@@ -450,7 +450,7 @@ function memberRows(c: Collection, view: View, scope: Scope): HTMLElement {
   const rows = names.map((n) => {
     const fields = fieldsOf(view, c.path, n);
     const changed = fields.filter((f) => f.changed).length;
-    return row(h("span", {}, c.layout === "array" ? `${n}` : n, changed ? badge(`${changed} changed`, "info") : null), summary(c.path, n, fields), "›", { href: `#/settings/${c.path}/${enc(n)}` });
+    return row(h("span", {}, c.layout === "array" ? `${n}` : n, changed ? badge(`${changed} changed`, "info") : null), summary(c.path, fields), "›", { href: `#/settings/${c.path}/${enc(n)}` });
   });
   return h("div", { class: "rows" }, ...(rows.length ? rows : [h("p", { class: "empty" }, c.empty)]), h("button", { class: "add-row", title: tip("settings.add"), onclick: () => addMember(c, scope) }, `＋ Add ${article(c.noun)} ${c.noun}`));
 }
@@ -794,16 +794,6 @@ function settingsView(rest: string): HTMLElement {
   }
   for (const stale of page.el.querySelectorAll(":scope > .offline")) stale.remove();
   return page.el;
-}
-
-/// Open the panel on `key` (a search hit, a link from elsewhere).
-export function openSetting(key: string): void {
-  const all = [st.user, st.project].flatMap((v) => v?.entries ?? []);
-  const e = all.find((x) => x.key === key);
-  const s = e && settingOf(e);
-  st.query = "";
-  st.focusKey = key;
-  go(`#/settings/${s ? (e.member ? `${e.member[0]}/${enc(e.member[1])}` : s.section) : ""}`);
 }
 
 views.set("settings", (rest) => settingsView(rest));

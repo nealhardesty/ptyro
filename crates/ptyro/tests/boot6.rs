@@ -12,7 +12,9 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
 
-const BIN: &str = env!("CARGO_BIN_EXE_ptyro");
+mod common;
+use common::{BIN, fed, text};
+
 /// The version under test: what a release built from this tree says it is.
 const V: &str = env!("CARGO_PKG_VERSION");
 const EXE: &str = "ptyro";
@@ -126,14 +128,8 @@ impl Box_ {
         std::fs::write(&bin, binary).unwrap();
         executable(&bin);
         let out = self.path("release").join(&file);
-        let tar = if cfg!(windows) {
-            PathBuf::from(std::env::var("SystemRoot").unwrap()).join("System32").join("tar.exe")
-        } else {
-            PathBuf::from("tar")
-        };
-        let flags = if cfg!(windows) { "-a" } else { "-z" };
-        let ok = Command::new(tar)
-            .args([flags, "-cf"])
+        let ok = Command::new("tar")
+            .args(["-z", "-cf"])
             .arg(&out)
             .arg("-C")
             .arg(self.path("stage"))
@@ -169,15 +165,7 @@ impl Box_ {
     }
 
     fn run(&self, args: &[&str], input: &str) -> Output {
-        let mut child = self
-            .cmd(args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
-        child.wait_with_output().unwrap()
+        fed(self.cmd(args), input)
     }
 
     /// What was fetched from the release server.
@@ -196,18 +184,10 @@ impl Box_ {
     }
 }
 
-fn text(o: &Output) -> String {
-    format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr))
-}
-
-#[cfg(unix)]
 fn executable(p: &Path) {
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
-
-#[cfg(not(unix))]
-fn executable(_: &Path) {}
 
 /// What `--version` of the binary at `p` says.
 fn version_of(p: &Path) -> String {

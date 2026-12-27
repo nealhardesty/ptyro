@@ -1,20 +1,15 @@
 //! M10 end-to-end: a session started structured (an agent driven over its protocol, removed
 //! 2026-11-17) before the removal resumes in its agent's own terminal UI. The agent is the fake.
 
-use std::path::PathBuf;
-use std::process::Output;
 use std::time::{Duration, Instant};
 
 use ptyro_testkit::TempDaemon;
 use serde_json::Value;
 
-const BIN: &str = env!("CARGO_BIN_EXE_ptyro");
-const WAIT: Duration = Duration::from_secs(30);
+mod common;
+use common::{BIN, Drive, World};
 
-struct World {
-    home: tempfile::TempDir,
-    d: TempDaemon,
-}
+const WAIT: Duration = Duration::from_secs(30);
 
 impl World {
     fn new() -> Self {
@@ -32,30 +27,6 @@ impl World {
         );
         let d = TempDaemon::start_with(BIN, &env, Some(&config)).unwrap();
         Self { home, d }
-    }
-
-    fn home(&self) -> PathBuf {
-        ptyro_core::os::canonicalize(self.home.path()).unwrap()
-    }
-
-    fn cli(&self, args: &[&str]) -> Output {
-        self.d.cmd().args(args).env("HOME", self.home()).current_dir(self.home()).output().unwrap()
-    }
-
-    fn ok(&self, args: &[&str]) -> String {
-        let out = self.cli(args);
-        assert!(
-            out.status.success(),
-            "ptyro {args:?}: {}{}",
-            String::from_utf8_lossy(&out.stdout),
-            String::from_utf8_lossy(&out.stderr)
-        );
-        String::from_utf8_lossy(&out.stdout).into_owned()
-    }
-
-    fn json(&self, args: &[&str]) -> Value {
-        let out = self.ok(args);
-        serde_json::from_str(&out).unwrap_or_else(|e| panic!("ptyro {args:?}: {e}\n{out}"))
     }
 
     fn info(&self, s: &str) -> Value {

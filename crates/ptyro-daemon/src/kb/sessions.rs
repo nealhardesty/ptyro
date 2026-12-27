@@ -100,15 +100,9 @@ pub(super) struct Piece {
     title: Option<String>,
 }
 
-#[cfg(unix)]
 pub(crate) fn file_id(m: &std::fs::Metadata) -> (u64, u64) {
     use std::os::unix::fs::MetadataExt;
     (m.dev(), m.ino())
-}
-
-#[cfg(not(unix))]
-pub(crate) fn file_id(_: &std::fs::Metadata) -> (u64, u64) {
-    (0, 0)
 }
 
 impl Piece {

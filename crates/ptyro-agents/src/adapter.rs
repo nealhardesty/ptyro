@@ -15,16 +15,8 @@ use crate::transcript::{Transcript, TranscriptAt};
 /// What an adapter can do (SPEC §8.1 capabilities).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Caps {
-    /// ptyro chooses the conversation id at launch.
-    pub preset_conversation: bool,
-    /// The id is learned from hooks or events.
-    pub learn_conversation: bool,
     pub resume: bool,
     pub hooks: bool,
-    pub osc_status: bool,
-    pub title_status: bool,
-    /// A reliable "blocked on permission" signal.
-    pub permission_signal: bool,
     pub turn_end_signal: bool,
     /// The permission prompt can be answered by ptyro (keys or API).
     pub answer: bool,

@@ -13,7 +13,6 @@ workspace = true
 
 [dependencies]
 toml.workspace = true
-toml_edit.workspace = true
 anyhow.workspace = true
 futures.workspace = true
 ptyro-agents.workspace = true

@@ -39,13 +39,10 @@ impl World {
     pub fn with_env(config: &str, shell: &str, more: &[(&str, &str)]) -> Self {
         let home = tempfile::Builder::new().prefix("ptyro-kb1-").tempdir().unwrap();
         let hs = ptyro_core::os::canonicalize(home.path()).unwrap().to_string_lossy().into_owned();
-        #[cfg(unix)]
         let script = shell.contains('\n').then(|| {
             let bin = std::path::Path::new(&hs).join(".kbkit");
             ptyro_testkit::program::program(&bin, "shell", shell).to_string_lossy().into_owned()
         });
-        #[cfg(not(unix))]
-        let script: Option<String> = None;
         let shell = script.as_deref().unwrap_or(shell);
         let mut env = vec![("HOME", hs.as_str()), ("SHELL", shell)];
         env.extend_from_slice(more);

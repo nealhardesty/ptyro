@@ -90,16 +90,6 @@ impl Daemon {
         self.watchers.locked().remove(id);
     }
 
-    pub fn unwatch_project(&self, project: &str) {
-        let ids: Vec<String> = {
-            let reg = self.registry.locked();
-            reg.worktrees.iter().filter(|w| w.project == project).map(|w| w.id.clone()).collect()
-        };
-        for id in ids {
-            self.unwatch(&id);
-        }
-    }
-
     /// Start the background tasks. Call once, inside the runtime.
     pub fn start_background(self: &Arc<Self>) {
         let ready: Vec<WorktreeInfo> = self

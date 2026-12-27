@@ -502,10 +502,6 @@ impl Panel {
         &self.view(project).entries[i]
     }
 
-    pub fn open_modal(&self) -> bool {
-        self.modal.is_some()
-    }
-
     // ── rows ──
 
     fn section(&self) -> &'static Section {

@@ -7,23 +7,19 @@
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::PathBuf;
-use std::process::{Child, Output, Stdio};
+use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
 
 use futures::{SinkExt, StreamExt};
 use ptyro_testkit::TempDaemon;
 use serde_json::{Value, json};
 use tokio::net::TcpStream;
-use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
 
-const BIN: &str = env!("CARGO_BIN_EXE_ptyro");
-const WAIT: Duration = Duration::from_secs(30);
+mod common;
+use common::{BIN, Drive, Serve, World, Ws, free_port, next_json, session};
 
-struct World {
-    home: tempfile::TempDir,
-    d: TempDaemon,
-}
+const WAIT: Duration = Duration::from_secs(30);
 
 impl World {
     fn new(extra: &str, env: &[(&str, &str)]) -> Self {
@@ -36,30 +32,6 @@ impl World {
         );
         let d = TempDaemon::start_with(BIN, &e, Some(&config)).unwrap();
         Self { home, d }
-    }
-
-    fn home(&self) -> PathBuf {
-        ptyro_core::os::canonicalize(self.home.path()).unwrap()
-    }
-
-    fn cli(&self, args: &[&str]) -> Output {
-        self.d.cmd().args(args).env("HOME", self.home()).current_dir(self.home()).output().unwrap()
-    }
-
-    fn ok(&self, args: &[&str]) -> String {
-        let out = self.cli(args);
-        assert!(
-            out.status.success(),
-            "ptyro {args:?}: {}{}",
-            String::from_utf8_lossy(&out.stdout),
-            String::from_utf8_lossy(&out.stderr)
-        );
-        String::from_utf8_lossy(&out.stdout).into_owned()
-    }
-
-    fn json(&self, args: &[&str]) -> Value {
-        let out = self.ok(args);
-        serde_json::from_str(&out).unwrap_or_else(|e| panic!("ptyro {args:?}: {e}\n{out}"))
     }
 
     /// `ptyro pair` → (device id, the link's one-time code).
@@ -97,34 +69,6 @@ impl World {
         wait_http(port);
         s
     }
-
-    fn wait_screen(&self, s: &str, needle: &str) -> String {
-        let deadline = Instant::now() + WAIT;
-        loop {
-            let t = self.ok(&["read", s]);
-            if t.contains(needle) {
-                return t;
-            }
-            assert!(Instant::now() < deadline, "{s} never showed {needle:?}:\n{t}");
-            std::thread::sleep(Duration::from_millis(100));
-        }
-    }
-}
-
-struct Serve {
-    child: Child,
-    port: u16,
-}
-
-impl Drop for Serve {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
 }
 
 /// A raw HTTP/1.1 request; returns (status, headers + body as text).
@@ -162,8 +106,6 @@ fn wait_http(port: u16) {
         std::thread::sleep(Duration::from_millis(50));
     }
 }
-
-type Ws = WebSocketStream<TcpStream>;
 
 /// The phone: a WebSocket to `ptyro serve`, speaking JSON like the web app.
 struct Phone {
@@ -250,17 +192,6 @@ impl Phone {
     }
 }
 
-async fn next_json(ws: &mut Ws) -> Option<Value> {
-    loop {
-        match ws.next().await? {
-            Ok(Message::Text(t)) => return serde_json::from_str(t.as_str()).ok(),
-            Ok(Message::Binary(b)) => return serde_json::from_slice(&b).ok(),
-            Ok(Message::Close(_)) | Err(_) => return None,
-            Ok(_) => {}
-        }
-    }
-}
-
 /// The text of every row in a screen frame.
 fn frame_text(m: &Value) -> String {
     m["frame"]["delta"]["rows"]
@@ -279,15 +210,6 @@ fn frame_text(m: &Value) -> String {
                 .join("\n")
         })
         .unwrap_or_default()
-}
-
-fn session<'a>(list: &'a Value, name: &str) -> &'a Value {
-    list["sessions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|s| s["name"] == name)
-        .unwrap_or_else(|| panic!("no {name} in {list}"))
 }
 
 /// The Done-when: from a "phone", see an agent blocked on a permission prompt, read the

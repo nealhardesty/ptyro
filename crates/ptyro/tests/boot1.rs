@@ -4,7 +4,7 @@
 //! daemon's `SetupPlan` / `SetupRun` (for the web) run the same engine. The plan's own logic is
 //! unit-tested in `ptyro_agents::setup`.
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
@@ -13,12 +13,8 @@ use ptyro_protocol::{ClientMsg, DomainEvent, Reply, Request, ServerMsg};
 use ptyro_testkit::TempDaemon;
 use serde_json::{Value, json};
 
-const BIN: &str = env!("CARGO_BIN_EXE_ptyro");
-
-/// A fake machine: a ptyro home, a `$HOME`, and the fake's directory with its `world.json`.
-struct Machine {
-    dir: tempfile::TempDir,
-}
+mod common;
+use common::{BIN, Machine, fed, text};
 
 impl Machine {
     fn new(world: Value) -> Self {
@@ -28,10 +24,6 @@ impl Machine {
         }
         std::fs::write(dir.path().join("fake/world.json"), world.to_string()).unwrap();
         Self { dir }
-    }
-
-    fn fake(&self) -> PathBuf {
-        self.dir.path().join("fake")
     }
 
     fn home(&self) -> PathBuf {
@@ -46,7 +38,6 @@ impl Machine {
             .env("HOME", self.home())
             .env("USERPROFILE", self.home())
             .env("SHELL", "/bin/bash")
-            // A Windows machine looks for WSL (BOOT8): never the real one.
             .env("PTYRO_NO_AUTOSPAWN", "1");
         for v in ["PTYRO_SOCKET", "PTYRO_SESSION_ID", "PTYRO_CONFIG", "PTYRO_REMOTE"] {
             c.env_remove(v);
@@ -56,15 +47,7 @@ impl Machine {
 
     /// Run with `input` on stdin.
     fn run(&self, args: &[&str], input: &str) -> Output {
-        let mut child = self
-            .cmd(args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
-        child.wait_with_output().unwrap()
+        fed(self.cmd(args), input)
     }
 
     fn calls(&self) -> Vec<String> {
@@ -78,10 +61,6 @@ impl Machine {
     fn installed(&self, id: &str) -> Option<String> {
         std::fs::read_to_string(self.fake().join("installed").join(id)).ok()
     }
-}
-
-fn text(o: &Output) -> String {
-    format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr))
 }
 
 /// A fresh Linux machine with apt and sudo (no password asked: `ready`).
@@ -251,19 +230,14 @@ fn node_from_nodejs_org_without_a_package_manager_and_its_folder_goes_on_path() 
     assert!(o.status.success(), "{t}");
     assert_eq!(m.calls(), ["install node via node-dist admin=false"]);
     assert!(t.contains("went into ptyro's tools folder"), "{t}");
-    // --yes leaves the rc file (Windows: the user's PATH) alone and says what to add.
-    let says = if cfg!(windows) { "add these to your PATH" } else { "add this line to" };
-    assert!(t.contains(says), "{t}");
+    // --yes leaves the rc file alone and says what to add.
+    assert!(t.contains("add this line to"), "{t}");
     assert!(!m.home().join(".bashrc").exists());
     // shell-init now puts the folder first on PATH, for every shell.
     let o = m.run(&["shell-init", "bash"], "");
     let init = String::from_utf8_lossy(&o.stdout).into_owned();
-    // Its own form for bash: `/c/…` on Windows (Git Bash), where `C:\…` would split at the colon.
     let leaf = m.dir.path().file_name().unwrap().to_string_lossy().into_owned();
     assert!(init.contains(&format!("{leaf}/ptyro/ptyro-tools/node")), "{init}");
-    if cfg!(windows) {
-        assert!(init.contains("PATH='/"), "{init}");
-    }
     assert!(init.contains("case \":$PATH:\""), "{init}");
     assert!(!init.contains(":\\"), "no drive path left for bash: {init}");
 }

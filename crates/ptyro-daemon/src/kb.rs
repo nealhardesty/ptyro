@@ -109,7 +109,6 @@ pub(crate) struct Rules {
 /// except one that was read for another reason already.
 pub(crate) enum Job {
     /// A source that is already in memory, with what the daemon knows about it.
-    #[allow(dead_code)] // (This module's tests; a note is ingested where it is written.)
     Prepared(Box<Prepared>),
     /// An agent session whose transcript may have grown (a turn's end, its exit).
     Session(sessions::SessionJob),
@@ -300,14 +299,6 @@ impl Daemon {
         self.kb.pending.send_modify(|n| *n += 1);
         self.kb.backlog.locked().push_back(job);
         self.kb.wake.notify_one();
-    }
-
-    /// Wait until the queue is empty and nothing is being written or waiting to be tried
-    /// again (a test, `kb sync`).
-    #[allow(dead_code)] // (KB3's `kb sync`; this module's tests.)
-    pub(crate) async fn kb_idle(&self) {
-        let mut rx = self.kb.pending.subscribe();
-        let _ = rx.wait_for(|n| *n == 0).await;
     }
 
     /// Sources that were not kept, newest last, with why.
@@ -631,6 +622,16 @@ pub(crate) fn store_err(e: ptyro_store::StoreError) -> Error {
 // stops counting at the first `#[cfg(test)]`, so nothing that ships may come after one.)
 #[cfg(test)]
 mod golden;
+
+#[cfg(test)]
+impl Daemon {
+    /// Wait until the queue is empty and nothing is being written or waiting to be tried
+    /// again.
+    pub(crate) async fn kb_idle(&self) {
+        let mut rx = self.kb.pending.subscribe();
+        let _ = rx.wait_for(|n| *n == 0).await;
+    }
+}
 
 #[cfg(test)]
 mod tests {

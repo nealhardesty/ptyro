@@ -133,10 +133,10 @@ fn a_plan_never_guesses_where_ptyro_lives() {
 
 #[test]
 fn sizes_read_as_people_do_and_links_are_not_followed() {
-    assert_eq!(human(0), "0 B");
-    assert_eq!(human(1023), "1023 B");
-    assert_eq!(human(1536), "1.5 KiB");
-    assert_eq!(human(5 << 20), "5.0 MiB");
+    assert_eq!(human_bytes(0), "0 B");
+    assert_eq!(human_bytes(1023), "1023 B");
+    assert_eq!(human_bytes(1536), "1.5 KiB");
+    assert_eq!(human_bytes(5 << 20), "5.0 MiB");
     let d = tempfile::tempdir().unwrap();
     std::fs::write(d.path().join("a"), vec![0u8; 100]).unwrap();
     std::fs::create_dir(d.path().join("sub")).unwrap();

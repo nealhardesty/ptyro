@@ -19,17 +19,7 @@ impl Adapter for OpenCode {
     }
 
     fn caps(&self) -> Caps {
-        Caps {
-            preset_conversation: false,
-            learn_conversation: true,
-            resume: true,
-            hooks: false,
-            osc_status: true,
-            title_status: false,
-            permission_signal: true,
-            turn_end_signal: true,
-            answer: true,
-        }
+        Caps { resume: true, hooks: false, turn_end_signal: true, answer: true }
     }
 
     fn launch(&self, ctx: &LaunchCtx<'_>) -> Result<LaunchPlan, String> {
@@ -129,7 +119,7 @@ impl Adapter for Generic {
     }
 
     fn caps(&self) -> Caps {
-        Caps { osc_status: true, ..Caps::default() }
+        Caps::default()
     }
 
     fn launch(&self, ctx: &LaunchCtx<'_>) -> Result<LaunchPlan, String> {
