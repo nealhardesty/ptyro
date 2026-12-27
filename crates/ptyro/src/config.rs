@@ -3,6 +3,7 @@
 use std::io::{IsTerminal, Write};
 
 use ptyro_core::config::Config;
+pub(crate) use ptyro_core::config::{write_atomic, write_private};
 use ptyro_core::model::ProjectInfo;
 use ptyro_core::paths::Paths;
 use ptyro_core::settings::{self, Layer, Lookups, Op, Scope};
@@ -632,65 +633,6 @@ fn check_config(config: Config, path: &std::path::Path) -> Vec<String> {
         notes.push(format!("create {} to change settings (`ptyro config edit`)", path.display()));
     }
     notes
-}
-
-/// Write the config (or any file that may hold secrets) atomically: the file 0600, directories
-/// created for it 0700. Replacing a file also tightens an older, looser one.
-pub(crate) fn write_private(path: &std::path::Path, text: &str) -> Result<(), Error> {
-    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
-        ptyro_core::os::create_private_dirs(dir)
-            .map_err(|e| Error::internal(format!("{}: {e}", dir.display())))?;
-    }
-    write_atomic(path, text, 0o600)?;
-    Ok(())
-}
-
-/// Replace `path` with `text` whole: written to a uniquely named file beside it (so two writers
-/// never share one), flushed to disk, then renamed over it, so a crash leaves the old file or
-/// the new one and never an empty one. A symlink is followed: the file it points at is what
-/// changes, so a config kept in a dotfiles repository stays a link.
-pub(crate) fn write_atomic(path: &std::path::Path, text: &str, mode: u32) -> Result<(), Error> {
-    let err =
-        |p: &std::path::Path, e: std::io::Error| Error::internal(format!("{}: {e}", p.display()));
-    // Where the file really is (a dangling link is replaced where it points).
-    let target = match std::fs::canonicalize(path) {
-        Ok(real) => real,
-        Err(_) => match std::fs::read_link(path) {
-            Ok(to) => path.parent().map_or(to.clone(), |d| d.join(&to)),
-            Err(_) => path.to_path_buf(),
-        },
-    };
-    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let name =
-        target.file_name().map_or_else(|| "file".into(), |n| n.to_string_lossy().into_owned());
-    let tmp = target.with_file_name(format!(
-        ".{name}.{}.{}.{}.tmp",
-        std::process::id(),
-        ptyro_core::now_ms(),
-        N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
-    let written = (|| -> std::io::Result<()> {
-        let mut f = ptyro_core::os::with_mode(
-            std::fs::OpenOptions::new().write(true).create_new(true),
-            mode,
-        )
-        .open(&tmp)?;
-        f.write_all(text.as_bytes())?;
-        f.sync_all()?;
-        drop(f);
-        std::fs::rename(&tmp, &target)
-    })();
-    if let Err(e) = written {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(err(&target, e));
-    }
-    // (The new name is only durable once its directory is.)
-    if let Some(dir) = target.parent()
-        && let Ok(d) = std::fs::File::open(dir)
-    {
-        let _ = d.sync_all();
-    }
-    Ok(())
 }
 
 /// Hold an exclusive advisory lock on `<file>.lock` while `f` runs, so two writers (the web app,

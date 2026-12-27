@@ -18,9 +18,18 @@ const PRIVATE: &str = "aaaaaaaa-0000-4000-8000-000000000002";
 const HERE: &str = "aaaaaaaa-0000-4000-8000-000000000003";
 const OLD: &str = "aaaaaaaa-0000-4000-8000-000000000004";
 
+/// Yesterday, like `2026-11-19`: when these conversations took place, so that `retain_days` keeps
+/// them whenever the tests run.
+fn yesterday() -> String {
+    ptyro_core::kb::shell::day(ptyro_core::now_ms() - 86_400_000)
+}
+
+/// A recorded transcript, moved from the day it was recorded to [`yesterday`].
 fn fixture(rel: &str) -> Vec<u8> {
     let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../ptyro-agents/tests/fixtures").join(rel);
-    std::fs::read(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
+    let text = std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+    assert!(text.contains("2026-11-19T"), "{}: recorded another day", p.display());
+    text.replace("2026-11-19T", &format!("{}T", yesterday())).into_bytes()
 }
 
 fn put(path: &Path, bytes: &[u8]) {
@@ -31,13 +40,13 @@ fn put(path: &Path, bytes: &[u8]) {
 /// A Claude Code conversation of one turn that ran in `cwd`, with a line that is not
 /// conversation and holds an account's email.
 fn claude_turn(id: &str, cwd: &Path, asked: &str, answered: &str) -> Vec<u8> {
-    let cwd = cwd.to_string_lossy();
+    let (cwd, day) = (cwd.to_string_lossy(), yesterday());
     let lines = [
         serde_json::json!({"type": "api-request", "sessionId": id, "email": "someone@example.com"}),
         serde_json::json!({"type": "user", "uuid": format!("u-{id}"), "sessionId": id, "cwd": cwd,
-            "timestamp": "2026-11-18T10:00:00.000Z", "message": {"role": "user", "content": asked}}),
+            "timestamp": format!("{day}T10:00:00.000Z"), "message": {"role": "user", "content": asked}}),
         serde_json::json!({"type": "assistant", "uuid": format!("a-{id}"), "sessionId": id, "cwd": cwd,
-            "timestamp": "2026-11-18T10:00:05.000Z",
+            "timestamp": format!("{day}T10:00:05.000Z"),
             "message": {"role": "assistant", "model": "claude-test", "content": [{"type": "text", "text": answered}]}}),
     ];
     lines.iter().flat_map(|l| format!("{l}\n").into_bytes()).collect()
