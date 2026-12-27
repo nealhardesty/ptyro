@@ -75,7 +75,10 @@ const scenarios = {
     }
     const line = "echo e2e-$((6 * 7)); cat";
     await tab.eval(`(() => {
-      const [agent, where] = document.querySelectorAll(".sheet select");
+      const selects = [...document.querySelectorAll(".sheet select")];
+      const agent = selects.find((s) => [...s.options].some((o) => o.value === "@command"));
+      const where = selects.find((s) => [...s.options].some((o) => o.value.startsWith("w:")));
+      if (!agent || !where) throw new Error("missing agent or where select");
       agent.value = "@command"; agent.dispatchEvent(new Event("change", { bubbles: true }));
       const wt = [...where.options].find((o) => o.value.startsWith("w:"));
       if (!wt) throw new Error("no worktree to run it in");
