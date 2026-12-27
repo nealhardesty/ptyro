@@ -467,7 +467,7 @@ async fn open(url: &str, fingerprint: Option<&str>) -> Result<(Box<dyn Io>, Stri
             "{url} is HTTPS with a certificate this machine can't check (the code carried none): pair again with `ptyro machine pair` there while its web app uses its own HTTPS, or add it over ssh"
         )));
     }
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = crate::tls::crypto_provider();
     let config = rustls::ClientConfig::builder_with_provider(Arc::clone(&provider))
         .with_safe_default_protocol_versions()
         .map_err(|e| Error::internal(e.to_string()))?
