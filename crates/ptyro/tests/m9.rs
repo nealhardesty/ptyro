@@ -1110,7 +1110,7 @@ async fn serve_speaks_https_by_default() {
     for c in CertificateDer::pem_slice_iter(ca_pem.as_bytes()) {
         roots.add(c.unwrap()).unwrap();
     }
-    let provider = std::sync::Arc::new(rustls::crypto::ring::default_provider());
+    let provider = tls_provider();
     let client = std::sync::Arc::new(
         rustls::ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
@@ -1212,7 +1212,7 @@ async fn serve_uses_your_own_certificate() {
     wait_http(port);
     let mut roots = rustls::RootCertStore::empty();
     roots.add(CertificateDer::from(cert.der().to_vec())).unwrap();
-    let provider = std::sync::Arc::new(rustls::crypto::ring::default_provider());
+    let provider = tls_provider();
     let client = rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .unwrap()
@@ -1757,6 +1757,12 @@ fn fake_tailscale(fail: Option<&str>) -> (tempfile::TempDir, String) {
     (dir, ca_cert.pem())
 }
 
+/// `ring` crypto provider (`Cargo.toml`: no C toolchain beyond `cc`).
+#[allow(deprecated)]
+fn tls_provider() -> std::sync::Arc<rustls::crypto::CryptoProvider> {
+    std::sync::Arc::new(rustls::crypto::ring::default_provider())
+}
+
 /// A TLS client that trusts only `ca_pem`; `Ok(status line)` of `GET /healthz` as `name`.
 async fn healthz_as(port: u16, ca_pem: &str, name: &str) -> Result<String, String> {
     use rustls::pki_types::{CertificateDer, ServerName, pem::PemObject};
@@ -1765,7 +1771,7 @@ async fn healthz_as(port: u16, ca_pem: &str, name: &str) -> Result<String, Strin
     for c in CertificateDer::pem_slice_iter(ca_pem.as_bytes()) {
         roots.add(c.unwrap()).unwrap();
     }
-    let provider = std::sync::Arc::new(rustls::crypto::ring::default_provider());
+    let provider = tls_provider();
     let client = rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .unwrap()

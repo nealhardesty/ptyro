@@ -189,6 +189,13 @@ pub fn from_files(cert: &Path, key: &Path) -> Result<Served, Error> {
     server_config(&read(cert)?, &read(key)?, None, None)
 }
 
+/// `ring` crypto provider (`Cargo.toml`: no C toolchain beyond `cc`; rustls 0.23.48 deprecated
+/// it only for lacking post-quantum key exchange).
+#[allow(deprecated)]
+pub(crate) fn crypto_provider() -> Arc<rustls::crypto::CryptoProvider> {
+    Arc::new(rustls::crypto::ring::default_provider())
+}
+
 fn server_config(
     cert_pem: &str,
     key_pem: &str,
@@ -196,7 +203,7 @@ fn server_config(
     tailnet: Option<&TailnetCert>,
 ) -> Result<Served, Error> {
     let bad = |e: String| Error::internal(format!("the server certificate: {e}"));
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = crypto_provider();
     let mut chain = parse_chain(cert_pem).map_err(bad)?;
     let mut leaves = chain[0].to_vec();
     if let Some(ca) = ca_der {
