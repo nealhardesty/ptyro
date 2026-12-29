@@ -64,12 +64,19 @@ pub(super) fn run(
             install_now(on, format!("{name}: installing it through {to}"))
                 .map_err(|err| (format!("the install through {to} failed: {err}"), kept.clone()))?;
             fresh(host).ok_or_else(|| {
-                (
-                    format!(
-                        "the install through {to} finished, but no {program} where it installs answers `{program} --version` (a new terminal may be needed to find it)"
-                    ),
-                    kept.clone(),
-                )
+                if let Some(why) = host.installed(item).and_then(|f| f.unusable) {
+                    (
+                        format!("installed through {to}, but it can't run here: {why}"),
+                        crate::locate::CPU_FIX.to_owned(),
+                    )
+                } else {
+                    (
+                        format!(
+                            "the install through {to} finished, but no {program} where it installs answers `{program} --version` (a new terminal may be needed to find it)"
+                        ),
+                        kept.clone(),
+                    )
+                }
             })?
         }
     };
