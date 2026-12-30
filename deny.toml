@@ -21,6 +21,8 @@ allow = [
     "Zlib",
     # notify (file watching): public-domain dedication.
     "CC0-1.0",
+    # xxhash-rust (via notify 9): Boost Software License 1.0, permissive.
+    "BSL-1.0",
     # nucleo-matcher (fuzzy pickers, SPEC §3.5): file-level copyleft. Fine as an unmodified
     # dependency of an MIT project; changes to *its* files would have to stay MPL.
     "MPL-2.0",
