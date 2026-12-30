@@ -14,7 +14,7 @@ ptyro uninstall                    # the plan, then [y/N]
 ```
 
 The install scripts hand over to it, passing their remaining arguments along:
-`curl -fsSL https://github.com/nealhardesty/ptyro/releases/latest/download/install.sh | sh -s -- --uninstall`
+`curl -fsSL https://nealhardesty.github.io/ptyro/install.sh | sh -s -- --uninstall`
 If the installed binary won't run, it removes only what it installed (the binary and its
 completions), and `--dry-run` only says so.
 
@@ -89,7 +89,7 @@ Tailscale mapping and the binary belong to the machine and are left alone. `make
 
 ### Reinstalling
 
-The install script (`curl -fsSL https://github.com/nealhardesty/ptyro/releases/latest/download/install.sh | sh`)
+The install script (`curl -fsSL https://nealhardesty.github.io/ptyro/install.sh | sh`)
 and the release tarballs put the binary back; `ptyro` then starts from
 the first run. To keep your history, copy ptyro's config and data directories (`ptyro about`
 says where they are) somewhere first, with the daemon stopped, and put them back before you start

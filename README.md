@@ -75,18 +75,20 @@ make daemon-upgrade     # the same, then moves a running daemon onto it (session
 Or, without a checkout, the latest prebuilt release (Linux and macOS, x86_64 and aarch64):
 
 ```bash
-curl -fsSL https://github.com/nealhardesty/ptyro/releases/latest/download/install.sh | sh
+curl -fsSL https://nealhardesty.github.io/ptyro/install.sh | sh
 ```
 
-It downloads the tarball for your machine, checks it against the release's `SHA256SUMS` (and its
-signed build provenance when you have `gh`), and installs `~/.local/bin/ptyro` (`PTYRO_VERSION`,
-`PTYRO_PREFIX` choose another). Every release carries the script, so this URL is always the newest
+It bootstraps the latest release's `install.sh` (also available directly at
+`https://github.com/nealhardesty/ptyro/releases/latest/download/install.sh`), downloads the
+tarball for your machine, checks it against the release's `SHA256SUMS` (and its signed build
+provenance when you have `gh`), and installs `~/.local/bin/ptyro` (`PTYRO_VERSION`,
+`PTYRO_PREFIX` choose another). Every release carries the script, so it always runs the newest
 one. Options go after `sh -s --`:
 
 ```bash
-curl -fsSL https://github.com/nealhardesty/ptyro/releases/latest/download/install.sh | sh -s -- --uninstall --dry-run
-curl -fsSL https://github.com/nealhardesty/ptyro/releases/latest/download/install.sh | sh -s -- --uninstall
-curl -fsSL https://github.com/nealhardesty/ptyro/releases/latest/download/install.sh | sh -s -- --help
+curl -fsSL https://nealhardesty.github.io/ptyro/install.sh | sh -s -- --uninstall --dry-run
+curl -fsSL https://nealhardesty.github.io/ptyro/install.sh | sh -s -- --uninstall
+curl -fsSL https://nealhardesty.github.io/ptyro/install.sh | sh -s -- --help
 ```
 
 `--uninstall` hands over to `ptyro uninstall` (see [Removing ptyro](#removing-ptyro) below), and
