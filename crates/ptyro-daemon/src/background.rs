@@ -41,14 +41,18 @@ impl Daemon {
         let debouncer = notify_debouncer_mini::new_debouncer(
             STATUS_DEBOUNCE,
             move |res: notify_debouncer_mini::DebounceEventResult| {
-                if let Ok(events) = res
-                    && events.iter().any(|e| {
+                use notify_debouncer_mini::DebouncedEventBatch;
+                let trigger = match res {
+                    Ok(DebouncedEventBatch::Events(events)) => events.iter().any(|e| {
                         let p = e.path.to_string_lossy();
                         !p.contains("/.git/objects/")
                             && !p.contains("/.git/logs/")
                             && !p.ends_with(".lock")
-                    })
-                {
+                    }),
+                    Ok(DebouncedEventBatch::Rescan) => true,
+                    _ => false,
+                };
+                if trigger {
                     let _ = tx.send(id.clone());
                 }
             },

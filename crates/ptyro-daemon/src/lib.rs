@@ -226,9 +226,13 @@ fn watch_config(
     let mut debouncer = notify_debouncer_mini::new_debouncer(
         Duration::from_millis(200),
         move |res: notify_debouncer_mini::DebounceEventResult| {
-            if let Ok(events) = res
-                && events.iter().any(|e| e.path == target)
-            {
+            use notify_debouncer_mini::DebouncedEventBatch;
+            let trigger = match res {
+                Ok(DebouncedEventBatch::Events(events)) => events.iter().any(|e| e.path == target),
+                Ok(DebouncedEventBatch::Rescan) => true,
+                _ => false,
+            };
+            if trigger {
                 let _ = tx.send(());
             }
         },
