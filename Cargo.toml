@@ -79,7 +79,7 @@ hyper-util = { version = "0.1.21", features = ["tokio"] }
 http-body-util = "0.1.5"
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
 # Pairing QR codes in the terminal (M9.2).
-qrcode = { version = "0.14.1", default-features = false }
+qrcode = { version = "0.15.0", default-features = false }
 yaml-rust2 = "0.13.0"
 # dev
 criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }
